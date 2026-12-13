@@ -40,6 +40,17 @@ function nextWeekStart(now = new Date()) {
   return isoDate(d);
 }
 const isWeek = (w) => typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w);
+const MAX_WEEKS_AHEAD = 12;
+/** Monday of the week that `w` (YYYY-MM-DD) is in, `add` weeks later. */
+function weekStartOf(w, add = 0) {
+  const [y, m, d] = w.split('-').map(Number);
+  const date = new Date(y, m - 1, d + add * 7);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return isoDate(date);
+}
+const thisWeekStart = () => weekStartOf(isoDate(new Date()));
+/** Staff may send lists for this week up to MAX_WEEKS_AHEAD weeks ahead, always starting on a Monday. */
+const isOrderWeek = (w) => isWeek(w) && weekStartOf(w) === w && w >= thisWeekStart() && w <= weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD);
 const cleanStr = (s, max = 100) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 /** Who a list belongs to: the Okta email when signed in, otherwise the typed name. */
@@ -228,7 +239,7 @@ async function api(req, res, url) {
 
   // Public endpoints
   if (m === 'GET' && p === '/api/config') {
-    return send(res, 200, { nextWeek: nextWeekStart(), needsStaffCode: !!STAFF_CODE && !user });
+    return send(res, 200, { nextWeek: nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
     return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
@@ -277,7 +288,7 @@ async function api(req, res, url) {
       const employeeKey = user ? user.email : employee.toLowerCase();
       const week = body.week;
       if (!employee) return fail(res, 400, 'Please enter your name');
-      if (!isWeek(week)) return fail(res, 400, 'Invalid week');
+      if (!isOrderWeek(week)) return fail(res, 400, `Pick a week between this week and ${MAX_WEEKS_AHEAD} weeks ahead`);
       const items = normaliseLines(body.items, rid);
       const note = cleanStr(body.note, 500);
       if (!items.length && !note) return fail(res, 400, 'Pick at least one item');

@@ -78,6 +78,16 @@ const { createServer, nextWeekStart } = require('./server');
     // Re-sending replaces, not duplicates (name is case-insensitive), and invalid lines are dropped
     r = await post('/api/submit', { restaurant: 'cb', employee: 'ravi', week, items: [{ itemId: breast.id, qty: 9 }, { itemId: 'nope', qty: 1 }, { itemId: special.id, qty: -2 }] });
     assert.strictEqual(r.body.submission.items.length, 1);
+    // Staff can pick another week, but only a Monday, from this week up to 12 weeks ahead
+    const shift = (w, days) => { const [y, m, d] = w.split('-').map(Number); const x = new Date(y, m - 1, d + days); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+    assert.strictEqual(cfg.firstWeek, shift(week, -7));
+    assert.strictEqual(cfg.lastWeek, shift(cfg.firstWeek, 84));
+    const okWeek = shift(week, 14);
+    r = await post('/api/submit', { restaurant: 'cb', employee: 'Later', week: okWeek, items: [{ itemId: breast.id, qty: 1 }] });
+    assert.strictEqual(r.status, 200);
+    for (const bad of [shift(week, 1), shift(week, -14), shift(cfg.lastWeek, 7), '2026-13-40x']) {
+      assert.strictEqual((await post('/api/submit', { restaurant: 'cb', employee: 'Later', week: bad, items: [{ itemId: breast.id, qty: 1 }] })).status, 400, bad);
+    }
     // The same name at the other restaurant is a separate list
     r = await post('/api/submit', { restaurant: 'kce', employee: 'Ravi', week, items: [{ itemId: breast.id, qty: 1 }] });
     assert.strictEqual(r.status, 200);

@@ -13,7 +13,10 @@
     <div class="monogram" id="mono">🍛</div>
     <div>
       <h1 id="title">What do we need next week?</h1>
-      <p><span class="pill" id="weekLabel">Loading…</span></p>
+      <p><label class="pill week-pick" id="weekPick" title="Tap to pick another week">
+        <span id="weekLabel">Loading…</span><span class="caret hidden" id="weekCaret" aria-hidden="true">▾</span>
+        <input type="date" id="weekInput" class="hidden" aria-label="Which week is this list for?">
+      </label></p>
       <p id="changeLink" style="font-size:.85rem"></p>
     </div>
   </div>
@@ -88,6 +91,13 @@
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const fmtQty = (n) => String(Math.round(n * 100) / 100);
   const slug = (s) => 'cat-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const pad = (n) => String(n).padStart(2, '0');
+  /** Monday of the week a date (YYYY-MM-DD) falls in. Lists are grouped by week. */
+  function mondayOf(d) {
+    const [y, m, day] = d.split('-').map(Number);
+    const x = new Date(y, m - 1, day); x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+    return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+  }
 
   // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
@@ -119,8 +129,8 @@
   }
   function bump(node) { if (!node) return; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); }
 
-  function saveDraft() {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ week, cart, note: $('note').value }));
+  function saveDraft(sent = false) {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ week, cart, note: $('note').value, sent }));
     localStorage.setItem('supply-name', $('employee').value.trim());
     localStorage.setItem('supply-code', $('code').value.trim());
   }
@@ -332,7 +342,7 @@
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
     try {
       await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
-      saveDraft(); closeSheet();
+      saveDraft(true); closeSheet();
       $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner.` }));
       celebrate(items.length);
     } catch (e) { toast(e.message); }
@@ -349,6 +359,23 @@
     box.append(el('div', { className: 'pick-grid' }, ...restaurants.map((r, i) => el('a', { href: '/' + r.id, className: 'pick r-' + r.id, style: `animation-delay:${i * 80}ms` },
       el('div', { className: 'monogram', textContent: r.name }),
       el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Send what we need for next week →' }))))));
+  }
+
+  // ---------- which week the list is for ----------
+  function weekText() {
+    const tag = week === config.nextWeek ? ' (next week)' : week === config.firstWeek ? ' (this week)' : '';
+    return '📅 Week of ' + fmtWeek(week) + tag;
+  }
+  function setWeek(w) {
+    w = mondayOf(w);
+    if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
+    if (w === week) return;
+    week = w;
+    $('weekInput').value = week;
+    $('weekLabel').textContent = weekText();
+    bump($('weekPick'));
+    saveDraft(); checkExisting();
+    toast('List is now for the week of ' + fmtWeek(week));
   }
 
   async function init() {
@@ -378,7 +405,16 @@
     }
     config = await api('/api/config');
     week = config.nextWeek;
-    $('weekLabel').textContent = '📅 Week of ' + fmtWeek(week);
+    // Next week is picked automatically; tapping the date lets staff choose another week.
+    // A week they picked is kept until the list is sent; after that it's back to next week.
+    const saved0 = JSON.parse(localStorage.getItem('supply-draft-v1-' + RID) || 'null');
+    const draftWeek = saved0 && !saved0.sent && saved0.week;
+    if (draftWeek && draftWeek >= config.firstWeek && draftWeek <= config.lastWeek) week = draftWeek;
+    $('weekLabel').textContent = weekText();
+    Object.assign($('weekInput'), { min: config.firstWeek, max: config.lastWeek, value: week });
+    $('weekInput').classList.remove('hidden'); $('weekCaret').classList.remove('hidden');
+    $('weekInput').addEventListener('change', () => $('weekInput').value && setWeek($('weekInput').value));
+    $('weekInput').addEventListener('click', () => { try { $('weekInput').showPicker(); } catch {} });
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
     catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
 
