@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f7a4d">
+<title>Order for next week</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>What do we need next week?</h1>
+  <p id="weekLabel">Loading…</p>
+</header>
+
+<main>
+  <div class="card" id="whoCard">
+    <div class="row">
+      <div>
+        <label for="employee">Your name</label>
+        <input id="employee" autocomplete="name" placeholder="e.g. Ravi">
+      </div>
+      <div id="codeWrap" class="hidden">
+        <label for="code">Staff code</label>
+        <input id="code" inputmode="numeric" autocomplete="off">
+      </div>
+    </div>
+  </div>
+
+  <div id="status"></div>
+
+  <div class="actions" id="quickActions">
+    <button id="repeatBtn" class="hidden">↻ Same as my last list</button>
+    <button id="clearBtn" class="ghost">Clear all</button>
+    <button id="onlySelectedBtn" class="ghost">Show only selected</button>
+  </div>
+
+  <div class="search"><input id="search" type="search" placeholder="Search items…" autocomplete="off"></div>
+  <div id="catalog"></div>
+
+  <div class="card">
+    <label>Something not on the list?</label>
+    <div class="row" style="flex-wrap:wrap">
+      <input id="customName" placeholder="Item name" style="flex-basis:100%">
+      <input id="customQty" class="shrink" style="width:80px" type="number" min="0" step="any" placeholder="Qty">
+      <input id="customUnit" class="shrink" style="width:100px" placeholder="Unit">
+      <button id="customAdd" class="shrink">Add</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="note">Anything else for the owner? (optional)</label>
+    <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
+  </div>
+</main>
+
+<div class="bar">
+  <div class="inner">
+    <div class="count" id="count">Nothing selected</div>
+    <button class="primary" id="submitBtn">Send list</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+  const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const DRAFT_KEY = 'supply-draft-v1';
+
+  let config, catalog = [], week;
+  let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note}
+  let previous = null, onlySelected = false;
+
+  function toast(msg) {
+    const t = el('div', { className: 'toast', textContent: msg });
+    document.body.append(t); setTimeout(() => t.remove(), 2600);
+  }
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Something went wrong');
+    return data;
+  }
+  function saveDraft() {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ week, cart, note: $('note').value }));
+    localStorage.setItem('supply-name', $('employee').value.trim());
+    localStorage.setItem('supply-code', $('code').value.trim());
+  }
+  const keyOf = (line) => line.itemId || 'custom:' + line.name.toLowerCase();
+  function loadLines(lines) {
+    cart = {};
+    for (const l of lines) {
+      if (l.itemId && !catalog.some(i => i.id === l.itemId)) continue; // item was removed
+      cart[keyOf(l)] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: l.note || '' } : { name: l.name, unit: l.unit, qty: l.qty, note: l.note || '' };
+    }
+  }
+
+  function setQty(key, qty, base) {
+    qty = Math.max(0, Math.round(qty * 100) / 100);
+    if (!qty) delete cart[key];
+    else cart[key] = { ...(cart[key] || base), qty };
+    saveDraft(); render();
+  }
+
+  function itemRow(key, title, unit, base) {
+    const line = cart[key];
+    const qtyInput = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: line ? line.qty : '', placeholder: '0', ariaLabel: 'Quantity of ' + title });
+    qtyInput.addEventListener('change', () => setQty(key, Number(qtyInput.value) || 0, base));
+    const minus = el('button', { textContent: '−', ariaLabel: 'Less ' + title, onclick: () => setQty(key, (line?.qty || 0) - 1, base) });
+    const plus = el('button', { textContent: '+', ariaLabel: 'More ' + title, onclick: () => setQty(key, (line?.qty || 0) + 1, base) });
+    const name = el('div', { className: 'name', onclick: () => { if (!line) setQty(key, 1, base); } },
+      el('b', { textContent: title }), el('small', { textContent: unit }));
+    const row = el('div', { className: 'item' + (line ? ' on wrap' : '') }, name, el('div', { className: 'stepper' }, minus, qtyInput, plus));
+    if (line) {
+      const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: line.note || '' });
+      note.addEventListener('input', () => { cart[key].note = note.value; saveDraft(); });
+      row.append(note);
+    }
+    return row;
+  }
+
+  function render() {
+    const q = $('search').value.trim().toLowerCase();
+    const box = $('catalog'); box.replaceChildren();
+    const groups = new Map();
+    for (const it of catalog) {
+      if (q && !(it.name + ' ' + it.category).toLowerCase().includes(q)) continue;
+      if (onlySelected && !cart[it.id]) continue;
+      if (!groups.has(it.category)) groups.set(it.category, []);
+      groups.get(it.category).push(itemRow(it.id, it.name, it.unit, { itemId: it.id, note: '' }));
+    }
+    const customs = Object.entries(cart).filter(([k]) => k.startsWith('custom:'))
+      .filter(([, l]) => !q || l.name.toLowerCase().includes(q));
+    if (customs.length) groups.set('Added by you', customs.map(([k, l]) => itemRow(k, l.name, l.unit, l)));
+    for (const [cat, rows] of groups) box.append(el('section', { className: 'cat' }, el('h2', { textContent: cat }), ...rows));
+    if (!groups.size) box.append(el('p', { className: 'muted', textContent: onlySelected ? 'Nothing selected yet.' : 'No items match your search.' }));
+
+    const n = Object.keys(cart).length;
+    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} selected` : 'Nothing selected';
+    $('onlySelectedBtn').textContent = onlySelected ? 'Show all items' : 'Show only selected';
+  }
+
+  async function checkExisting() {
+    const employee = $('employee').value.trim();
+    $('status').replaceChildren(); previous = null; $('repeatBtn').classList.add('hidden');
+    if (!employee) return;
+    const params = new URLSearchParams({ employee, week, code: $('code').value.trim() });
+    try {
+      const { current, previous: prev } = await api('/api/my-list?' + params);
+      previous = prev;
+      if (previous) $('repeatBtn').classList.remove('hidden');
+      if (current) {
+        $('status').append(el('div', { className: 'banner ok', textContent: `You already sent a list for this week (${new Date(current.updatedAt).toLocaleString()}). Changes you send now will replace it.` }));
+        const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+        if (!draft || draft.week !== week || !Object.keys(draft.cart || {}).length) {
+          loadLines(current.items); $('note').value = current.note || ''; saveDraft(); render();
+        }
+      }
+    } catch (e) { if (/code/i.test(e.message)) $('status').append(el('div', { className: 'banner', textContent: e.message })); }
+  }
+
+  async function submit() {
+    const employee = $('employee').value.trim();
+    if (!employee) { $('employee').focus(); return toast('Please enter your name first'); }
+    const items = Object.values(cart);
+    if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
+    $('submitBtn').disabled = true;
+    try {
+      await api('/api/submit', { method: 'POST', body: JSON.stringify({ employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
+      saveDraft();
+      $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner. You can change it and send again any time before then.` }));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      toast('List sent ✓');
+    } catch (e) { toast(e.message); }
+    finally { $('submitBtn').disabled = false; }
+  }
+
+  async function init() {
+    config = await api('/api/config');
+    week = config.nextWeek;
+    $('weekLabel').textContent = 'List for the week starting ' + fmtWeek(week);
+    if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
+    catalog = (await api('/api/catalog')).items;
+
+    $('employee').value = localStorage.getItem('supply-name') || '';
+    $('code').value = localStorage.getItem('supply-code') || '';
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (draft && draft.week === week) {
+      cart = draft.cart || {};
+      for (const k of Object.keys(cart)) if (!k.startsWith('custom:') && !catalog.some(i => i.id === k)) delete cart[k];
+      $('note').value = draft.note || '';
+    }
+    render();
+    checkExisting();
+
+    $('search').addEventListener('input', render);
+    $('employee').addEventListener('change', () => { saveDraft(); checkExisting(); });
+    $('code').addEventListener('change', () => { saveDraft(); checkExisting(); });
+    $('note').addEventListener('input', saveDraft);
+    $('submitBtn').addEventListener('click', submit);
+    $('onlySelectedBtn').addEventListener('click', () => { onlySelected = !onlySelected; render(); });
+    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); render(); } });
+    $('repeatBtn').addEventListener('click', () => {
+      if (!previous) return;
+      if (Object.keys(cart).length && !confirm('Replace what you have selected with your last list?')) return;
+      loadLines(previous.items); saveDraft(); render();
+      toast(`Loaded your list from the week of ${fmtWeek(previous.week)} — adjust and send`);
+    });
+    $('customAdd').addEventListener('click', () => {
+      const name = $('customName').value.trim();
+      const qty = Number($('customQty').value) || 1;
+      if (!name) return $('customName').focus();
+      const match = catalog.find(i => i.name.toLowerCase() === name.toLowerCase());
+      if (match) setQty(match.id, (cart[match.id]?.qty || 0) + qty, { itemId: match.id, note: '' });
+      else setQty('custom:' + name.toLowerCase(), qty, { name, unit: $('customUnit').value.trim() || 'units', note: '' });
+      $('customName').value = $('customQty').value = $('customUnit').value = '';
+      toast('Added ' + name);
+    });
+  }
+  init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
+})();
+</script>
+</body>
+</html>

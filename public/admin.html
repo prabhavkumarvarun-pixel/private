@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f7a4d">
+<meta name="robots" content="noindex">
+<title>Owner – weekly shopping list</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Weekly shopping list</h1>
+  <p>Owner page</p>
+</header>
+
+<main>
+  <!-- Login -->
+  <div class="card" id="login">
+    <label for="pin">Owner PIN</label>
+    <div class="row">
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+      <button class="primary shrink" id="loginBtn">Open</button>
+    </div>
+    <p class="muted" id="loginErr"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
+
+    <div class="card no-print">
+      <div class="row">
+        <div>
+          <label for="weekSel">Week</label>
+          <select id="weekSel"></select>
+        </div>
+        <div class="shrink" style="align-self:end"><button id="refreshBtn">↻ Refresh</button></div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button data-tab="list" class="active">Shopping list</button>
+      <button data-tab="people">Who sent lists</button>
+      <button data-tab="items">Manage items</button>
+      <button data-tab="share">Staff link</button>
+    </div>
+
+    <!-- Shopping list -->
+    <section id="tab-list">
+      <h2 class="print-title" id="printTitle"></h2>
+      <div class="stats">
+        <div class="stat"><b id="stItems">0</b><span>items to buy</span></div>
+        <div class="stat"><b id="stPeople">0</b><span>staff sent a list</span></div>
+        <div class="stat"><b id="stBought">0</b><span>already bought</span></div>
+      </div>
+      <div class="actions">
+        <button id="printBtn">🖨 Print</button>
+        <button id="copyBtn">📋 Copy as text</button>
+        <button id="waBtn">💬 Send on WhatsApp</button>
+        <button id="csvBtn">⬇ Download Excel/CSV</button>
+        <label class="row shrink" style="margin:0;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="hideBought" class="check" style="width:auto"> Hide bought</label>
+      </div>
+      <div class="card"><div id="listBox"></div></div>
+    </section>
+
+    <!-- People -->
+    <section id="tab-people" class="hidden">
+      <div id="peopleBox"></div>
+    </section>
+
+    <!-- Items -->
+    <section id="tab-items" class="hidden">
+      <div class="card">
+        <label>Add an item staff can pick</label>
+        <div class="row" style="flex-wrap:wrap">
+          <input id="newName" placeholder="Item name" style="min-width:160px">
+          <input id="newCat" placeholder="Category" list="catList" style="min-width:140px">
+          <input id="newUnit" placeholder="Unit (kg, packs…)" style="min-width:110px">
+          <button class="primary shrink" id="addItemBtn">Add</button>
+        </div>
+        <datalist id="catList"></datalist>
+      </div>
+      <div class="card"><div id="itemsBox"></div></div>
+    </section>
+
+    <!-- Share -->
+    <section id="tab-share" class="hidden">
+      <div class="card">
+        <p>Send this link to your staff once. They open it on their phone, tap what's needed and press <b>Send list</b>. Everything shows up here automatically.</p>
+        <div class="row">
+          <input id="staffLink" readonly>
+          <button class="shrink" id="copyLinkBtn">Copy</button>
+          <button class="shrink" id="waLinkBtn">WhatsApp</button>
+        </div>
+        <p class="muted">Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+  const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtQty = (n) => String(Math.round(n * 100) / 100);
+  let pin = sessionStorage.getItem('supply-pin') || '';
+  let summary = null, items = [], tab = 'list';
+
+  function toast(msg) { const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin } });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) { logout(); throw new Error('Wrong PIN'); }
+    if (!r.ok) throw new Error(data.error || 'Something went wrong');
+    return data;
+  }
+  function logout() { sessionStorage.removeItem('supply-pin'); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); }
+
+  async function login() {
+    pin = $('pin').value.trim() || pin;
+    try {
+      const r = await api('/api/admin/check');
+      sessionStorage.setItem('supply-pin', pin);
+      $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+      $('pinWarn').classList.toggle('hidden', !r.defaultPin);
+      $('staffLink').value = location.origin + '/';
+      await loadWeeks(); await loadItems();
+    } catch (e) { $('loginErr').textContent = e.message; }
+  }
+
+  async function loadWeeks() {
+    const { nextWeek, weeks } = await api('/api/admin/weeks');
+    const sel = $('weekSel'), keep = sel.value;
+    sel.replaceChildren(...weeks.map(w => el('option', { value: w.week, textContent: `Week of ${fmtWeek(w.week)}${w.week === nextWeek ? ' (next week)' : ''} — ${w.submissions} list${w.submissions === 1 ? '' : 's'}` })));
+    sel.value = keep && weeks.some(w => w.week === keep) ? keep : nextWeek;
+    await loadSummary();
+  }
+  async function loadSummary() {
+    summary = await api('/api/admin/summary?week=' + encodeURIComponent($('weekSel').value));
+    renderList(); renderPeople();
+  }
+  async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
+
+  // ---- Shopping list ----
+  function renderList() {
+    const { rows, submissions } = summary;
+    $('printTitle').textContent = 'Shopping list — week of ' + fmtWeek(summary.week);
+    $('stItems').textContent = rows.length;
+    $('stPeople').textContent = submissions.length;
+    $('stBought').textContent = rows.filter(r => r.purchased).length + ' / ' + rows.length;
+    const box = $('listBox');
+    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: 'No lists yet for this week. Share the staff link (see "Staff link" tab).' })); return; }
+    const hide = $('hideBought').checked;
+    const tbody = el('tbody');
+    let cat = null;
+    for (const r of rows) {
+      if (hide && r.purchased) continue;
+      if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: 4, textContent: cat }))); }
+      const cb = el('input', { type: 'checkbox', className: 'check', checked: r.purchased, ariaLabel: 'Bought ' + r.name });
+      cb.addEventListener('change', async () => {
+        r.purchased = cb.checked; renderList();
+        try { await api('/api/admin/purchased', { method: 'POST', body: JSON.stringify({ week: summary.week, key: r.key, value: cb.checked }) }); }
+        catch (e) { toast(e.message); r.purchased = !cb.checked; renderList(); }
+      });
+      const who = el('div', { className: 'who' });
+      r.requests.forEach((q, i) => {
+        who.append((i ? ', ' : '') + `${q.employee} (${fmtQty(q.qty)})`);
+        if (q.note) who.append(el('i', { textContent: ` “${q.note}”` }));
+      });
+      tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
+        el('td', { style: 'width:34px' }, cb),
+        el('td', { className: 'itemname', textContent: r.name }),
+        el('td', { className: 'qty', textContent: `${fmtQty(r.total)} ${r.unit}` }),
+        el('td', {}, who)));
+    }
+    const notes = summary.submissions.filter(s => s.note);
+    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: '✓' }), el('th', { textContent: 'Item' }), el('th', { textContent: 'Total' }), el('th', { textContent: 'Asked by' }))), tbody));
+    if (notes.length) box.append(el('h3', { textContent: 'Notes from staff', style: 'font-size:1rem;margin:16px 0 6px' }),
+      el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: s.employee + ': ' }), s.note))));
+  }
+
+  function listText() {
+    const lines = [`Shopping list – week of ${fmtWeek(summary.week)}`];
+    let cat = null;
+    for (const r of summary.rows) {
+      if (r.purchased) continue;
+      if (r.category !== cat) { cat = r.category; lines.push('', `*${cat}*`); }
+      const notes = r.requests.filter(q => q.note).map(q => q.note).join('; ');
+      lines.push(`- ${r.name}: ${fmtQty(r.total)} ${r.unit}${notes ? ` (${notes})` : ''}`);
+    }
+    const notes = summary.submissions.filter(s => s.note);
+    if (notes.length) lines.push('', '*Notes*', ...notes.map(s => `- ${s.employee}: ${s.note}`));
+    return lines.join('\n');
+  }
+  function csv() {
+    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const out = [['Category', 'Item', 'Total quantity', 'Unit', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
+    for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total), r.unit,
+      r.requests.map(x => `${x.employee} (${fmtQty(x.qty)})`).join('; '),
+      r.requests.filter(x => x.note).map(x => `${x.employee}: ${x.note}`).join('; '), r.purchased ? 'yes' : ''].map(q).join(','));
+    return '﻿' + out.join('\r\n');
+  }
+
+  // ---- People ----
+  function renderPeople() {
+    const box = $('peopleBox');
+    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card muted', textContent: 'Nobody has sent a list for this week yet.' })); return; }
+    box.replaceChildren(...summary.submissions.map(s => {
+      const del = el('button', { className: 'danger shrink', textContent: 'Delete' });
+      del.addEventListener('click', async () => {
+        if (!confirm(`Delete ${s.employee}'s list for this week?`)) return;
+        try { await api('/api/admin/submissions/' + s.id, { method: 'DELETE' }); toast('Deleted'); await loadWeeks(); } catch (e) { toast(e.message); }
+      });
+      return el('div', { className: 'card' },
+        el('div', { className: 'row' }, el('div', {}, el('b', { textContent: s.employee }),
+          el('div', { className: 'muted', textContent: `Sent ${new Date(s.updatedAt).toLocaleString()} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}` })), del),
+        el('ul', {}, ...s.items.map(i => el('li', { textContent: `${i.name}: ${fmtQty(i.qty)} ${i.unit}${i.note ? ` — ${i.note}` : ''}` }))),
+        s.note ? el('p', { className: 'muted', textContent: 'Note: ' + s.note }) : null);
+    }));
+  }
+
+  // ---- Items ----
+  function renderItems() {
+    const active = items.filter(i => i.active);
+    $('catList').replaceChildren(...[...new Set(active.map(i => i.category))].map(c => el('option', { value: c })));
+    const tbody = el('tbody');
+    for (const it of [...active].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))) {
+      const field = (key) => {
+        const inp = el('input', { value: it[key], ariaLabel: key });
+        inp.addEventListener('change', async () => {
+          try { await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify({ [key]: inp.value }) }); it[key] = inp.value.trim() || it[key]; toast('Saved'); if (key === 'category') renderItems(); }
+          catch (e) { toast(e.message); inp.value = it[key]; }
+        });
+        return inp;
+      };
+      const rm = el('button', { className: 'danger', textContent: 'Remove' });
+      rm.addEventListener('click', async () => {
+        if (!confirm(`Remove "${it.name}" from the staff list?`)) return;
+        try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); it.active = false; renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
+      });
+      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:120px' }, field('unit')), el('td', { style: 'width:90px' }, rm)));
+    }
+    $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${active.length} items. Edit a box and it saves automatically.` }),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }), el('th'))), tbody));
+  }
+
+  // ---- wiring ----
+  $('loginBtn').addEventListener('click', login);
+  $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+  $('weekSel').addEventListener('change', () => loadSummary().catch(e => toast(e.message)));
+  $('refreshBtn').addEventListener('click', () => loadWeeks().then(() => toast('Updated')).catch(e => toast(e.message)));
+  $('hideBought').addEventListener('change', renderList);
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+    for (const t of ['list', 'people', 'items', 'share']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+  }));
+  $('printBtn').addEventListener('click', () => window.print());
+  $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });
+  $('waBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(listText()), '_blank', 'noopener'));
+  $('csvBtn').addEventListener('click', () => {
+    const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: `shopping-list-${summary.week}.csv` });
+    document.body.append(a); a.click(); a.remove();
+  });
+  $('copyLinkBtn').addEventListener('click', async () => { await navigator.clipboard.writeText($('staffLink').value); toast('Link copied'); });
+  $('waLinkBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent('Please send what we need for next week here: ' + $('staffLink').value), '_blank', 'noopener'));
+  $('addItemBtn').addEventListener('click', async () => {
+    const body = { name: $('newName').value, category: $('newCat').value, unit: $('newUnit').value };
+    if (!body.name.trim()) return $('newName').focus();
+    try { await api('/api/admin/items', { method: 'POST', body: JSON.stringify(body) }); $('newName').value = $('newUnit').value = ''; await loadItems(); toast('Added'); }
+    catch (e) { toast(e.message); }
+  });
+  // Keep the list fresh while the page is open.
+  setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary().catch(() => {}); }, 60000);
+
+  if (pin) login();
+})();
+</script>
+</body>
+</html>

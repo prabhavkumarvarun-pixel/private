@@ -1,0 +1,13 @@
+{
+  "name": "restaurant-supply-list",
+  "version": "1.0.0",
+  "description": "Employees pick items needed for next week; the owner gets one combined shopping list automatically.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED",
+  "private": true
+}
