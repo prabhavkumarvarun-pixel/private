@@ -91,6 +91,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {};
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -228,6 +229,107 @@ function allowedRestaurants(user) {
   return user.restaurants.filter((id) => findRestaurant(id));
 }
 
+// ---------- the board: one shared list per restaurant and week ----------
+// Staff add things during the week as they run out (like writing on the kitchen
+// whiteboard). On order day the board is sent to the owner, by a person or automatically.
+const BOARD_KEY = 'board'; // employeeKey of a list that came from the board
+const boardId = (rid, week) => `${rid}:${week}`;
+const getBoard = (rid, week) => db.boards[boardId(rid, week)] || null;
+function boardOut(rid, week) {
+  const b = getBoard(rid, week);
+  return {
+    week,
+    lines: b ? Object.entries(b.lines).map(([key, l]) => ({ key, ...l })) : [],
+    note: b?.note || '', noteBy: b?.noteBy || '', updatedAt: b?.updatedAt || null,
+    sentAt: b?.sentAt || null, sentBy: b?.sentBy || null,
+    orderDay: db.orderDays[rid] || null,
+  };
+}
+/** Change lines on the board. Each line is set on its own, so two people adding at once don't undo each other. */
+function changeBoard(rid, week, by, { lines, note, clear }) {
+  const id = boardId(rid, week);
+  const b = (db.boards[id] ||= { lines: {}, note: '', updatedAt: null });
+  const now = new Date().toISOString();
+  let changed = false;
+  if (clear) { b.lines = {}; b.note = ''; changed = true; }
+  for (const raw of Array.isArray(lines) ? lines.slice(0, 300) : []) {
+    const qty = Math.round(Number(raw?.qty) * 100) / 100;
+    if (!(qty >= 0) || qty > 100000) continue;
+    let key, line;
+    if (raw?.itemId) {
+      const item = db.items.find((i) => i.id === raw.itemId && i.active && i.restaurants.includes(rid));
+      if (!item) continue;
+      key = item.id; line = { itemId: item.id, name: item.name, category: item.category, unit: item.unit };
+    } else {
+      const name = cleanStr(raw?.name, 80);
+      if (!name) continue;
+      key = 'custom:' + name.toLowerCase();
+      line = { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || b.lines[key]?.unit || 'units' };
+    }
+    if (!qty) { if (b.lines[key]) { delete b.lines[key]; changed = true; } continue; }
+    const old = b.lines[key];
+    const lineNote = raw.note === undefined ? old?.note || '' : cleanStr(raw.note, 200);
+    if (old && old.qty === qty && old.note === lineNote) continue;
+    b.lines[key] = { ...line, qty, note: lineNote, by: old && old.qty === qty ? old.by : by, at: now };
+    changed = true;
+  }
+  if (note !== undefined && cleanStr(note, 500) !== b.note) { b.note = cleanStr(note, 500); b.noteBy = by; changed = true; }
+  if (changed) b.updatedAt = now;
+  if (!Object.keys(b.lines).length && !b.note && !b.sentAt) delete db.boards[id];
+  return changed;
+}
+/** Send the board to the owner: it becomes a list on the owner page (sending again replaces it). */
+function sendBoard(rid, week, sentBy) {
+  const b = getBoard(rid, week);
+  if (!b || (!Object.keys(b.lines).length && !b.note)) return null;
+  const now = new Date().toISOString();
+  const items = Object.values(b.lines).map(({ itemId, name, category, unit, qty, note, by }) =>
+    ({ itemId, name, category, unit, qty, note: [note, by && `added by ${by}`].filter(Boolean).join(' · ') }));
+  let sub = db.submissions.find((s) => s.restaurantId === rid && s.week === week && s.employeeKey === BOARD_KEY);
+  const employee = `Board (sent by ${sentBy})`;
+  if (sub) Object.assign(sub, { employee, items, note: b.note, updatedAt: now });
+  else db.submissions.push((sub = { id: newId(), restaurantId: rid, week, employee, employeeKey: BOARD_KEY, items, note: b.note, submittedAt: now, updatedAt: now }));
+  Object.assign(b, { sentAt: now, sentBy });
+  return sub;
+}
+const hasUnsent = (b) => !!b && (Object.keys(b.lines).length > 0 || !!b.note) && (!b.sentAt || b.updatedAt > b.sentAt);
+
+/** Date, weekday and time now in the owner's time zone. */
+function localNow(tz, now = new Date()) {
+  let parts;
+  try { parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(now).map((p) => [p.type, p.value])); }
+  catch { return localNow('UTC', now); }
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  return { date, day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday), time: `${parts.hour}:${parts.minute}` };
+}
+/** On order day, at the set time, send each board that has something not sent yet. */
+function autoSendBoards(now = new Date()) {
+  let changed = false;
+  for (const r of db.restaurants) {
+    const od = db.orderDays[r.id];
+    if (!od) continue;
+    const t = localNow(od.tz, now);
+    if (t.day !== od.day || t.time < od.time || db.autoSent[r.id] === t.date) continue;
+    const week = weekStartOf(t.date, 1); // the order is for the week after order day
+    if (hasUnsent(getBoard(r.id, week))) sendBoard(r.id, week, 'automatic, order day');
+    db.autoSent[r.id] = t.date;
+    changed = true;
+  }
+  if (changed) save();
+}
+/** The week the next order is for: order day is today (not sent yet) or the next one coming up. */
+function orderWeekFor(rid, now = new Date()) {
+  const od = db.orderDays[rid];
+  if (!od) return null;
+  const t = localNow(od.tz, now);
+  const doneToday = t.time >= od.time && db.autoSent[rid] === t.date;
+  let days = (od.day - t.day + 7) % 7;
+  if (days === 0 && doneToday) days = 7;
+  const [y, m, d] = t.date.split('-').map(Number);
+  return weekStartOf(isoDate(new Date(y, m - 1, d + days)), 1);
+}
+const isTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+
 // ---------- routes ----------
 async function api(req, res, url) {
   const p = url.pathname;
@@ -242,7 +344,9 @@ async function api(req, res, url) {
 
   // Public endpoints
   if (m === 'GET' && p === '/api/config') {
-    return send(res, 200, { nextWeek: nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
+    // With an order day set, staff start on the board for the next order still to be made.
+    const rid = findRestaurant(url.searchParams.get('r'))?.id;
+    return send(res, 200, { nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
     return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
@@ -278,9 +382,9 @@ async function api(req, res, url) {
       // Everything this person sent for this restaurant, newest week first.
       const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
       if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
-      if (!employee) return send(res, 200, { lists: [] });
       const key = user ? user.email : employee.toLowerCase();
-      const lists = db.submissions.filter((s) => s.restaurantId === rid && ownerKey(s) === key)
+      // Boards sent for this restaurant, plus lists this person sent on their own (before the board).
+      const lists = db.submissions.filter((s) => s.restaurantId === rid && (s.employeeKey === BOARD_KEY || (employee && ownerKey(s) === key)))
         .sort((a, b) => b.week.localeCompare(a.week)).slice(0, 26)
         .map(({ id, week, employee: e, items, note, submittedAt, updatedAt }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt }));
       return send(res, 200, { lists });
@@ -295,6 +399,25 @@ async function api(req, res, url) {
       const current = mine.find((s) => s.week === week) || null;
       const previous = mine.filter((s) => s.week < week).sort((a, b) => b.week.localeCompare(a.week))[0] || null;
       return send(res, 200, { current, previous });
+    }
+    if (m === 'GET' && p === '/api/board') {
+      const week = url.searchParams.get('week');
+      if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
+      if (!isWeek(week)) return fail(res, 400, 'Invalid week');
+      return send(res, 200, boardOut(rid, week));
+    }
+    if (m === 'POST' && (p === '/api/board' || p === '/api/board/send')) {
+      if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
+      const by = user ? user.name : cleanStr(body.employee, 60);
+      if (!by) return fail(res, 400, 'Please enter your name');
+      if (!isOrderWeek(body.week)) return fail(res, 400, `Pick a week between this week and ${MAX_WEEKS_AHEAD} weeks ahead`);
+      if (p === '/api/board') {
+        if (changeBoard(rid, body.week, by, body)) save();
+        return send(res, 200, boardOut(rid, body.week));
+      }
+      if (!sendBoard(rid, body.week, by)) return fail(res, 400, 'The board is empty');
+      save();
+      return send(res, 200, boardOut(rid, body.week));
     }
     if (m === 'POST' && p === '/api/submit') {
       if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
@@ -343,7 +466,29 @@ async function api(req, res, url) {
     const week = url.searchParams.get('week');
     if (!needView()) return;
     if (!isWeek(week)) return fail(res, 400, 'Invalid week');
-    return send(res, 200, weekSummary(view, week));
+    const boards = restaurantsIn(view).map((r) => {
+      const b = getBoard(r, week);
+      return { restaurant: r, items: b ? Object.keys(b.lines).length : 0, updatedAt: b?.updatedAt || null, sentAt: b?.sentAt || null, sentBy: b?.sentBy || null, unsent: hasUnsent(b) };
+    });
+    return send(res, 200, { ...weekSummary(view, week), boards });
+  }
+  if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays });
+  if (m === 'PUT' && p === '/api/admin/order-days') {
+    // { cb: { day: 0-6 (Sunday = 0), time: "20:00", tz: "America/Toronto" } or null for "no automatic sending" }
+    for (const r of db.restaurants) {
+      if (!(r.id in body)) continue;
+      const v = body[r.id];
+      if (v === null) { delete db.orderDays[r.id]; continue; }
+      const day = Number(v?.day), tz = cleanStr(v?.tz, 60) || 'UTC';
+      if (!Number.isInteger(day) || day < 0 || day > 6 || !isTime(v?.time)) return fail(res, 400, 'Pick a day and a time');
+      try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { return fail(res, 400, 'Unknown time zone'); }
+      db.orderDays[r.id] = { day, time: v.time, tz };
+      // Don't send straight away if the time already passed today.
+      const t = localNow(tz);
+      if (t.day === day && t.time >= v.time) db.autoSent[r.id] = t.date; else delete db.autoSent[r.id];
+    }
+    save();
+    return send(res, 200, { orderDays: db.orderDays });
   }
   if (m === 'POST' && p === '/api/admin/purchased') {
     const { week, key, value } = body;
@@ -442,7 +587,10 @@ function createServer() {
 
 load();
 if (require.main === module) {
+  // Check every minute whether it's order day and time to send the boards.
+  setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } }, 60 * 1000).unref();
   createServer().listen(PORT, () => {
+    autoSendBoards();
     console.log(`Supply list running on http://localhost:${PORT}`);
     console.log(`  Staff page: http://localhost:${PORT}/  (or ${db.restaurants.map((r) => '/' + r.id).join(', ')})`);
     console.log(`  Owner page: http://localhost:${PORT}/admin`);
@@ -455,4 +603,4 @@ if (require.main === module) {
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
   });
 }
-module.exports = { createServer, nextWeekStart };
+module.exports = { createServer, nextWeekStart, autoSendBoards, localNow, orderWeekFor };

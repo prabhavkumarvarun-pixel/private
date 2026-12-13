@@ -28,14 +28,14 @@
     <div class="side-head"><b>Menu</b><button class="ghost" id="closeSide" aria-label="Close menu">✕</button></div>
     <div id="sideWho"></div>
     <nav class="side-sec side-nav" aria-label="Views">
-      <button data-view="order" class="active">🛒 <span>New list</span></button>
-      <button data-view="history">📋 <span>My sent lists</span> <span class="n hist-n hidden"></span></button>
+      <button data-view="order" class="active">📝 <span>Board</span></button>
+      <button data-view="history">📋 <span>Sent lists</span> <span class="n hist-n hidden"></span></button>
     </nav>
     <div class="side-sec">
       <h3>Quick actions</h3>
-      <button class="side-btn hidden" id="repeatBtn">↻ <span>Same as my last list</span></button>
+      <button class="side-btn hidden" id="repeatBtn">↻ <span>Add last order's items</span></button>
       <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
-      <button class="side-btn" id="clearBtn">✕ <span>Clear my selection</span></button>
+      <button class="side-btn" id="clearBtn">✕ <span>Clear the board</span></button>
     </div>
     <div class="side-sec">
       <h3>Categories</h3>
@@ -49,8 +49,8 @@
     <div id="mainWho"></div>
     <div class="view-tabs" id="viewTabs">
       <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
-      <button data-view="order" class="active">🛒 New list</button>
-      <button data-view="history">📋 My sent lists <span class="n hist-n hidden"></span></button>
+      <button data-view="order" class="active">📝 Board</button>
+      <button data-view="history">📋 Sent lists <span class="n hist-n hidden"></span></button>
     </div>
     <div id="status"></div>
 
@@ -72,15 +72,15 @@
   <section class="sheet" id="sheet" aria-labelledby="sheetTitle">
     <div class="grab"></div>
     <div class="head">
-      <h2 id="sheetTitle">Your list</h2>
+      <h2 id="sheetTitle">Board</h2>
       <button class="ghost" id="closeSheet" aria-label="Close">✕</button>
     </div>
     <div class="sheet-week muted" id="sheetWeek"></div>
     <div class="body" id="sheetBody"></div>
     <div class="foot">
-      <label for="note">Anything else for the owner? (optional)</label>
+      <label for="note">Note for the owner (optional, everyone sees it)</label>
       <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
-      <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send list to the owner</button>
+      <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send board to the owner</button>
     </div>
   </section>
 </div>
@@ -103,7 +103,7 @@
   <div class="inner">
     <div class="count">
       <span class="cart-ico" id="cartIco" aria-hidden="true">🧺<span id="cartN">0</span></span>
-      <span id="count">Tap items to add them</span>
+      <span id="count">Tap items as they run low</span>
     </div>
     <button class="primary" id="reviewBtn">Review &amp; send →</button>
   </div>
@@ -135,12 +135,14 @@
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
-  let RID = '', DRAFT_KEY = '';
+  let RID = '', WEEK_KEY = '';
   const loginUrl = () => '/auth/login?returnTo=' + encodeURIComponent(location.pathname);
 
   let config, catalog = [], week;
-  let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note}
-  let myLists = [];   // lists this person already sent (newest week first)
+  // The board: one shared list per restaurant and week, saved on the server as people tap.
+  let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note, by}
+  let board = {};     // the rest of the board: note, sentAt, sentBy, updatedAt, orderDay
+  let myLists = [];   // lists sent for this restaurant (newest week first)
   let view = 'order';
   const tiles = new Map(); // key -> tile element
 
@@ -163,32 +165,84 @@
   }
   function bump(node) { if (!node) return; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); }
 
-  function saveDraft(sent = false) {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ week, cart, note: $('note').value, sent }));
+  function savePrefs() {
     localStorage.setItem('supply-name', $('employee').value.trim());
     localStorage.setItem('supply-code', $('code').value.trim());
+  }
+  const myName = () => $('employee').value.trim();
+  function askName() {
+    closeSheet(); if (wide.matches) $('employee').focus(); else { closeSide(); $('whoCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => $('employee').focus(), 300); }
+    bump($('whoCard')); toast('Please enter your name first, so everyone knows who added what');
+  }
+
+  // ---------- saving the board (shared with everyone at this restaurant) ----------
+  const pending = new Set(); // lines changed here and not saved yet
+  let noteDirty = false, syncTimer = null, saving = 0;
+  function queueSave(key) {
+    if (key) pending.add(key); else noteDirty = true;
+    clearTimeout(syncTimer); syncTimer = setTimeout(flush, 400);
+  }
+  const lineFor = (k) => {
+    const l = cart[k];
+    return k.startsWith('custom:') ? { name: l?.name || k.slice(7), unit: l?.unit, qty: l?.qty || 0, note: l?.note } : { itemId: k, qty: l?.qty || 0, note: l?.note };
+  };
+  async function flush() {
+    clearTimeout(syncTimer); syncTimer = null;
+    if (!pending.size && !noteDirty) return;
+    const lines = [...pending].map(lineFor); pending.clear();
+    const body = { restaurant: RID, week, employee: myName(), code: $('code').value.trim(), lines };
+    if (noteDirty) { body.note = $('note').value; noteDirty = false; }
+    saving++;
+    try { applyBoard(await api('/api/board', { method: 'POST', body: JSON.stringify(body) })); }
+    catch (e) { toast('Not saved: ' + e.message); }
+    finally { saving--; }
+  }
+  async function refreshBoard(replace = false) {
+    if (!replace && (pending.size || noteDirty || saving)) return;
+    try {
+      const b = await api('/api/board?' + new URLSearchParams({ r: RID, week, code: $('code').value.trim() }));
+      applyBoard(b, replace);
+    } catch (e) { if (replace) toast(e.message); }
+  }
+  /** Show what's on the server, keeping changes made here that aren't saved yet. */
+  function applyBoard(b, replace = false) {
+    if (b.week !== week) return;
+    const { lines, ...rest } = b;
+    const newlySent = rest.sentAt && rest.sentAt !== board.sentAt && board.week === b.week;
+    board = rest;
+    if (newlySent) loadMyLists(); // someone sent it: show it under "Sent lists"
+    const next = {};
+    for (const l of lines) {
+      if (l.itemId && !catalog.some(i => i.id === l.itemId)) continue;
+      next[l.key] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: l.note, by: l.by } : { name: l.name, unit: l.unit, qty: l.qty, note: l.note, by: l.by };
+    }
+    for (const k of pending) { if (cart[k]) next[k] = cart[k]; else delete next[k]; }
+    const keys = new Set([...Object.keys(cart), ...Object.keys(next)]);
+    const changed = [...keys].filter(k => JSON.stringify(cart[k]) !== JSON.stringify(next[k]));
+    const customsChanged = changed.some(k => k.startsWith('custom:') && (!cart[k] !== !next[k]));
+    cart = next;
+    if (!noteDirty && document.activeElement !== $('note')) $('note').value = board.note || '';
+    if (replace || customsChanged) buildCatalog(); else changed.forEach(k => updateTile(k, true));
+    if (replace || changed.length) { updateBar(changed.length > 0 && !replace); updateCats(); }
+    renderCart(); renderStatus();
   }
   const keyOf = (line) => line.itemId || 'custom:' + line.name.toLowerCase();
   const infoOf = (key) => {
     const it = catalog.find(i => i.id === key);
-    return it ? { name: it.name, unit: it.unit, category: it.category } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by you' };
+    return it ? { name: it.name, unit: it.unit, category: it.category } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by staff' };
   };
-  function loadLines(lines) {
-    cart = {};
-    for (const l of lines) {
-      if (l.itemId && !catalog.some(i => i.id === l.itemId)) continue; // item was removed
-      cart[keyOf(l)] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: l.note || '' } : { name: l.name, unit: l.unit, qty: l.qty, note: l.note || '' };
-    }
-  }
-  const sentFor = (w) => myLists.find(l => l.week === w);
+  const unsent = () => (Object.keys(cart).length > 0 || !!board.note) && (!board.sentAt || board.updatedAt > board.sentAt);
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const fmtTime = (t) => new Date('2000-01-01T' + t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
   /** Change one item's quantity and update just the bits of the page that show it. */
   function setQty(key, qty, base) {
+    if (!myName()) return askName();
     qty = Math.max(0, Math.round(qty * 100) / 100);
     const wasNew = !cart[key] && qty > 0;
     if (!qty) delete cart[key];
-    else cart[key] = { ...(cart[key] || base), qty };
-    saveDraft();
+    else cart[key] = { ...(cart[key] || base), qty, by: myName() };
+    queueSave(key);
     if (key.startsWith('custom:') && (wasNew || !qty)) buildCatalog(); else updateTile(key, true);
     updateBar(true); updateCats(); renderCart();
   }
@@ -230,7 +284,7 @@
     const name = el('input', { placeholder: 'Item name', ariaLabel: 'New item name', id: 'customName' });
     const qty = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'Qty', ariaLabel: 'New item quantity' });
     const unit = el('input', { placeholder: 'Unit', ariaLabel: 'New item unit' });
-    const add = el('button', { className: 'add', textContent: '+ Add to my list' });
+    const add = el('button', { className: 'add', textContent: '+ Add to the board' });
     add.addEventListener('click', () => {
       const n = name.value.trim(), q = Number(qty.value) || 1;
       if (!n) return name.focus();
@@ -253,7 +307,7 @@
       push(it.category, tile(it.id, it.name, it.unit, { itemId: it.id, note: '' }));
     }
     for (const [k, l] of Object.entries(cart)) {
-      if (k.startsWith('custom:') && (!q || l.name.toLowerCase().includes(q))) push('Added by you', tile(k, l.name, l.unit, l));
+      if (k.startsWith('custom:') && (!q || l.name.toLowerCase().includes(q))) push('Added by staff', tile(k, l.name, l.unit, { name: l.name, unit: l.unit, note: '' }));
     }
     const box = $('catalog');
     box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat', id: slug(cat), dataset: { cat } },
@@ -304,7 +358,7 @@
   function updateBar(animate) {
     const n = Object.keys(cart).length;
     $('cartN').textContent = n;
-    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} in your list` : 'Tap items to add them';
+    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} on the board` : 'Tap items as they run low';
     if (animate) bump($('cartIco'));
   }
 
@@ -323,23 +377,24 @@
   function renderCart() {
     const keys = Object.keys(cart);
     const before = shownKeys; shownKeys = new Set(keys);
-    $('sheetTitle').textContent = keys.length ? `Your list · ${keys.length} item${keys.length > 1 ? 's' : ''}` : 'Your list';
-    const sent = sentFor(week);
-    $('sheetWeek').replaceChildren('📅 For the week of ' + fmtWeek(week),
-      sent ? el('div', { className: 'sent-note', textContent: `✓ Already sent ${fmtWhen(sent.updatedAt)}. Sending again replaces it.` }) : '');
-    $('submitBtn').textContent = sent ? 'Send my changes' : 'Send list to the owner';
+    $('sheetTitle').textContent = keys.length ? `Board · ${keys.length} item${keys.length > 1 ? 's' : ''}` : 'Board';
+    const sentNote = board.sentAt ? (unsent()
+      ? el('div', { className: 'sent-note warn', textContent: `Sent by ${board.sentBy} ${fmtWhen(board.sentAt)}, but changed since. Send again so the owner gets the changes.` })
+      : el('div', { className: 'sent-note', textContent: `✓ Sent to the owner by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anyone can still add things and send again.` })) : '';
+    $('sheetWeek').replaceChildren('📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board', sentNote);
+    $('submitBtn').textContent = !board.sentAt ? 'Send board to the owner' : unsent() ? 'Send the changes to the owner' : 'Send again';
     const body = $('sheetBody');
     if (!keys.length) {
-      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '🧺' }), el('p', { textContent: 'Nothing here yet. Tap items to add them.' })));
+      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: 'The board is empty. When something is running low, tap it to add it here.' })));
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
     body.replaceChildren(...keys.map(k => {
       const info = infoOf(k), base = cart[k];
       const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: cart[k].note || '', dataset: { key: k } });
-      note.addEventListener('input', () => { cart[k].note = note.value; saveDraft(); });
+      note.addEventListener('input', () => { cart[k].note = note.value; queueSave(k); });
       const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem;grid-column:2;justify-self:end' });
-      const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.category} · ${info.unit}` })),
+      const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.unit}${base.by ? ' · added by ' + base.by : ''}` })),
         stepper(k, info.name, base), note, remove);
       remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
       return line;
@@ -372,56 +427,45 @@
   // ---------- lists already sent ----------
   async function loadMyLists() {
     const employee = $('employee').value.trim();
-    myLists = [];
-    if (employee) {
-      try {
-        myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
-      } catch (e) { if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
-    }
+    try {
+      myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
+    } catch (e) { myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
     document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
-    const previous = myLists.find(l => l.week < week);
-    $('repeatBtn').classList.toggle('hidden', !previous);
-    // Nothing picked yet but this week's list was already sent: show it, ready to change.
-    const sent = sentFor(week);
-    if (sent && !Object.keys(cart).length) { loadLines(sent.items); $('note').value = sent.note || ''; saveDraft(true); resetAll(); }
-    renderStatus(); renderCart();
+    $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
     if (view === 'history') renderHistory();
   }
-  /** "You already sent this week's list" + a way to see and change it. */
+  /** Order day, and whether the board was sent. */
   function renderStatus() {
-    const sent = sentFor(week);
-    if (!sent) { $('status').replaceChildren(); return; }
-    const n = sent.items.length;
-    $('status').replaceChildren(el('div', { className: 'banner ok sent-banner' },
-      el('div', {}, el('b', { textContent: `✓ Your list for the week of ${fmtWeek(week)} was sent` }),
-        el('div', { className: 'muted', textContent: `${n} item${n === 1 ? '' : 's'} · ${fmtWhen(sent.updatedAt)}` })),
-      el('div', { className: 'row shrink', style: 'gap:6px' },
-        el('button', { className: 'chip', textContent: '👁 View', onclick: () => showView('history') }),
-        el('button', { className: 'chip', textContent: '✏️ Change it', onclick: () => editList(sent) }))));
+    const kids = [];
+    const od = board.orderDay;
+    if (od) kids.push(el('div', { className: 'banner order-day' }, el('b', { textContent: `🗓 Order day: ${DAYS[od.day]} at ${fmtTime(od.time)}` }),
+      el('div', { className: 'muted', textContent: 'Add things to the board as they run low. It goes to the owner automatically then, or tap "Send" any time.' })));
+    if (board.sentAt) kids.push(el('div', { className: 'banner sent-banner ' + (unsent() ? 'warn' : 'ok') },
+      el('div', {}, el('b', { textContent: unsent() ? '✏️ Changed since it was sent' : `✓ Sent to the owner` }),
+        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}` })),
+      el('button', { className: 'chip', textContent: unsent() ? 'Send changes' : '👁 Review', onclick: openSheet })));
+    $('status').replaceChildren(...kids);
   }
-  /** Load a sent list back into the page to change it. */
-  function editList(sub) {
-    // Only ask when what's on screen now is different from the list they sent.
-    const same = (lines) => JSON.stringify(lines.map(l => [keyOf(l), l.qty]).sort()) === JSON.stringify(Object.entries(cart).map(([k, l]) => [k, l.qty]).sort());
-    if (Object.keys(cart).length && !same(sub.items) && !confirm('Replace what you have selected now with the list you sent?')) return;
-    applyWeek(sub.week);
-    loadLines(sub.items); $('note').value = sub.note || ''; saveDraft(); resetAll();
-    showView('order'); renderStatus();
-    toast(`Editing your list for the week of ${fmtWeek(sub.week)}. Change it and send again.`);
-    openSheet();
-  }
+  /** Add the items from an earlier order to the board (items already on it stay as they are). */
   function copyList(sub) {
-    if (Object.keys(cart).length && !confirm('Replace what you have selected now?')) return;
-    loadLines(sub.items); saveDraft(); resetAll(); showView('order'); bump($('cartIco'));
-    toast(`Copied your list from the week of ${fmtWeek(sub.week)}`);
+    if (!myName()) return askName();
+    const add = sub.items.filter(l => !(l.itemId && !catalog.some(i => i.id === l.itemId)) && !cart[keyOf(l)]);
+    if (!add.length) return toast('Everything from that list is already on the board');
+    if (!confirm(`Add ${add.length} item${add.length > 1 ? 's' : ''} from the week of ${fmtWeek(sub.week)} to the board?`)) return;
+    for (const l of add) {
+      const k = keyOf(l);
+      cart[k] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: '', by: myName() } : { name: l.name, unit: l.unit, qty: l.qty, note: '', by: myName() };
+      pending.add(k);
+    }
+    flush(); resetAll(); showView('order'); bump($('cartIco'));
+    toast(`Added ${add.length} item${add.length > 1 ? 's' : ''} to the board`);
   }
   function renderHistory() {
     const box = $('history');
-    const back = el('button', { className: 'chip', textContent: '← Back to my list', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
-    const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 My sent lists' }),
-      el('p', { className: 'muted', textContent: 'Lists you sent for this restaurant. You can change a list until its week is over.' }));
-    if (!$('employee').value.trim()) { box.replaceChildren(head, el('div', { className: 'card muted', textContent: 'Enter your name to see the lists you sent.' })); return; }
-    if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: "You haven't sent any lists yet." }))); return; }
+    const back = el('button', { className: 'chip', textContent: '← Back to the board', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
+    const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 Sent lists' }),
+      el('p', { className: 'muted', textContent: 'What was sent to the owner for this restaurant.' }));
+    if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: 'Nothing has been sent yet.' }))); return; }
     box.replaceChildren(head, ...myLists.map((l, i) => {
       const editable = l.week >= config.firstWeek;
       const tag = l.week === config.nextWeek ? 'Next week' : l.week === config.firstWeek ? 'This week' : l.week > config.nextWeek ? 'Upcoming' : 'Past';
@@ -431,8 +475,8 @@
           el('div', {}, el('b', { textContent: 'Week of ' + fmtWeek(l.week) + ' ' }), el('span', { className: 'tag ' + tag.toLowerCase().replace(' ', '-'), textContent: tag }),
             el('div', { className: 'muted', textContent: `Sent ${fmtWhen(l.submittedAt)}${changed} · ${l.items.length} item${l.items.length === 1 ? '' : 's'}` })),
           el('div', { className: 'row shrink', style: 'gap:6px;flex-wrap:wrap;justify-content:flex-end' },
-            editable ? el('button', { className: 'primary', textContent: '✏️ Change', onclick: () => editList(l) }) : null,
-            el('button', { textContent: '↻ Order again', onclick: () => copyList(l) }))),
+            editable && l.week !== week ? el('button', { className: 'primary', textContent: '📝 Open board', onclick: () => { setWeek(l.week); showView('order'); } }) : null,
+            l.week < week ? el('button', { textContent: '↻ Add to board', onclick: () => copyList(l) }) : null)),
         el('ul', { className: 'hist-items' }, ...l.items.map(it => el('li', {}, el('span', { textContent: it.name }), el('b', { textContent: `${fmtQty(it.qty)} ${it.unit}` }), it.note ? el('i', { textContent: it.note }) : null))),
         l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null);
     }));
@@ -453,12 +497,12 @@
     w = mondayOf(w);
     if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
     if (w === week) return;
+    flush();
     applyWeek(w);
-    // If they already sent a list for that week and haven't picked anything, show that list.
-    const sent = sentFor(week);
-    if (sent && !Object.keys(cart).length) { loadLines(sent.items); $('note').value = sent.note || ''; resetAll(); }
-    saveDraft(); renderStatus(); renderCart();
-    toast('List is now for the week of ' + fmtWeek(week));
+    localStorage.setItem(WEEK_KEY, week);
+    cart = {}; board = {}; resetAll(); renderStatus();
+    refreshBoard(true); loadMyLists();
+    toast('Showing the board for the week of ' + fmtWeek(week));
   }
 
   // ---------- sending ----------
@@ -469,28 +513,26 @@
       for (let i = 0; i < 70; i++) overlay.append(el('i', { className: 'confetti', style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-duration:${1.6 + Math.random() * 1.8}s;animation-delay:${Math.random() * .4}s;transform:rotate(${Math.random() * 360}deg)` }));
     }
     const ok = el('button', { className: 'primary', textContent: 'Done', style: 'margin:18px 6px 0;padding:12px 32px;border-radius:999px' });
-    const see = el('button', { textContent: '📋 See my lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
+    const see = el('button', { textContent: '📋 Sent lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
     const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
-    overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'List sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'Your note for'} the week of ${fmtWeek(week)} went to the owner. You can see and change it under "My sent lists".` }), ok, see));
+    overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'Board sent!' }),
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'The note for'} the week of ${fmtWeek(week)} went to the owner. Anyone can still add to the board and send again.` }), ok, see));
     ok.addEventListener('click', () => overlay.remove());
     see.addEventListener('click', () => { overlay.remove(); showView('history'); });
     document.body.append(overlay); ok.focus();
   }
 
   async function submit() {
-    const employee = $('employee').value.trim();
-    if (!employee) {
-      closeSheet(); if (wide.matches) $('employee').focus(); else { openSide(); setTimeout(() => $('employee').focus(), 300); }
-      bump($('whoCard')); return toast('Please enter your name first');
-    }
-    const items = Object.values(cart);
-    if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
+    const employee = myName();
+    if (!employee) return askName();
+    const n = Object.keys(cart).length;
+    if (!n && !$('note').value.trim()) return toast('The board is empty');
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
     try {
-      await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
-      saveDraft(true); closeSheet();
-      celebrate(items.length);
+      await flush();
+      applyBoard(await api('/api/board/send', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, code: $('code').value.trim() }) }));
+      closeSheet();
+      celebrate(n);
       await loadMyLists();
     } catch (e) { toast(e.message); }
     finally { $('submitBtn').disabled = false; renderCart(); }
@@ -507,7 +549,7 @@
     box.append(el('div', { className: 'pick-grid' }, ...restaurants.map((r, i) => el('a', { href: '/' + r.id, className: 'pick r-' + r.id, style: `animation-delay:${i * 80}ms`,
       onclick: (e) => { e.preventDefault(); localStorage.setItem('supply-restaurant', r.id); location.replace('/' + r.id); } },
       el('div', { className: 'monogram', textContent: r.name }),
-      el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Send what we need for next week →' }))))));
+      el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Open the board →' }))))));
   }
 
   async function init() {
@@ -520,7 +562,7 @@
     const saved = localStorage.getItem('supply-restaurant');
     const rest = allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || (allowed.length === 1 ? allowed[0] : null);
     if (!rest) return showPicker(allowed);
-    RID = rest.id; DRAFT_KEY = 'supply-draft-v1-' + RID;
+    RID = rest.id; WEEK_KEY = 'supply-week-' + RID;
     localStorage.setItem('supply-restaurant', RID);
     history.replaceState({ view: 'order' }, '', '/' + RID);
     $('mono').textContent = rest.name;
@@ -536,11 +578,10 @@
     } else if (me.sso) {
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: loginUrl(), textContent: 'Sign in with Okta' })));
     }
-    config = await api('/api/config');
-    week = config.nextWeek;
-    // A week they picked is kept until the list is sent; after that it's back to next week.
-    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (draft && !draft.sent && draft.week >= config.firstWeek && draft.week <= config.lastWeek) week = draft.week;
+    config = await api('/api/config?r=' + encodeURIComponent(RID));
+    // Next week's board, unless they picked another week that hasn't passed yet.
+    const picked = localStorage.getItem(WEEK_KEY);
+    week = picked && picked > config.nextWeek && picked <= config.lastWeek ? picked : config.nextWeek;
     $('weekLabel').textContent = weekText();
     Object.assign($('weekInput'), { min: config.firstWeek, max: config.lastWeek, value: week });
     $('weekInput').classList.remove('hidden'); $('weekCaret').classList.remove('hidden');
@@ -551,19 +592,19 @@
 
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';
-    if (draft && draft.week === week) {
-      cart = draft.cart || {};
-      for (const k of Object.keys(cart)) if (!k.startsWith('custom:') && !catalog.some(i => i.id === k)) delete cart[k];
-      $('note').value = draft.note || '';
-    }
     resetAll();
+    await refreshBoard(true);
     await loadMyLists();
+    // Keep the board up to date with what others add.
+    setInterval(() => { if (document.visibilityState === 'visible') refreshBoard(); }, 15000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBoard(); else flush(); });
+    window.addEventListener('pagehide', flush);
 
     let searchTimer;
     $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(buildCatalog, 120); });
-    $('employee').addEventListener('change', () => { saveDraft(); loadMyLists(); });
-    $('code').addEventListener('change', () => { saveDraft(); loadMyLists(); });
-    $('note').addEventListener('input', saveDraft);
+    $('employee').addEventListener('change', () => { savePrefs(); loadMyLists(); });
+    $('code').addEventListener('change', () => { savePrefs(); refreshBoard(true); loadMyLists(); });
+    $('note').addEventListener('input', () => { if (!myName()) { $('note').value = board.note || ''; return askName(); } queueSave(); });
     $('submitBtn').addEventListener('click', submit);
     $('reviewBtn').addEventListener('click', openSheet);
     $('cartIco').parentElement.addEventListener('click', openSheet);
@@ -581,7 +622,15 @@
       showView('order'); closeSide();
       setTimeout(() => { $('customTile').scrollIntoView({ behavior: 'smooth', block: 'center' }); bump($('customTile')); $('customName').focus({ preventScroll: true }); }, 250);
     });
-    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); resetAll(); toast('Cleared'); } closeSide(); });
+    $('clearBtn').addEventListener('click', async () => {
+      closeSide();
+      if (!Object.keys(cart).length) return toast('The board is already empty');
+      if (!myName()) return askName();
+      if (!confirm('Clear the whole board? This removes it for everyone at this restaurant.')) return;
+      pending.clear(); noteDirty = false;
+      try { applyBoard(await api('/api/board', { method: 'POST', body: JSON.stringify({ restaurant: RID, week, employee: myName(), code: $('code').value.trim(), clear: true }) }), true); toast('Board cleared'); }
+      catch (e) { toast(e.message); }
+    });
     $('repeatBtn').addEventListener('click', () => { const prev = myLists.find(l => l.week < week); if (prev) copyList(prev); closeSide(); });
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });

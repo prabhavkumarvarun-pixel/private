@@ -10,23 +10,24 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 
 ## How it works
 
-**Staff** (open the link on any phone, no app or account needed)
-1. Type their name once. The phone remembers it.
-2. Tap **+ / −** next to items (searchable, grouped by category). They can add a note per item ("Amul brand", "large size") or add something that's not on the list.
-3. Press **Send list**. They can change and re-send it any time; the new list replaces their old one.
-4. Next week, **"Same as my last list"** fills in last week's order in one tap, so they only adjust it.
-5. **My sent lists** shows every list they sent. They can **change** a list until its week is over, or **order the same again**. A list is for next week unless they tap the date and pick another week.
-6. On a computer the page has three parts: a menu with categories on the left, items in the middle, and their list on the right. On a phone, the menu opens from ☰ and the list slides up.
+**Staff**: one shared **board** per restaurant, in place of the kitchen whiteboard. Staff open the link on any phone; no app or account is needed.
+1. They type their name once, and the phone remembers it.
+2. During the week, when something runs low, they tap it (**+ / −**, searchable, grouped by category). It is saved straight away on the restaurant's board, and everyone at that restaurant sees the same board, including who added each item. They can add a note per item ("Amul brand", "large size"), add something that's not on the list, or leave a note for the owner.
+3. On **order day**, anyone taps **Send board to the owner**. If you set an order day and time (owner page → *Order day & links*), the board is also sent automatically then, unless it was already sent. Things added after sending can be sent again, and the new version replaces the old one.
+4. After order day, the page moves on to the board for the next order.
+5. **Sent lists** shows what was sent for the restaurant. **Add to board** copies an earlier order onto the board. **Add last order's items** in the menu does the same for the latest order.
+6. On a computer the page has three parts: a menu with categories on the left, items in the middle, and the board on the right. On a phone, the menu opens from ☰ and the board slides up.
 
 **Owner** (`/admin`, protected by a PIN)
 - **Shopping list:** every item added up across all staff (e.g. *Onions: 7 kg, Ravi (4), Anna (3)*), sorted by category, plus notes from staff.
 - Tick items off as you buy them. **Print** it, **copy** it as text, **send it on WhatsApp** to your supplier, or **download** it for Excel.
 - **Who sent lists:** see who has and hasn't sent a list; delete a wrong one.
 - **Manage items:** add, rename, re-categorise or remove the items staff can choose from. It comes with ~60 common restaurant items to start.
-- **Staff link:** copy or WhatsApp the link to your team.
+- **Board status:** above the shopping list you can see whether each restaurant's board was sent, or has items not sent yet.
+- **Order day & links:** set the day and time each board is sent automatically. Copy or WhatsApp the staff link to your team.
 - Pick any past week to see what was ordered.
 
-Lists are always for **next week** (the week starting next Monday).
+Orders are for **next week** (the week starting next Monday). Staff can tap the date to plan a later week.
 
 ## Run it
 

@@ -192,6 +192,12 @@ body[data-view="order"] .view-tabs .menu-btn { display: none; }
 .sent-note { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: var(--ok-soft); color: var(--ok); font-weight: 600; }
 .sent-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .sent-banner button { white-space: nowrap; flex: 0 0 auto; }
+.sent-note.warn { background: var(--warn-bg); color: #8a4b00; }
+.banner.order-day { background: #fff; border: 1px solid var(--line, #eadfd2); }
+.board-status { display: grid; gap: 8px; margin-bottom: 12px; }
+.board-status .banner { margin: 0; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.od-row { display: grid; grid-template-columns: 70px 1fr 120px auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+@media (max-width: 520px) { .od-row { grid-template-columns: 1fr 1fr; } .od-row b { grid-column: 1 / -1; } }
 .empty { text-align: center; padding: 20px 8px; color: var(--muted); }
 .empty .big { font-size: 2.4rem; }
 .hist-head h2 { margin: 6px 2px 2px; }

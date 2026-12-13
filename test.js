@@ -21,7 +21,9 @@ fs.writeFileSync(path.join(DATA_DIR, 'data.json'), JSON.stringify({
   purchased: { '2026-11-30': { aaaaaa: true } },
 }));
 
-const { createServer, nextWeekStart } = require('./server');
+const { createServer, nextWeekStart, autoSendBoards, localNow } = require('./server');
+
+const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
 
 (async () => {
   const server = createServer().listen(0);
@@ -145,6 +147,95 @@ const { createServer, nextWeekStart } = require('./server');
     assert.notStrictEqual((await fetch(base + '/..%2fserver.js')).status, 200);
 
     // Restarting keeps everything and doesn't add the starter list twice
+    // ---- the board: one shared list per restaurant and week ----
+    {
+      const wk = cfg.nextWeek;
+      const kceItems = (await call('/api/catalog?r=kce')).body.items;
+      const [i1, i2] = kceItems;
+      let r = await post('/api/board', { restaurant: 'kce', week: wk, lines: [{ itemId: i1.id, qty: 2 }] });
+      assert.strictEqual(r.status, 400, 'a name is needed');
+      r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ itemId: i1.id, qty: 2 }, { name: 'Banana leaves', unit: 'packs', qty: 1 }] });
+      assert.strictEqual(r.status, 200);
+      // Someone else adds at the same time: both changes stay.
+      r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Sam', lines: [{ itemId: i2.id, qty: 5, note: 'big bag' }] });
+      assert.strictEqual(r.body.lines.length, 3);
+      const line = (b, k) => b.lines.find((l) => l.key === k);
+      assert.strictEqual(line(r.body, i1.id).by, 'Ravi');
+      assert.strictEqual(line(r.body, i2.id).by, 'Sam');
+      assert.strictEqual(line(r.body, 'custom:banana leaves').unit, 'packs');
+      // Not visible to the other restaurant; the owner sees nothing sent yet but knows the board has items.
+      assert.strictEqual((await call(`/api/board?r=cb&week=${wk}`)).body.lines.length, 0);
+      let sum = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+      assert.ok(!sum.submissions.some((x) => x.employee.startsWith('Board')));
+      assert.deepStrictEqual([sum.boards[0].items, sum.boards[0].unsent], [3, true]);
+      // Removing a line, and a note for the owner
+      r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ name: 'Banana leaves', qty: 0 }], note: 'Freezer door is broken' });
+      assert.strictEqual(r.body.lines.length, 2);
+      assert.strictEqual(r.body.note, 'Freezer door is broken');
+      // Sending it
+      r = await post('/api/board/send', { restaurant: 'kce', week: wk, employee: 'Sam' });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.sentBy, 'Sam');
+      sum = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+      const sent = sum.submissions.find((x) => x.employee === 'Board (sent by Sam)');
+      assert.ok(sent);
+      assert.strictEqual(sent.items.find((x) => x.itemId === i2.id).note, 'big bag · added by Sam');
+      assert.strictEqual(sum.boards[0].unsent, false);
+      // A change after sending, then sending again replaces the list instead of adding a second one.
+      await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ itemId: i1.id, qty: 4 }] });
+      assert.strictEqual((await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body.boards[0].unsent, true);
+      await post('/api/board/send', { restaurant: 'kce', week: wk, employee: 'Ravi' });
+      sum = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+      assert.strictEqual(sum.submissions.filter((x) => x.employee.startsWith('Board')).length, 1);
+      assert.strictEqual(sum.rows.find((x) => x.key === i1.id).total, 4);
+      // Everyone at KCE sees what was sent
+      const sentLists = (await call('/api/my-lists?r=kce')).body.lists;
+      assert.ok(sentLists.some((l) => l.employee === 'Board (sent by Ravi)'));
+      // Week outside the allowed range
+      assert.strictEqual((await post('/api/board', { restaurant: 'kce', week: '2020-01-06', employee: 'Ravi', lines: [] })).status, 400);
+      // Clearing
+      r = await post('/api/board', { restaurant: 'cb', week: wk, employee: 'Ravi', lines: [{ name: 'Foil', qty: 1 }] });
+      r = await post('/api/board', { restaurant: 'cb', week: wk, employee: 'Ravi', clear: true });
+      assert.strictEqual(r.body.lines.length, 0);
+
+      // ---- order day: the board is sent automatically ----
+      assert.strictEqual((await call('/api/admin/order-days', { method: 'PUT', headers: admin, body: JSON.stringify({ cb: { day: 9, time: '20:00' } }) })).status, 400);
+      // Order day = tomorrow, 9 AM UTC.
+      const now = new Date();
+      const tomorrow = new Date(now.getTime() + 864e5);
+      const td = localNow('UTC', tomorrow);
+      r = await call('/api/admin/order-days', { method: 'PUT', headers: admin, body: JSON.stringify({ cb: { day: td.day, time: '09:00', tz: 'UTC' } }) });
+      assert.strictEqual(r.status, 200);
+      // The order made tomorrow is for the week after tomorrow.
+      const d = new Date(td.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7 - ((d.getUTCDay() + 6) % 7));
+      const orderWeek = d.toISOString().slice(0, 10);
+      await post('/api/board', { restaurant: 'cb', week: orderWeek, employee: 'Ravi', lines: [{ name: 'Foil', qty: 3 }] });
+      const at = (hhmm) => new Date(`${td.date}T${hhmm}:00Z`);
+      autoSendBoards(at('08:59'));
+      assert.strictEqual((await call(`/api/board?r=cb&week=${orderWeek}`)).body.sentAt, null, 'not before the time');
+      autoSendBoards(at('09:01'));
+      let b = (await call(`/api/board?r=cb&week=${orderWeek}`)).body;
+      assert.strictEqual(b.sentBy, 'automatic, order day');
+      assert.ok((await call(`/api/admin/summary?r=cb&week=${orderWeek}`, { headers: admin })).body.submissions.some((x) => x.employee === 'Board (sent by automatic, order day)'));
+      // Only once that day, even if something is added later
+      await post('/api/board', { restaurant: 'cb', week: orderWeek, employee: 'Ravi', lines: [{ name: 'Foil', qty: 4 }] });
+      autoSendBoards(at('10:00'));
+      assert.strictEqual((await call(`/api/board?r=cb&week=${orderWeek}`)).body.sentAt, b.sentAt);
+      // Saving the order day when the time already passed today doesn't send at once.
+      r = await call('/api/admin/order-days', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: { day: localNow('UTC').day, time: '00:00', tz: 'UTC' } }) });
+      autoSendBoards();
+      assert.strictEqual((await call(`/api/board?r=kce&week=${wk}`)).body.sentBy, 'Ravi', 'KCE board untouched');
+      // After the order went out, staff move on to the next order's board.
+      const { orderWeekFor } = require('./server');
+      assert.strictEqual(orderWeekFor('cb', at('08:00')), orderWeek, 'before the time: this order');
+      assert.strictEqual(orderWeekFor('cb', at('10:00')), weekStartOf1(orderWeek), 'after it was sent: the next one');
+      assert.strictEqual(orderWeekFor('cb', new Date(at('10:00').getTime() - 864e5)), orderWeek, 'the day before: this order');
+      // Turning it off
+      await call('/api/admin/order-days', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: null }) });
+      assert.strictEqual((await call('/api/board?r=kce&week=' + wk)).body.orderDay, null);
+      assert.strictEqual((await call('/api/board?r=cb&week=' + wk)).body.orderDay.time, '09:00');
+    }
+
     const count = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'))).items.length;
     delete require.cache[require.resolve('./server')];
     require('./server');

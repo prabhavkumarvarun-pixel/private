@@ -53,7 +53,7 @@
       <button data-tab="list" class="active">Shopping list</button>
       <button data-tab="people">Who sent lists</button>
       <button data-tab="items">Manage items</button>
-      <button data-tab="share">Staff links</button>
+      <button data-tab="share">Order day &amp; links</button>
     </div>
 
     <!-- Shopping list -->
@@ -71,6 +71,7 @@
         <button id="csvBtn">⬇ Download Excel/CSV</button>
         <label class="row shrink" style="margin:0;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="hideBought" class="check" style="width:auto"> Hide bought</label>
       </div>
+      <div class="board-status" id="boardStatus"></div>
       <div class="card"><div id="listBox"></div></div>
     </section>
 
@@ -107,6 +108,7 @@
 
     <!-- Share -->
     <section id="tab-share" class="hidden">
+      <div class="card" id="orderDayBox"></div>
       <div class="card" id="shareBox"></div>
     </section>
   </div>
@@ -154,7 +156,7 @@
       $('login').classList.add('hidden'); $('app').classList.remove('hidden');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
-      renderViewBtns(); renderShare(); renderNewFor();
+      renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadWeeks(); await loadItems();
     } catch (e) { $('loginErr').textContent = e.message; }
   }
@@ -180,7 +182,14 @@
   }
   async function loadSummary() {
     summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`);
-    renderList(); renderPeople();
+    renderList(); renderPeople(); renderBoards();
+  }
+  /** Each restaurant's board: things staff added that may not be sent yet. */
+  function renderBoards() {
+    const ago = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    $('boardStatus').replaceChildren(...(summary.boards || []).filter(b => b.items || b.sentAt).map(b => el('div', { className: 'banner ' + (b.unsent ? '' : 'ok') },
+      el('div', {}, badge(b.restaurant), ' ', el('b', { textContent: b.unsent ? (b.sentAt ? `Board changed since it was sent (${b.items} item${b.items === 1 ? '' : 's'} on it)` : `Board: ${b.items} item${b.items === 1 ? '' : 's'}, not sent yet`) : '✓ Board sent' }),
+        el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & links".` })))));
   }
   async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
 
@@ -195,7 +204,7 @@
     $('stBought').textContent = bought + ' / ' + rows.length;
     $('boughtBar').style.width = rows.length ? (100 * bought / rows.length) + '%' : '0';
     const box = $('listBox');
-    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Staff links").` })); return; }
+    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Order day & links").` })); return; }
     const hide = $('hideBought').checked;
     const cols = 4 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
@@ -324,6 +333,31 @@
         ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
   }
 
+  // ---- Order day: when each board is sent automatically ----
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  async function renderOrderDays() {
+    let orderDays = {};
+    try { orderDays = (await api('/api/admin/order-days')).orderDays; } catch (e) { return toast(e.message); }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const rows = restaurants.map(r => {
+      const od = orderDays[r.id];
+      const day = el('select', { ariaLabel: r.name + ' order day' }, el('option', { value: '', textContent: 'Not set (staff send it)' }),
+        ...DAYS.map((d, i) => el('option', { value: i, textContent: d })));
+      day.value = od ? String(od.day) : '';
+      const time = el('input', { type: 'time', value: od?.time || '20:00', ariaLabel: r.name + ' send time' });
+      const saveBtn = el('button', { className: 'primary', textContent: 'Save' });
+      saveBtn.addEventListener('click', async () => {
+        const v = day.value === '' ? null : { day: Number(day.value), time: time.value || '20:00', tz };
+        try { await api('/api/admin/order-days', { method: 'PUT', body: JSON.stringify({ [r.id]: v }) }); toast(v ? `${r.name}: sent every ${DAYS[v.day]} at ${time.value}` : `${r.name}: no automatic sending`); }
+        catch (e) { toast(e.message); }
+      });
+      return el('div', { className: 'od-row' }, el('b', {}, badge(r.id)), day, time, saveBtn);
+    });
+    $('orderDayBox').replaceChildren(el('h3', { textContent: '🗓 Order day', style: 'margin:0 0 4px' }),
+      el('p', { className: 'muted', textContent: `Staff add things to their restaurant's board during the week. On order day, at this time, the board is sent to you automatically (if staff haven't sent it already). Time zone: ${tz}.` }),
+      ...rows);
+  }
+
   // ---- Staff links ----
   function renderShare() {
     const linkRow = (label, url, msg) => {
@@ -337,8 +371,8 @@
       el('p', { textContent: ssoGroups
         ? 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.'
         : 'One link works for everyone: the first time, staff tap their restaurant and their phone remembers it. You can also send each restaurant its own link.' }),
-      linkRow('Link for all staff', location.origin + '/', 'Please send what we need for next week here:'),
-      ...restaurants.map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Please send what ${r.name} needs for next week here:`)),
+      linkRow('Link for all staff', location.origin + '/', 'Add things to the board here when they run low:'),
+      ...restaurants.map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Add things to the ${r.name} board here when they run low:`)),
       el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
   }
 
