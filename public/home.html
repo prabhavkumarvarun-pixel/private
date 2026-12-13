@@ -145,7 +145,7 @@
       <div class="fx-left">
         <p class="fx-kicker"><span class="fx-dot"></span> Meet the founder</p>
         <div class="fx-id">
-          <span class="fx-avatar"><span id="fxInit"></span></span>
+          <button type="button" class="fx-avatar" id="fxAvatar" aria-label="Say hi"><span id="fxInit"></span></button>
           <div><h2 class="fx-name" id="fxName"></h2><p class="fx-title" id="fxTitle"></p></div>
         </div>
         <div id="fxBio" class="fx-bio"></div>
@@ -379,7 +379,16 @@
   // ---------- the founder: card + a terminal that types itself ----------
   function showFounder(a) {
     $('founderBox').classList.remove('hidden');
-    $('fxInit').textContent = (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+    // A funny face instead of initials: it wobbles, and puts its sunglasses on when you point at it or tap it.
+    const face = a.founderIcon || '🤓';
+    $('fxInit').textContent = face;
+    const cool = (on) => { $('fxInit').textContent = on ? '😎' : face; };
+    $('fxAvatar').addEventListener('pointerenter', () => cool(true));
+    $('fxAvatar').addEventListener('pointerleave', () => cool(false));
+    $('fxAvatar').addEventListener('click', () => {
+      cool(true); $('fxAvatar').classList.remove('boing'); void $('fxAvatar').offsetWidth; $('fxAvatar').classList.add('boing');
+      clearTimeout(cool.t); cool.t = setTimeout(() => cool(false), 1400);
+    });
     $('fxName').textContent = a.founder || '';
     $('fxTitle').textContent = a.founderTitle || 'Founder';
     $('fxBio').replaceChildren(...String(a.founderBio || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })));

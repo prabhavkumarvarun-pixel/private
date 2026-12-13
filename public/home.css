@@ -226,3 +226,12 @@ body.in .cta { display: none; }
 .brand, .hnav-links a, .nav-me { white-space: nowrap; }
 @media (max-width: 420px) { .hnav { padding-inline: 12px; } .brand-ico { width: 30px; height: 30px; } .nav-cta { padding: 5px 11px; } .hnav-links { gap: 8px; } }
 @media (max-width: 350px) { .brand-txt { display: none; } }
+
+/* funny founder face */
+button.fx-avatar { border: 0; cursor: pointer; box-shadow: 0 0 24px rgba(232, 137, 29, .35); }
+button.fx-avatar:hover:not(:disabled) { box-shadow: 0 0 34px rgba(232, 137, 29, .6); }
+.fx-avatar > span { font-size: 2.4rem; line-height: 1; }
+.fx-avatar > span { animation: spin 6s linear infinite reverse, wobble 2.6s ease-in-out infinite; }
+@keyframes wobble { 0%, 100% { translate: 0 0; scale: 1; } 25% { translate: 0 -3px; scale: 1.06; } 50% { translate: 0 0; scale: 1; } 75% { translate: 0 2px; scale: .97; } }
+.fx-avatar.boing { animation: spin 6s linear infinite, boing .6s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes boing { 0% { scale: 1; } 30% { scale: 1.25; } 60% { scale: .92; } 100% { scale: 1; } }

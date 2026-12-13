@@ -429,3 +429,6 @@ tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums
 .founder-title { display: block; margin: -2px 0 8px; font: 600 .82rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--brand); }
 .founder-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .founder-tags span { padding: 4px 10px; border-radius: 999px; font: 600 .75rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #17100d; color: #ffd9a8; }
+
+.founder-pic.emoji { font-size: 1.7rem; background: #17100d; animation: wobble 2.6s ease-in-out infinite; }
+@keyframes wobble { 0%, 100% { translate: 0 0; } 25% { translate: 0 -3px; } 75% { translate: 0 2px; } }

@@ -505,7 +505,7 @@
   function renderAbout() {
     const a = config?.about || {};
     const paras = (t) => String(t || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p }));
-    const initials = (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+    const initials = a.founderIcon || '🤓';
     $('about').replaceChildren(
       el('div', { className: 'card about' },
         el('h2', { textContent: 'About this app' }),
@@ -518,7 +518,7 @@
       a.founder || a.founderBio ? el('div', { className: 'card about' },
         el('h2', { textContent: 'Founder' }),
         el('div', { className: 'founder' },
-          initials ? el('span', { className: 'founder-pic', textContent: initials, 'aria-hidden': 'true' }) : null,
+          el('span', { className: 'founder-pic emoji', textContent: initials, 'aria-hidden': 'true' }),
           el('div', {}, el('b', { textContent: a.founder || '' }), a.founderTitle ? el('span', { className: 'founder-title', textContent: a.founderTitle }) : null, ...paras(a.founderBio),
             el('div', { className: 'founder-tags' }, ...String(a.founderTags || '').split(',').map(t => t.trim()).filter(Boolean).map(t => el('span', { textContent: t }))))),
         a.contact ? el('p', { className: 'muted' }, 'Contact: ', /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null) : null);
