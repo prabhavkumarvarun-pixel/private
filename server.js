@@ -204,6 +204,7 @@ function send(res, status, body, headers = {}) {
 }
 const fail = (res, status, error) => send(res, status, { error });
 
+const pinFailures = new Map(); // address -> times of wrong admin PINs
 /** The visitor's address. Behind Railway's proxy it is the last one the proxy added. */
 function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -610,8 +611,18 @@ async function api(req, res, url) {
   // Owner endpoints
   if (auth.adminNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
   if (auth.usesOktaForAdmin()) {
-    if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed on the owner page`);
-  } else if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) return fail(res, 401, 'Wrong PIN');
+    if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed in the admin portal`);
+  } else {
+    // PIN: after 10 wrong tries from one address, wait 15 minutes (stops guessing).
+    const ip = clientIp(req), now = Date.now();
+    const tries = (pinFailures.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (tries.length >= 10) return fail(res, 429, 'Too many wrong PINs. Wait 15 minutes and try again.');
+    if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) {
+      tries.push(now); pinFailures.set(ip, tries);
+      return fail(res, 401, tries.length >= 7 ? `Wrong PIN (${10 - tries.length} tries left)` : 'Wrong PIN');
+    }
+    pinFailures.delete(ip);
+  }
 
   // ?r=cb, ?r=kce or ?r=all
   const view = rParam === ALL ? ALL : findRestaurant(rParam)?.id;

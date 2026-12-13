@@ -105,6 +105,11 @@ const { createServer } = require('./server');
     assert.strictEqual((await req('/api/admin/check', { headers: admin })).body.testAccount, false);
     assert.strictEqual((await req('/api/account/login', { method: 'POST', body: { username: 'admin', password: 'admin' } })).status, 401);
 
+    // Guessing the admin PIN is stopped after 10 wrong tries
+    for (let i = 0; i < 10; i++) await req('/api/admin/check', { headers: { 'X-Admin-Pin': '000' + i } });
+    r = await req('/api/admin/check', { headers: admin });
+    assert.strictEqual(r.status, 429, 'even the right PIN waits after 10 wrong ones');
+
     console.log('All account tests passed');
   } finally {
     server.close();

@@ -7,8 +7,9 @@
 <meta name="robots" content="noindex">
 <title>Admin portal – weekly shopping list</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
 </head>
-<body>
+<body class="locked">
 <header class="top">
   <div class="inner">
     <div class="monogram">🛒</div>
@@ -20,19 +21,54 @@
   </div>
 </header>
 
-<main>
-  <!-- Login -->
-  <div class="card" id="login">
-    <div id="pinForm">
-      <label for="pin">Owner PIN</label>
-      <div class="row">
-        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
-        <button class="primary shrink" id="loginBtn">Open</button>
+<!-- First page: what's inside, and the PIN pad -->
+<section id="login" class="lock">
+  <nav class="hnav">
+    <a class="brand" href="/"><span class="brand-ico" aria-hidden="true">🛡️</span> <span class="brand-txt">Admin portal</span></a>
+    <div class="hnav-links"><a href="/" class="nav-admin">🧺 <span class="hide-xs">Open the staff app</span><span class="show-xs">Staff app</span></a></div>
+  </nav>
+  <div class="hero lock-hero">
+    <div class="hero-bg" aria-hidden="true"><span>📊</span><span>🧾</span><span>💰</span><span>📅</span><span>🛒</span><span>📦</span><span>💬</span><span>✅</span></div>
+    <div class="hero-in">
+      <div class="hero-copy">
+        <p class="eyebrow">CB &amp; KCE · Admin portal</p>
+        <h1>Everything behind the board,<br><span class="rot" id="rot">in one place.</span></h1>
+        <p class="lead">One combined shopping list from both kitchens, what you spend each week, and the settings that keep orders arriving on time.</p>
+        <div class="peek">
+          <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Both restaurants, combined and tickable</small></div>
+          <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
+          <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, price per unit</small></div>
+          <div class="peek-tile"><span>📅</span><b>Order day</b><small>Auto-send time &amp; WhatsApp</small></div>
+          <div class="peek-tile"><span>👥</span><b>Staff accounts</b><small>Reset passwords, remove people</small></div>
+          <div class="peek-tile"><span>ℹ️</span><b>About</b><small>App &amp; founder details</small></div>
+        </div>
+      </div>
+
+      <div class="auth card pin-card" id="pinCard">
+        <div class="lock-ico" id="lockIco" aria-hidden="true">🔒</div>
+        <div id="pinForm">
+          <h2>Enter your PIN</h2>
+          <p class="muted small">Only the owner can open the admin portal.</p>
+          <label for="pin" class="sr-only">Admin PIN</label>
+          <input id="pin" class="pin-input sr-only" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" aria-describedby="loginErr">
+          <div class="dots" id="dots" aria-hidden="true" onclick="document.getElementById('pin').focus()"></div>
+          <p class="err" id="loginErr" role="alert"></p>
+          <div class="keypad" id="keypad">
+            <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+            <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+            <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+            <button type="button" data-k="del" class="k-fn" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button>
+            <button type="button" id="loginBtn" class="k-go" aria-label="Open">→</button>
+          </div>
+          <p class="muted small" style="text-align:center;margin-top:10px">You can also type the PIN on your keyboard.</p>
+        </div>
+        <p class="muted hidden" id="ssoLine"></p>
       </div>
     </div>
-    <p class="muted" id="loginErr"></p>
-    <p class="muted hidden" id="ssoLine"></p>
   </div>
+</section>
+
+<main>
 
   <div id="app" class="hidden">
     <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
@@ -182,11 +218,45 @@
     const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin } });
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/admin'; throw new Error('Signing you in…'); }
-    if (r.status === 401) { logout(); throw new Error('Wrong PIN'); }
+    if (r.status === 401 || r.status === 429) { logout(); throw new Error(data.error || 'Wrong PIN'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
-  function logout() { sessionStorage.removeItem('supply-pin'); pin = ''; $('pin').value = ''; $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); }
+  function logout() { sessionStorage.removeItem('supply-pin'); pin = ''; $('pin').value = ''; renderDots(); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked'); $('pinCard').classList.remove('done'); $('lockIco').textContent = '🔒'; }
+
+  // ---- PIN pad ----
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function renderDots(bad = false) {
+    const n = $('pin').value.length;
+    $('dots').replaceChildren(...Array.from({ length: Math.max(4, n) }, (_, i) => el('i', { className: (i < n ? 'on' : '') + (bad ? ' bad' : '') })));
+    $('loginBtn').classList.toggle('ready', n > 0);
+  }
+  function press(k) {
+    const inp = $('pin');
+    if (k === 'del') inp.value = inp.value.slice(0, -1);
+    else if (inp.value.length < 12) inp.value += k;
+    $('loginErr').textContent = '';
+    renderDots();
+    const b = document.querySelector(`#keypad [data-k="${k}"]`);
+    if (b) { b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); }
+  }
+  $('keypad').addEventListener('click', (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k) press(k); });
+  $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\s/g, ''); $('loginErr').textContent = ''; renderDots(); });
+  // Typing anywhere on the page goes into the PIN
+  document.addEventListener('keydown', (e) => {
+    if ($('login').classList.contains('hidden') || e.target === $('pin') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) { press(e.key); e.preventDefault(); }
+    else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
+    else if (e.key === 'Enter' && $('pin').value) { login(); e.preventDefault(); }
+  });
+  renderDots();
+  const words = ['in one place.', 'for both kitchens.', 'one PIN away.'];
+  let wi = 0;
+  if (!reduce) setInterval(() => {
+    if ($('login').classList.contains('hidden')) return;
+    const r = $('rot'); r.classList.add('out');
+    setTimeout(() => { wi = (wi + 1) % words.length; r.textContent = words[wi]; r.classList.remove('out'); }, 350);
+  }, 2800);
   $('logoutBtn').addEventListener('click', () => {
     if (me.user) { location.href = '/auth/logout'; return; } // signed in with Okta
     logout(); toast('Logged out'); $('pin').focus();
@@ -194,17 +264,30 @@
 
   async function login() {
     pin = $('pin').value.trim() || pin;
+    if (!pin && !me.adminUsesOkta) { $('loginErr').textContent = 'Enter your PIN'; return; }
+    $('loginBtn').classList.add('loading');
     try {
       const r = await api('/api/admin/check');
       sessionStorage.setItem('supply-pin', pin);
-      $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
+      // Unlock: the lock opens, then the portal slides in
+      if (!$('login').classList.contains('hidden') && !reduce) {
+        $('lockIco').textContent = '🔓'; $('pinCard').classList.add('done');
+        await new Promise(res => setTimeout(res, 450));
+      }
+      $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
+      $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadWeeks(); await loadItems();
-    } catch (e) { $('loginErr').textContent = e.message; }
+    } catch (e) {
+      $('loginErr').textContent = e.message;
+      $('pin').value = ''; renderDots(true);
+      $('pinCard').classList.remove('shake'); void $('pinCard').offsetWidth; $('pinCard').classList.add('shake');
+      if (navigator.vibrate) navigator.vibrate(120);
+    } finally { $('loginBtn').classList.remove('loading'); }
   }
 
   // ---- restaurant switch: CB | KCE | Both ----
@@ -497,6 +580,11 @@
   // ---- wiring ----
   $('loginBtn').addEventListener('click', login);
   $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+  // Feature tiles: a little tilt towards the pointer
+  document.querySelectorAll('.peek-tile').forEach(t => {
+    t.addEventListener('pointermove', (e) => { if (reduce || e.pointerType !== 'mouse') return; const b = t.getBoundingClientRect(); t.style.setProperty('--rx', ((e.clientY - b.top) / b.height - .5) * -10 + 'deg'); t.style.setProperty('--ry', ((e.clientX - b.left) / b.width - .5) * 12 + 'deg'); });
+    t.addEventListener('pointerleave', () => { t.style.removeProperty('--rx'); t.style.removeProperty('--ry'); });
+  });
   $('weekSel').addEventListener('change', () => loadSummary().catch(e => toast(e.message)));
   $('refreshBtn').addEventListener('click', () => loadWeeks().then(() => toast('Updated')).catch(e => toast(e.message)));
   $('hideBought').addEventListener('change', renderList);
@@ -577,6 +665,7 @@
       return;
     }
     if (pin) login();
+    else if (matchMedia('(pointer: fine)').matches) $('pin').focus(); // a keyboard: type straight away
   })();
 })();
 </script>
