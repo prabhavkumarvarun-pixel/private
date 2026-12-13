@@ -7,7 +7,7 @@
 <title>Order for next week</title>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body class="staff">
+<body class="staff" data-view="order">
 <header class="top">
   <div class="inner wide">
     <div class="monogram" id="mono">🍛</div>
@@ -362,6 +362,7 @@
     view = v;
     $('order').classList.toggle('hidden', v !== 'order');
     $('history').classList.toggle('hidden', v !== 'history');
+    document.body.dataset.view = v;
     $('status').classList.toggle('hidden', v === 'history'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
     if (v === 'history') renderHistory();

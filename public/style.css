@@ -171,6 +171,8 @@ button:disabled { opacity: .5; cursor: default; }
 .view-tabs .n { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--brand); color: #fff; font-size: .75rem; font-weight: 700; }
 .hist-head .chip { margin-bottom: 6px; }
 header.top .inner.wide { max-width: 1400px; }
+/* one menu button at a time: on the new list it sits by the search box */
+body[data-view="order"] .view-tabs .menu-btn { display: none; }
 .menu-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.2rem; }
 .side { position: fixed; top: 0; bottom: 0; left: 0; width: 300px; max-width: 86vw; z-index: 55; background: var(--bg); overflow-y: auto;
   padding: 12px; box-shadow: 10px 0 40px rgba(0, 0, 0, .2); transform: translateX(-105%); visibility: hidden; transition: transform .3s cubic-bezier(.2, .9, .3, 1), visibility .3s; }
