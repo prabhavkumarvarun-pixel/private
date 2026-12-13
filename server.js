@@ -93,7 +93,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {};
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {};
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -268,8 +268,9 @@ function boardOut(rid, week) {
     week,
     lines: b ? Object.entries(b.lines).map(([key, l]) => ({ key, ...l })) : [],
     note: b?.note || '', noteBy: b?.noteBy || '', updatedAt: b?.updatedAt || null,
-    sentAt: b?.sentAt || null, sentBy: b?.sentBy || null,
+    sentAt: b?.sentAt || null, sentBy: b?.sentBy || null, sentId: b?.sentId || null,
     orderDay: db.orderDays[rid] || null,
+    whatsapp: db.whatsapp[rid] || null, // the owner's WhatsApp number for this restaurant's lists
   };
 }
 /** Change lines on the board. Each line is set on its own, so two people adding at once don't undo each other. */
@@ -511,7 +512,19 @@ async function api(req, res, url) {
     });
     return send(res, 200, { ...weekSummary(view, week), boards });
   }
-  if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays });
+  if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays, whatsapp: db.whatsapp });
+  if (m === 'PUT' && p === '/api/admin/whatsapp') {
+    // { cb: "+1 555 123 4567" } → digits with country code; "" or null removes it
+    for (const r of db.restaurants) {
+      if (!(r.id in body)) continue;
+      const digits = String(body[r.id] ?? '').replace(/[\s()+.-]/g, '');
+      if (!digits) { delete db.whatsapp[r.id]; continue; }
+      if (!/^\d{8,15}$/.test(digits)) return fail(res, 400, 'Enter the number with country code, e.g. +1 555 123 4567');
+      db.whatsapp[r.id] = digits;
+    }
+    save();
+    return send(res, 200, { whatsapp: db.whatsapp });
+  }
   if (m === 'PUT' && p === '/api/admin/order-days') {
     // { cb: { day: 0-6 (Sunday = 0), time: "20:00", tz: "America/Toronto" } or null for "no automatic sending" }
     for (const r of db.restaurants) {

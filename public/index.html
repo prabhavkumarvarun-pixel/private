@@ -135,7 +135,7 @@
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
-  let RID = '', WEEK_KEY = '';
+  let RID = '', RNAME = '', WEEK_KEY = '';
   const loginUrl = () => '/auth/login?returnTo=' + encodeURIComponent(location.pathname);
 
   let config, catalog = [], week;
@@ -467,6 +467,7 @@
     } catch (e) { myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
     document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
+    renderStatus();
     if (view === 'history') renderHistory();
   }
   /** Order day, and whether the board was sent. */
@@ -487,7 +488,9 @@
     if (board.sentAt && !Object.keys(cart).length) kids.push(el('div', { className: 'banner sent-banner ok' },
       el('div', {}, el('b', { textContent: '✓ Sent to the owner' }),
         el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The board is clear for what's needed next.` })),
-      el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } })));
+      el('div', { className: 'row shrink', style: 'gap:6px' },
+        sentListOf(board.sentId) ? waButton(sentListOf(board.sentId), '💬 WhatsApp', 'padding:6px 12px;font-size:.88rem') : null,
+        el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } }))));
     $('status').replaceChildren(...kids);
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
@@ -567,6 +570,7 @@
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
             editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: 'This week is over, so it can’t be changed.' }),
+            waButton(l, '💬 WhatsApp'),
             el('button', { className: 'shrink', textContent: '↻ Add these to the board', onclick: () => copyList(l) }))));
       }
       return row;
@@ -600,7 +604,26 @@
   }
 
   // ---------- sending ----------
-  function celebrate(n) {
+  // ---------- WhatsApp ----------
+  /** A sent list as a WhatsApp message, grouped by category. */
+  function waText(l) {
+    const out = [`*${RNAME} order* – week of ${fmtWeek(l.week)}`, `Sent by ${l.employee}, ${fmtWhen(l.submittedAt)}`];
+    const order = new Map(catalog.map((i, n) => [i.id, n]));
+    const items = [...l.items].sort((a, b) => (order.get(a.itemId) ?? 1e9) - (order.get(b.itemId) ?? 1e9));
+    let cat = null;
+    for (const it of items) {
+      const c = catalog.find(i => i.id === it.itemId)?.category || it.category || 'Other';
+      if (c !== cat) { cat = c; out.push('', `*${c}*`); }
+      out.push(`• ${it.name} – ${fmtQty(it.qty)} ${it.unit}${it.note ? ` (${it.note})` : ''}`);
+    }
+    if (l.note) out.push('', `📝 ${l.note}`);
+    return out.join('\n');
+  }
+  /** Opens WhatsApp: straight to the owner's chat when the owner saved a number, otherwise pick a chat. */
+  const waUrl = (l) => `https://wa.me/${board.whatsapp || ''}?text=${encodeURIComponent(waText(l))}`;
+  const waButton = (l, label = '💬 Send on WhatsApp', style = '') => el('a', { className: 'wa-btn', href: waUrl(l), target: '_blank', rel: 'noopener', textContent: label, style });
+
+  function celebrate(n, sentList) {
     const colors = ['#9e1b32', '#e8891d', '#2e7d4f', '#f2c14e', '#1f6f78'];
     const overlay = el('div', { className: 'done-overlay', role: 'dialog', ariaLabel: 'List sent' });
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -610,7 +633,8 @@
     const see = el('button', { textContent: '📋 Sent lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
     const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
     overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'Board sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the board is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }), ok, see));
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the board is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }),
+      sentList ? el('div', {}, waButton(sentList, board.whatsapp ? '💬 Also send to the owner on WhatsApp' : '💬 Also send on WhatsApp', 'margin-top:16px')) : null, ok, see));
     ok.addEventListener('click', () => overlay.remove());
     see.addEventListener('click', () => { overlay.remove(); openList = board.sentId || null; showView('history'); });
     document.body.append(overlay); ok.focus();
@@ -622,12 +646,14 @@
     if (editing) return saveEdit();
     const n = Object.keys(cart).length;
     if (!n && !$('note').value.trim()) return toast('The board is empty');
+    // What's being sent, for the WhatsApp message
+    const snapshot = { week, employee, note: $('note').value.trim(), items: Object.keys(cart).map(k => ({ ...infoOf(k), itemId: cart[k].itemId || null, qty: cart[k].qty, note: cart[k].note || '' })) };
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
     try {
       await flush();
       applyBoard(await api('/api/board/send', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, code: $('code').value.trim() }) }));
       closeSheet();
-      celebrate(n);
+      celebrate(n, { ...snapshot, submittedAt: board.sentAt });
       await loadMyLists();
     } catch (e) { toast(e.message); }
     finally { $('submitBtn').disabled = false; renderCart(); }
@@ -657,7 +683,7 @@
     const saved = localStorage.getItem('supply-restaurant');
     const rest = allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || (allowed.length === 1 ? allowed[0] : null);
     if (!rest) return showPicker(allowed);
-    RID = rest.id; WEEK_KEY = 'supply-week-' + RID;
+    RID = rest.id; RNAME = rest.name; WEEK_KEY = 'supply-week-' + RID;
     localStorage.setItem('supply-restaurant', RID);
     history.replaceState({ view: 'order' }, '', '/' + RID);
     $('mono').textContent = rest.name;

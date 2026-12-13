@@ -268,6 +268,14 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       assert.strictEqual(orderWeekFor('cb', at('08:00')), orderWeek, 'before the time: this order');
       assert.strictEqual(orderWeekFor('cb', at('10:00')), weekStartOf1(orderWeek), 'after it was sent: the next one');
       assert.strictEqual(orderWeekFor('cb', new Date(at('10:00').getTime() - 864e5)), orderWeek, 'the day before: this order');
+      // WhatsApp number for staff lists
+      assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '12' }) })).status, 400);
+      assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: { 'X-Admin-Pin': 'nope' }, body: JSON.stringify({ kce: '+1 555 123 4567' }) })).status, 401);
+      await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '+1 (555) 123-4567' }) });
+      assert.strictEqual((await call('/api/board?r=kce&week=' + wk)).body.whatsapp, '15551234567');
+      assert.strictEqual((await call('/api/board?r=cb&week=' + wk)).body.whatsapp, null);
+      await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '' }) });
+      assert.strictEqual((await call('/api/board?r=kce&week=' + wk)).body.whatsapp, null);
       // Turning it off
       await call('/api/admin/order-days', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: null }) });
       assert.strictEqual((await call('/api/board?r=kce&week=' + wk)).body.orderDay, null);

@@ -336,8 +336,8 @@
   // ---- Order day: when each board is sent automatically ----
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   async function renderOrderDays() {
-    let orderDays = {};
-    try { orderDays = (await api('/api/admin/order-days')).orderDays; } catch (e) { return toast(e.message); }
+    let orderDays = {}, whatsapp = {};
+    try { ({ orderDays, whatsapp } = await api('/api/admin/order-days')); } catch (e) { return toast(e.message); }
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const rows = restaurants.map(r => {
       const od = orderDays[r.id];
@@ -355,7 +355,18 @@
     });
     $('orderDayBox').replaceChildren(el('h3', { textContent: '🗓 Order day', style: 'margin:0 0 4px' }),
       el('p', { className: 'muted', textContent: `Staff add things to their restaurant's board during the week. On order day, at this time, the board is sent to you automatically (if staff haven't sent it already). Time zone: ${tz}.` }),
-      ...rows);
+      ...rows,
+      el('h3', { textContent: '💬 WhatsApp', style: 'margin:18px 0 4px' }),
+      el('p', { className: 'muted', textContent: "After sending the board, staff can also send the list on WhatsApp. Enter your WhatsApp number (with country code) and it opens straight to your chat; leave it empty and staff pick the chat themselves." }),
+      ...restaurants.map(r => {
+        const inp = el('input', { type: 'tel', placeholder: 'e.g. +1 555 123 4567', value: whatsapp?.[r.id] ? '+' + whatsapp[r.id] : '', ariaLabel: r.name + ' WhatsApp number' });
+        const b = el('button', { className: 'primary', textContent: 'Save' });
+        b.addEventListener('click', async () => {
+          try { await api('/api/admin/whatsapp', { method: 'PUT', body: JSON.stringify({ [r.id]: inp.value }) }); toast(inp.value.trim() ? `${r.name}: WhatsApp number saved` : `${r.name}: staff pick the chat`); }
+          catch (e) { toast(e.message); }
+        });
+        return el('div', { className: 'od-row', style: 'grid-template-columns:70px 1fr auto' }, el('b', {}, badge(r.id)), inp, b);
+      }));
   }
 
   // ---- Staff links ----
