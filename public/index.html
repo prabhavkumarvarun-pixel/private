@@ -69,6 +69,7 @@
         </div>
         <div class="chips" id="chips" aria-label="Categories"></div>
       </div>
+      <div id="usual"></div>
       <div id="catalog"></div>
     </div>
 
@@ -163,6 +164,8 @@
     [/tin|sauce|condiment/, '🥫'], [/rice|bread|noodle|grain/, '🍚'], [/dal|pulse|bean|lentil/, '🫘'], [/oil/, '🫗'],
     [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
   const emojiFor = (cat) => (EMOJI.find(([re]) => re.test(cat.toLowerCase())) || [, '📦'])[1];
+  /** A colour for each category (the same every time), for its icon tile. */
+  const hueFor = (cat) => { let h = 0; for (const c of cat) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 
   function toast(msg) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -295,11 +298,26 @@
     if (!myName()) return askName();
     qty = Math.max(0, Math.round(qty * 100) / 100);
     const wasNew = !cart[key] && qty > 0;
+    if (wasNew && !editing) flyToBasket(key);
     if (!qty) delete cart[key];
     else cart[key] = { ...(cart[key] || base), qty, by: (editing && cart[key]?.by) || myName() };
     queueSave(key);
     if (key.startsWith('custom:') && (wasNew || !qty)) buildCatalog(); else updateTile(key, true);
     updateBar(true); updateCats(); renderCart();
+  }
+  /** The item's icon flies from where it was tapped into the basket. */
+  function flyToBasket(key) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const from = tiles.get(key) || document.querySelector(`[data-usual="${CSS.escape(key)}"]`);
+    const to = wide.matches ? $('sheetTitle') : $('cartIco');
+    if (!from || !to || !from.offsetParent || !to.offsetParent) return;
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    const f = el('div', { className: 'fly', textContent: emojiFor(infoOf(key).category) });
+    f.style.left = (a.right - 40) + 'px'; f.style.top = (a.top + a.height / 2 - 16) + 'px';
+    f.style.setProperty('--dx', (b.left + b.width / 2 - (a.right - 24)) + 'px');
+    f.style.setProperty('--dy', (b.top + b.height / 2 - (a.top + a.height / 2)) + 'px');
+    document.body.append(f);
+    f.addEventListener('animationend', () => { f.remove(); bump(to); bump($('cartIco')); });
   }
   const resetAll = () => { buildCatalog(); updateBar(); updateCats(); renderCart(); };
 
@@ -370,7 +388,7 @@
     // While searching, every match is shown.
     box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat' + (q || openCats.has(cat) ? '' : ' collapsed'), id: slug(cat), dataset: { cat } },
       el('h2', {}, el('button', { className: 'cat-head', ariaExpanded: String(!!(q || openCats.has(cat))), onclick: () => toggleCat(cat) },
-        el('span', { className: 'emoji', textContent: emojiFor(cat) }), el('span', { className: 'cat-name', textContent: cat }),
+        el('span', { className: 'emoji', textContent: emojiFor(cat), style: `--hue:${hueFor(cat)}` }), el('span', { className: 'cat-name', textContent: cat }),
         el('small', { textContent: `${nodes.length}` }), el('span', { className: 'n hidden' }), el('span', { className: 'chev', ariaHidden: 'true', textContent: '›' }))),
       el('div', { className: 'grid' }, ...nodes))));
     if (!groups.size) box.append(el('div', { className: 'card muted', textContent: `No items match "${$('search').value}". Add it below 👇` }));
@@ -437,6 +455,7 @@
     $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} saved` : 'Tap + to add';
     $('reviewBtn').textContent = editing ? 'Review & save →' : 'Saved list →';
     document.querySelectorAll('.saved-n').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !!editing); });
+    if (RID) { renderStatus(); renderUsual(); }
     if (animate) bump($('cartIco'));
   }
 
@@ -564,15 +583,33 @@
     } catch (e) { myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
     document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
-    renderStatus();
+    renderStatus(); renderUsual();
     if (view === 'history') renderHistory();
+  }
+  /** "Your usual items": what this restaurant orders most often, one tap to add. */
+  function renderUsual() {
+    const box = $('usual'); if (!box) return;
+    const count = new Map(), lastQty = new Map();
+    for (const l of [...myLists].reverse()) for (const it of l.items || []) {
+      if (!it.itemId || !catalog.some(c => c.id === it.itemId)) continue;
+      count.set(it.itemId, (count.get(it.itemId) || 0) + 1); lastQty.set(it.itemId, it.qty);
+    }
+    const top = [...count].filter(([id]) => !cart[id]).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    if (editing || $('search').value.trim() || top.length < 2) { box.replaceChildren(); return; }
+    box.replaceChildren(el('div', { className: 'usual' },
+      el('div', { className: 'usual-head' }, el('b', { textContent: '⚡ Your usual items' }), el('span', { className: 'muted', textContent: 'tap to add' })),
+      el('div', { className: 'usual-row' }, ...top.map(([id], i) => {
+        const it = catalog.find(c => c.id === id);
+        const q = lastQty.get(id) || 1;
+        return el('button', { className: 'u-chip', dataset: { usual: id }, style: `animation-delay:${i * 40}ms`, onclick: () => { setQty(id, q, { itemId: id, note: '' }); toast(`Added ${it.name} × ${fmtQty(q)} ${it.unit}`); } },
+          el('span', { className: 'u-ico', textContent: emojiFor(it.category) }), el('span', {}, el('b', { textContent: it.name }), el('small', { textContent: `${fmtQty(q)} ${it.unit} last time` })), el('span', { className: 'u-plus', textContent: '+' }));
+      }))));
   }
   /** Order day, and whether the board was sent. */
   function renderStatus() {
     const kids = [];
     const od = board.orderDay;
-    if (od) kids.push(el('div', { className: 'banner order-day' }, el('b', { textContent: `🗓 Order day: ${DAYS[od.day]} at ${fmtTime(od.time)}` }),
-      el('div', { className: 'muted', textContent: 'Add things to the board as they run low. It goes to the owner automatically then, or tap "Send" any time.' })));
+    if (!editing) kids.push(weekCard(od));
     if (editing) {
       $('status').replaceChildren(el('div', { className: 'banner sent-banner warn' },
         el('div', {}, el('b', { textContent: '✏️ Editing a sent list' }),
@@ -590,6 +627,33 @@
         sentListOf(board.sentId) ? waButton(sentListOf(board.sentId), '💬 WhatsApp', 'padding:6px 12px;font-size:.88rem') : null,
         el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } }))));
     $('status').replaceChildren(...kids);
+  }
+  /** Hello card: greeting, what's saved, who's helping, and a ring counting down to order day. */
+  function weekCard(od) {
+    const keys = Object.keys(cart);
+    const people = new Set(keys.map(k => cart[k].by).filter(Boolean));
+    const h = new Date().getHours();
+    const first = (myName() || '').split(/\s+/)[0];
+    const hi = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${first ? ', ' + first : ''} 👋`;
+    let ring = null;
+    if (od) {
+      const days = (od.day - new Date().getDay() + 7) % 7;
+      const p = Math.max(.06, 1 - days / 7);
+      const C = 2 * Math.PI * 26;
+      ring = el('div', { className: 'wc-ring' + (days <= 1 ? ' soon' : ''), title: `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)}` });
+      ring.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" class="trk"/><circle cx="32" cy="32" r="26" class="val" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - p)}"/></svg>`;
+      ring.append(el('div', { className: 'wc-ring-txt' }, el('b', { textContent: days === 0 ? 'Today' : days }), el('small', { textContent: days === 0 ? fmtTime(od.time) : days === 1 ? 'day left' : 'days left' })));
+    }
+    const card = el('div', { className: 'week-card' },
+      el('div', { className: 'wc-main' },
+        el('div', { className: 'wc-hi', textContent: hi }),
+        el('div', { className: 'wc-sub', textContent: od ? `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)} · sends itself` : 'Add things as they run low · send when it is time' }),
+        el('div', { className: 'wc-stats' },
+          el('span', {}, '🧺 ', el('b', { textContent: keys.length }), keys.length === 1 ? ' item saved' : ' items saved'),
+          el('span', {}, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' person adding' : ' people adding'))),
+      ring);
+    if (!wide.matches) { card.classList.add('tap'); card.addEventListener('click', () => showView('saved')); }
+    return card;
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
   function copyList(sub) {
@@ -819,6 +883,7 @@
       $('employee').value = me.user.name;
       $('employee').readOnly = true;
       $('logoutBtn').classList.remove('hidden'); $('sideLogout').classList.remove('hidden');
+      document.body.classList.add('signed-in');
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' },
         `Signed in as ${me.user.username ? '@' + me.user.username : me.user.email || me.user.name} · `, el('a', { href: '/?signout', textContent: 'Sign out' })));
     } else if (me.sso) {
@@ -857,7 +922,7 @@
     window.addEventListener('pagehide', flush);
 
     let searchTimer;
-    $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(buildCatalog, 120); });
+    $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { buildCatalog(); renderUsual(); }, 120); });
     $('employee').addEventListener('change', () => { savePrefs(); loadMyLists(); });
     $('code').addEventListener('change', () => { savePrefs(); refreshBoard(true); loadMyLists(); });
     $('note').addEventListener('input', () => { if (!myName()) { $('note').value = board.note || ''; return askName(); } queueSave(); });

@@ -28,6 +28,7 @@
     <div class="hnav-links"><a href="/" class="nav-admin">🧺 <span class="hide-xs">Open the staff app</span><span class="show-xs">Staff app</span></a></div>
   </nav>
   <div class="hero lock-hero">
+    <div class="hero-glow" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="hero-bg" aria-hidden="true"><span>📊</span><span>🧾</span><span>💰</span><span>📅</span><span>🛒</span><span>📦</span><span>💬</span><span>✅</span></div>
     <div class="hero-in">
       <div class="hero-copy">
@@ -44,6 +45,7 @@
         </div>
       </div>
 
+      <div class="auth-wrap" id="authWrap">
       <div class="auth card pin-card" id="pinCard">
         <div class="lock-ico" id="lockIco" aria-hidden="true">🔒</div>
         <div id="pinForm">
@@ -63,6 +65,7 @@
           <p class="muted small" style="text-align:center;margin-top:10px">You can also type the PIN on your keyboard.</p>
         </div>
         <p class="muted hidden" id="ssoLine"></p>
+      </div>
       </div>
     </div>
   </div>
@@ -179,6 +182,7 @@
   </div>
 </main>
 
+<script src="/fx.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -250,13 +254,15 @@
     else if (e.key === 'Enter' && $('pin').value) { login(); e.preventDefault(); }
   });
   renderDots();
-  const words = ['in one place.', 'for both kitchens.', 'one PIN away.'];
-  let wi = 0;
-  if (!reduce) setInterval(() => {
-    if ($('login').classList.contains('hidden')) return;
-    const r = $('rot'); r.classList.add('out');
-    setTimeout(() => { wi = (wi + 1) % words.length; r.textContent = words[wi]; r.classList.remove('out'); }, 350);
-  }, 2800);
+  FX.typewriter($('rot'), ['in one place.', 'for both kitchens.', 'one PIN away.']);
+  FX.parallax(document.querySelector('.lock .hero-bg'));
+  FX.bubbles($('authWrap'), [
+    ['🛒', 'KCE list arrived', '14 items · from the saved list'],
+    ['💰', 'This week so far', 'estimated spend updated'],
+    ['📅', 'Order day set', 'Thursday 6:00 pm · sends itself'],
+    ['👥', 'New staff account', 'Asha joined CB'],
+    ['💬', 'WhatsApp ready', 'one tap to share the list'],
+  ]);
   $('logoutBtn').addEventListener('click', () => {
     if (me.user) { location.href = '/auth/logout'; return; } // signed in with Okta
     logout(); toast('Logged out'); $('pin').focus();
