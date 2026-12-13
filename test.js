@@ -23,6 +23,17 @@ fs.writeFileSync(path.join(DATA_DIR, 'data.json'), JSON.stringify({
   purchased: { '2026-11-30': { aaaaaa: true } },
 }));
 
+// The Docker image (used on Railway) must contain every file the server loads.
+{
+  const copied = fs.readFileSync(path.join(__dirname, 'Dockerfile'), 'utf8').split('\n').filter((l) => l.startsWith('COPY ')).flatMap((l) => l.split(/\s+/).slice(1, -1));
+  const seen = new Set(), todo = ['server.js'];
+  while (todo.length) {
+    const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
+    for (const m of fs.readFileSync(path.join(__dirname, f), 'utf8').matchAll(/require\('\.\/([\w-]+)(?:\.js)?'\)/g)) todo.push(m[1] + '.js');
+  }
+  for (const f of seen) assert.ok(copied.includes(f), `Dockerfile does not copy ${f}: the app would crash on Railway`);
+}
+
 const { createServer, nextWeekStart, autoSendBoards, localNow } = require('./server');
 
 const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
