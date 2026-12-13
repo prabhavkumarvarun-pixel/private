@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#9e1b32">
+<title>Supply List – the kitchen whiteboard, on every phone</title>
+<meta name="description" content="Staff add what's running low to one shared list from their phone. On order day it goes to the owner, sorted and ready for shopping.">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
+</head>
+<body class="home">
+
+<nav class="hnav" id="hnav">
+  <a class="brand" href="/"><span class="brand-ico" aria-hidden="true">🧺</span> Supply List</a>
+  <div class="hnav-links">
+    <a href="#how" class="hide-sm">How it works</a>
+    <a href="#about" class="hide-sm">About</a>
+    <span id="navUser"></span>
+  </div>
+</nav>
+
+<!-- Hero: welcome + sign in / register (or, once signed in, pick a restaurant) -->
+<section class="hero">
+  <div class="hero-bg" aria-hidden="true"><span>🧅</span><span>🍅</span><span>🌶️</span><span>🧈</span><span>🍚</span><span>🥛</span><span>🧄</span><span>🥔</span></div>
+  <div class="hero-in">
+    <div class="hero-copy" id="heroCopy">
+      <p class="eyebrow">For CB &amp; KCE kitchens</p>
+      <h1>The kitchen whiteboard,<br><span class="rot" id="rot">on every phone.</span></h1>
+      <p class="lead">Add what's running low the moment you notice it. Everyone shares one list, and on order day it goes to the owner, sorted and ready for shopping.</p>
+      <ul class="ticks">
+        <li>No more photos of the whiteboard</li>
+        <li>Nothing forgotten, nothing ordered twice</li>
+        <li>Sent automatically on order day</li>
+      </ul>
+    </div>
+
+    <!-- Sign in / Register -->
+    <div class="auth card" id="authCard">
+      <div class="seg" role="tablist">
+        <button role="tab" id="tabLogin" class="on" aria-selected="true">Sign in</button>
+        <button role="tab" id="tabRegister" aria-selected="false">Create account</button>
+        <span class="seg-pill" aria-hidden="true"></span>
+      </div>
+
+      <form id="loginForm" class="auth-form" autocomplete="on" novalidate>
+        <h2>Welcome back 👋</h2>
+        <label>Username<input id="lUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+        <label>Password
+          <span class="pw"><input id="lPass" name="password" type="password" autocomplete="current-password" required><button type="button" class="eye" aria-label="Show password">👁</button></span>
+        </label>
+        <p class="err" id="lErr" role="alert"></p>
+        <button class="primary big" id="lBtn" type="submit">Sign in <span aria-hidden="true">→</span></button>
+        <p class="muted small">New here? <a href="#" data-go="register">Create an account</a> — it takes 20 seconds.</p>
+        <p class="muted small">Forgot your password? Ask the owner to reset it.</p>
+      </form>
+
+      <form id="regForm" class="auth-form hidden" autocomplete="on" novalidate>
+        <h2>Create your account</h2>
+        <label>Your name <span class="muted">(shown on lists you add)</span><input id="rName" name="name" autocomplete="name" maxlength="60" required placeholder="e.g. Ravi Kumar"></label>
+        <label>Username<input id="rUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required placeholder="e.g. ravi">
+          <span class="hint" id="rUserHint">3–30 letters or numbers, no spaces</span></label>
+        <label>Password
+          <span class="pw"><input id="rPass" name="new-password" type="password" autocomplete="new-password" required><button type="button" class="eye" aria-label="Show password">👁</button></span>
+          <span class="meter" aria-hidden="true"><i id="meterBar"></i></span><span class="hint" id="meterTxt">At least 8 characters</span>
+        </label>
+        <label id="rCodeWrap" class="hidden">Staff code <span class="muted">(ask the owner)</span><input id="rCode" autocomplete="off"></label>
+        <p class="err" id="rErr" role="alert"></p>
+        <button class="primary big" id="rBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
+        <p class="muted small">Already have one? <a href="#" data-go="login">Sign in</a></p>
+      </form>
+
+      <div id="oktaBox" class="hidden">
+        <div class="or"><span>or</span></div>
+        <a class="okta-btn" href="/auth/login?returnTo=/">Sign in with Okta</a>
+      </div>
+    </div>
+
+    <!-- After signing in: pick a restaurant -->
+    <div class="picker2 hidden" id="pickBox">
+      <h2 id="hello">Hi!</h2>
+      <p class="muted">Which restaurant are you ordering for?</p>
+      <div class="rcards" id="rcards"></div>
+    </div>
+  </div>
+  <a class="scroll-cue" href="#how" aria-label="See how it works">⌄</a>
+</section>
+
+<!-- How it works -->
+<section class="sect" id="how">
+  <h2 class="sect-h reveal">How it works</h2>
+  <div class="steps">
+    <div class="step reveal"><span class="step-n">1</span><span class="step-ico">📱</span><h3>Notice it's low</h3><p>Open the app on your phone and tap <b>+</b> next to the item. Search or browse by category.</p></div>
+    <div class="step reveal"><span class="step-n">2</span><span class="step-ico">🧺</span><h3>It lands on the shared board</h3><p>Everyone at the restaurant sees the same list straight away, with who added what.</p></div>
+    <div class="step reveal"><span class="step-n">3</span><span class="step-ico">✅</span><h3>Sent on order day</h3><p>The board goes to the owner automatically, or anyone can send it early. WhatsApp too.</p></div>
+  </div>
+</section>
+
+<!-- Live demo of the board -->
+<section class="sect demo-sect">
+  <div class="demo-copy reveal">
+    <h2 class="sect-h left">Watch a week's list come together</h2>
+    <p class="muted">Different people, different shifts, one list. No duplicates: if onions are already on the board, you just bump the amount.</p>
+    <div class="stats">
+      <div><b data-count="125">0</b><span>items ready to tap</span></div>
+      <div><b data-count="2">0</b><span>restaurants</span></div>
+      <div><b data-count="0" data-suffix=" min">0</b><span>spent copying the whiteboard</span></div>
+    </div>
+  </div>
+  <div class="phone reveal" aria-hidden="true">
+    <div class="phone-top"><span>KCE board</span><span class="phone-n" id="demoN">0 items</span></div>
+    <ul class="demo-list" id="demoList"></ul>
+    <div class="demo-send" id="demoSend">Send board to the owner</div>
+  </div>
+</section>
+
+<!-- Features -->
+<section class="sect">
+  <h2 class="sect-h reveal">Everything the whiteboard couldn't do</h2>
+  <div class="feats">
+    <div class="feat reveal"><span>👥</span><h3>Shared in real time</h3><p>Phone, tablet or laptop: everyone sees the same board.</p></div>
+    <div class="feat reveal"><span>📅</span><h3>Order day on autopilot</h3><p>Set the day and time once; the list sends itself.</p></div>
+    <div class="feat reveal"><span>📋</span><h3>Every list kept</h3><p>Look back, edit, add more, or reorder last week's items.</p></div>
+    <div class="feat reveal"><span>💬</span><h3>WhatsApp in one tap</h3><p>Send the list as a tidy message to the owner.</p></div>
+    <div class="feat reveal"><span>💰</span><h3>Weekly spend</h3><p>The owner sees estimated and actual spend every week.</p></div>
+    <div class="feat reveal"><span>🔒</span><h3>Your own account</h3><p>Sign in once; your name goes on everything you add.</p></div>
+  </div>
+</section>
+
+<!-- About -->
+<section class="sect about-sect" id="about">
+  <div class="about-card reveal">
+    <h2 class="sect-h left">About</h2>
+    <div id="aboutApp"></div>
+    <div class="founder big-f" id="founderBox"></div>
+  </div>
+</section>
+
+<section class="cta reveal" id="ctaBox">
+  <h2>Ready to retire the whiteboard?</h2>
+  <a class="primary big cta-btn" href="#" data-go="register">Create your account</a>
+</section>
+
+<footer class="hfoot">
+  <span>🧺 Supply List</span>
+  <a href="/admin">Owner page</a>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+  const params = new URLSearchParams(location.search);
+  const next = /^\/[a-z0-9-]+$/i.test(params.get('next') || '') ? params.get('next') : null;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let me = {};
+
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json' } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: r.status });
+    return data;
+  }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
+
+  // ---------- sign in / register tabs ----------
+  function showTab(which) {
+    const reg = which === 'register';
+    $('tabLogin').classList.toggle('on', !reg); $('tabRegister').classList.toggle('on', reg);
+    $('tabLogin').setAttribute('aria-selected', !reg); $('tabRegister').setAttribute('aria-selected', reg);
+    $('authCard').classList.toggle('reg', reg);
+    $('loginForm').classList.toggle('hidden', reg); $('regForm').classList.toggle('hidden', !reg);
+    (reg ? $('rName') : $('lUser')).focus({ preventScroll: true });
+  }
+  $('tabLogin').onclick = () => showTab('login');
+  $('tabRegister').onclick = () => showTab('register');
+  document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (me.user) return $('pickBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showTab(a.dataset.go);
+    $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('authCard').classList.remove('bump'); void $('authCard').offsetWidth; $('authCard').classList.add('bump');
+  }));
+  document.querySelectorAll('.eye').forEach(b => b.addEventListener('click', () => {
+    const i = b.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password';
+    b.textContent = i.type === 'password' ? '👁' : '🙈'; b.setAttribute('aria-label', i.type === 'password' ? 'Show password' : 'Hide password');
+  }));
+
+  // Username: lower case, no spaces, as you type
+  $('rUser').addEventListener('input', () => {
+    const v = $('rUser').value.toLowerCase().replace(/\s+/g, '');
+    if (v !== $('rUser').value) $('rUser').value = v;
+    const ok = /^[a-z0-9._-]{3,30}$/.test(v);
+    $('rUserHint').textContent = !v ? '3–30 letters or numbers, no spaces' : ok ? '✓ Looks good' : 'Only letters, numbers, dots, dashes and _ (3–30)';
+    $('rUserHint').className = 'hint' + (v && (ok ? ' good' : ' bad') || '');
+  });
+  // Suggest a username from the name
+  $('rName').addEventListener('input', () => {
+    if ($('rUser').dataset.touched) return;
+    $('rUser').value = $('rName').value.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z0-9._-]/g, '') || '';
+    $('rUser').dispatchEvent(new Event('input'));
+  });
+  $('rUser').addEventListener('keydown', () => { $('rUser').dataset.touched = '1'; });
+  // Password strength
+  $('rPass').addEventListener('input', () => {
+    const p = $('rPass').value;
+    let score = 0;
+    if (p.length >= 8) score++; if (p.length >= 12) score++;
+    if (/[a-z]/.test(p) && /[A-Z]/.test(p)) score++; if (/\d/.test(p)) score++; if (/[^A-Za-z0-9]/.test(p)) score++;
+    const lvl = p.length < 8 ? 0 : Math.min(3, Math.ceil(score / 1.7));
+    $('meterBar').style.width = p ? [15, 40, 70, 100][lvl] + '%' : '0';
+    $('meterBar').dataset.l = lvl;
+    $('meterTxt').textContent = !p ? 'At least 8 characters' : p.length < 8 ? `${8 - p.length} more character${8 - p.length > 1 ? 's' : ''}` : ['', 'OK', 'Good', 'Strong'][lvl] + ' password';
+  });
+
+  async function submitForm(e, path, body, errEl, btn) {
+    e.preventDefault();
+    errEl.textContent = '';
+    btn.disabled = true; btn.classList.add('loading');
+    try {
+      const { user } = await api(path, { method: 'POST', body: JSON.stringify(body) });
+      $('authCard').classList.add('done');
+      if (next) { location.href = next; return; }
+      setTimeout(() => signedIn({ ...user, account: true }), reduce ? 0 : 350);
+    } catch (err) {
+      errEl.textContent = err.message;
+      $('authCard').classList.remove('shake'); void $('authCard').offsetWidth; $('authCard').classList.add('shake');
+    } finally { btn.disabled = false; btn.classList.remove('loading'); }
+  }
+  $('loginForm').addEventListener('submit', (e) => {
+    if (!$('lUser').value.trim() || !$('lPass').value) { e.preventDefault(); $('lErr').textContent = 'Enter your username and password'; return; }
+    submitForm(e, '/api/account/login', { username: $('lUser').value, password: $('lPass').value }, $('lErr'), $('lBtn'));
+  });
+  $('regForm').addEventListener('submit', (e) => {
+    if (!$('rName').value.trim()) { e.preventDefault(); $('rErr').textContent = 'Please enter your name'; return $('rName').focus(); }
+    if ($('rPass').value.length < 8) { e.preventDefault(); $('rErr').textContent = 'Use at least 8 characters for the password'; return $('rPass').focus(); }
+    submitForm(e, '/api/account/register', { name: $('rName').value, username: $('rUser').value, password: $('rPass').value, code: $('rCode').value }, $('rErr'), $('rBtn'));
+  });
+
+  // ---------- signed in: pick a restaurant ----------
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const ago = (iso) => {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+    const h = Math.round(m / 60); if (h < 24) return h + ' h ago';
+    const d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago';
+  };
+  function orderDayText(od) {
+    if (!od) return 'No order day set';
+    const today = new Date().getDay();
+    const days = (od.day - today + 7) % 7;
+    const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days';
+    const t = new Date('2000-01-01T' + od.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return `Order day ${DAYS[od.day]} ${t} · ${when}`;
+  }
+  async function signedIn(user) {
+    me.user = user;
+    document.body.classList.add('in');
+    const first = (user.name || '').split(' ')[0];
+    const h = new Date().getHours();
+    $('hello').textContent = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${first} 👋`;
+    $('authCard').classList.add('hidden');
+    $('pickBox').classList.remove('hidden');
+    $('heroCopy').classList.add('compact');
+    renderNav();
+    let data;
+    try { data = await api('/api/home'); } catch (e) { if (e.status === 401) return signedOut(); $('rcards').replaceChildren(el('p', { className: 'err', textContent: e.message })); return; }
+    if (!data.restaurants.length) { $('rcards').replaceChildren(el('div', { className: 'banner', textContent: "Your account isn't linked to a restaurant yet. Ask the owner." })); return; }
+    const last = localStorage.getItem('supply-restaurant');
+    $('rcards').replaceChildren(...data.restaurants.map((r, i) => {
+      const a = el('a', { href: '/' + r.id, className: 'rcard r-' + r.id + (r.id === last ? ' last' : ''), style: `animation-delay:${i * 90}ms` },
+        el('span', { className: 'rc-mono', textContent: r.name }),
+        el('span', { className: 'rc-body' },
+          el('b', { textContent: r.name }),
+          el('span', { className: 'rc-line' }, el('span', { className: 'dot' + (r.onBoard ? ' live' : '') }), r.onBoard ? `${r.onBoard} item${r.onBoard > 1 ? 's' : ''} on the board` : 'Board is empty'),
+          el('span', { className: 'rc-line muted', textContent: orderDayText(r.orderDay) }),
+          r.lastSentAt ? el('span', { className: 'rc-line muted', textContent: `Last list ${ago(r.lastSentAt)}${r.lastSentBy ? ' by ' + r.lastSentBy : ''}` }) : null),
+        el('span', { className: 'rc-go', 'aria-hidden': 'true', textContent: '→' }),
+        r.id === last ? el('span', { className: 'rc-tag', textContent: 'Last used' }) : null);
+      a.addEventListener('click', (e) => { e.preventDefault(); localStorage.setItem('supply-restaurant', r.id); a.classList.add('going'); setTimeout(() => { location.href = '/' + r.id; }, reduce ? 0 : 220); });
+      // a little tilt towards the pointer
+      a.addEventListener('pointermove', (e) => { if (reduce || e.pointerType !== 'mouse') return; const b = a.getBoundingClientRect(); a.style.setProperty('--rx', ((e.clientY - b.top) / b.height - .5) * -6 + 'deg'); a.style.setProperty('--ry', ((e.clientX - b.left) / b.width - .5) * 8 + 'deg'); });
+      a.addEventListener('pointerleave', () => { a.style.removeProperty('--rx'); a.style.removeProperty('--ry'); });
+      return a;
+    }));
+  }
+  function signedOut() {
+    me.user = null; document.body.classList.remove('in');
+    $('authCard').classList.remove('hidden', 'done'); $('pickBox').classList.add('hidden'); $('heroCopy').classList.remove('compact');
+    renderNav();
+  }
+  async function signOut() {
+    if (me.user && !me.user.account && me.sso) { location.href = '/auth/logout'; return; }
+    try { await api('/api/account/logout', { method: 'POST', body: '{}' }); } catch {}
+    history.replaceState(null, '', '/');
+    signedOut(); toast('Signed out. See you next time!');
+  }
+  function renderNav() {
+    $('navUser').replaceChildren(me.user
+      ? el('span', { className: 'nav-me' }, el('span', { className: 'avatar', textContent: (me.user.name || '?').split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') }), el('button', { className: 'link', textContent: 'Sign out', onclick: signOut }))
+      : el('a', { href: '#', className: 'nav-cta', textContent: 'Sign in', onclick: (e) => { e.preventDefault(); showTab('login'); $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); } }));
+  }
+
+  // ---------- animations ----------
+  // Rotating words in the headline
+  const words = ['on every phone.', 'shared by everyone.', 'sent on order day.', 'never wiped by mistake.'];
+  let wi = 0;
+  if (!reduce) setInterval(() => {
+    const r = $('rot'); r.classList.add('out');
+    setTimeout(() => { wi = (wi + 1) % words.length; r.textContent = words[wi]; r.classList.remove('out'); }, 350);
+  }, 2800);
+
+  // Reveal on scroll, and count up the numbers
+  const io = new IntersectionObserver((es) => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('in-view'); io.unobserve(e.target);
+    e.target.querySelectorAll('[data-count]').forEach(countUp);
+    if (e.target.classList.contains('phone')) runDemo();
+  }), { threshold: .15 });
+  document.querySelectorAll('.reveal').forEach((n, i) => { n.style.transitionDelay = (i % 3) * 90 + 'ms'; io.observe(n); });
+  function countUp(n) {
+    const to = +n.dataset.count, suf = n.dataset.suffix || '';
+    if (reduce || !to) { n.textContent = to + suf; return; }
+    const t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / 900); n.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))) + suf; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+
+  // The little board that fills itself
+  const DEMO = [['🧅', 'Onions', '10 kg', 'Ravi'], ['🍗', 'Chicken thigh boneless', '15 kg', 'Asha'], ['🧈', 'Butter', '4 packs', 'Sam'], ['🍚', 'Basmati rice', '2 bags', 'Ravi'], ['🥛', 'Milk', '12 litres', 'Meena']];
+  let demoRunning = false;
+  async function runDemo() {
+    if (demoRunning) return; demoRunning = true;
+    const wait = (ms) => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+    const list = $('demoList');
+    for (;;) {
+      list.replaceChildren(); $('demoSend').classList.remove('sent'); $('demoSend').textContent = 'Send board to the owner'; $('demoN').textContent = '0 items';
+      for (let i = 0; i < DEMO.length; i++) {
+        await wait(900);
+        const [ico, name, qty, by] = DEMO[i];
+        list.append(el('li', {}, el('span', { className: 'd-ico', textContent: ico }), el('span', { className: 'd-name' }, el('b', { textContent: name }), el('small', { textContent: 'added by ' + by })), el('span', { className: 'd-qty', textContent: qty })));
+        $('demoN').textContent = `${i + 1} item${i ? 's' : ''}`;
+      }
+      await wait(1100);
+      $('demoSend').classList.add('sent'); $('demoSend').textContent = '✓ Sent to the owner';
+      await wait(2600);
+      if (reduce) return;
+    }
+  }
+
+  const navSolid = () => $('hnav').classList.toggle('solid', scrollY > 40);
+  addEventListener('scroll', navSolid, { passive: true }); navSolid();
+
+  // ---------- start ----------
+  async function init() {
+    renderNav();
+    let config = {};
+    [me, config] = await Promise.all([api('/api/me').catch(() => ({})), api('/api/config').catch(() => ({}))]);
+    // About
+    const a = config.about || {};
+    $('aboutApp').replaceChildren(...String(a.app || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })));
+    if (a.founder || a.founderBio) {
+      $('founderBox').replaceChildren(
+        el('span', { className: 'founder-pic', textContent: (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') }),
+        el('div', {}, el('span', { className: 'muted small', textContent: 'Founder' }), el('b', { textContent: a.founder || '' }),
+          ...String(a.founderBio || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })),
+          a.contact ? el('p', { className: 'muted' }, /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null));
+    }
+    $('rCodeWrap').classList.toggle('hidden', !me.needsStaffCode);
+    $('oktaBox').classList.toggle('hidden', !me.sso);
+    if (params.has('signout')) { await signOut(); return; }
+    if (me.user) {
+      if (next) { location.replace(next); return; }
+      signedIn(me.user);
+    } else {
+      if (params.has('register')) showTab('register');
+      if (next) toast('Please sign in first');
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>

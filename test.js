@@ -8,6 +8,7 @@ const path = require('path');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-test-'));
 process.env.DATA_DIR = DATA_DIR;
 process.env.ADMIN_PIN = '9999';
+process.env.REQUIRE_LOGIN = 'off'; // accounts are tested in test-accounts.js
 
 // Data saved by the first version (one restaurant, sample items) must carry over to CB.
 fs.writeFileSync(path.join(DATA_DIR, 'data.json'), JSON.stringify({

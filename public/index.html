@@ -141,7 +141,7 @@
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
   let RID = '', RNAME = '', WEEK_KEY = '';
-  const loginUrl = () => '/auth/login?returnTo=' + encodeURIComponent(location.pathname);
+  const loginUrl = () => '/?next=' + encodeURIComponent(location.pathname); // the home page has sign-in and register
 
   let config, catalog = [], week;
   // The board: one shared list per restaurant and week, saved on the server as people tap.
@@ -771,20 +771,20 @@
     if (!allowed.length) return showPicker([], `Your Okta account (${me.user.email}) isn't in a restaurant group yet. Ask the owner to add you.`);
     const saved = localStorage.getItem('supply-restaurant');
     const rest = allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || (allowed.length === 1 ? allowed[0] : null);
-    if (!rest) return showPicker(allowed);
+    if (!rest) { location.replace('/'); return; } // the home page lets them pick
     RID = rest.id; RNAME = rest.name; WEEK_KEY = 'supply-week-' + RID;
     localStorage.setItem('supply-restaurant', RID);
     history.replaceState({ view: 'order' }, '', '/' + RID);
     $('mono').textContent = rest.name;
     $('title').textContent = `${rest.name}: what do we need?`;
     document.title = rest.name + ' – order for next week';
-    if (allowed.length > 1) $('changeLink').append(el('a', { href: '/?pick', textContent: 'Change restaurant' }));
+    if (allowed.length > 1) $('changeLink').append(el('a', { href: '/', textContent: 'Change restaurant' }));
     if (me.user) {
-      // Signed in with Okta: the name comes from Okta and can't be changed here.
+      // Signed in (account or Okta): the name comes from the account and can't be changed here.
       $('employee').value = me.user.name;
       $('employee').readOnly = true;
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' },
-        `Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' })));
+        `Signed in as ${me.user.username ? '@' + me.user.username : me.user.email || me.user.name} · `, el('a', { href: '/?signout', textContent: 'Sign out' })));
     } else if (me.sso) {
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: loginUrl(), textContent: 'Sign in with Okta' })));
     }

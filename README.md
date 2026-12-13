@@ -8,6 +8,16 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 - **Staff** use one link. With Okta, their Okta group decides the restaurant (see below). Without Okta, they tap their restaurant the first time and the phone remembers it. Direct links `/cb` and `/kce` also work.
 - **Owner page** has three views: **CB**, **KCE** and **Both combined**. The combined view adds everything up and shows each restaurant's share, for example *Chicken breast: 18 kg (CB 10, KCE 8)*. Ticking an item there ticks it for both.
 
+## Home page and staff accounts
+
+The home page (`/`) welcomes staff, shows how the app works, and has **Sign in** and **Create account**. After signing in, staff pick their restaurant (each card shows how many items are on its board and when order day is), and land on that restaurant's board. Their account name goes on everything they add.
+
+- Passwords are stored only as a salted scrypt hash. Sign-in lasts 30 days; repeated wrong passwords are slowed down.
+- **STAFF_CODE**: when set, it is needed to create an account, so only your staff can register. Recommended.
+- The owner page lists accounts under **Who sent lists → Staff accounts**, where you can reset a password or remove someone (that signs them out everywhere).
+- `REQUIRE_LOGIN=off` lets staff use the board without an account (name typed in), as before.
+- `SESSION_SECRET` signs sign-in cookies; without it a random key is created and kept in `data.json`.
+
 ## How it works
 
 **Staff**: one shared **board** per restaurant, in place of the kitchen whiteboard. Staff open the link on any phone; no app or account is needed.

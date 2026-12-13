@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const auth = require('./auth');
+const accounts = require('./accounts');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -194,6 +195,11 @@ function send(res, status, body, headers = {}) {
 }
 const fail = (res, status, error) => send(res, status, { error });
 
+/** The visitor's address. Behind Railway's proxy it is the last one the proxy added. */
+function clientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : req.socket.remoteAddress || '';
+}
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -433,7 +439,7 @@ const isTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(
 async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
-  const user = auth.getUser(req);
+  const user = auth.getUser(req) || accounts.getUser(req);
 
   // Requests that change data must be JSON. Browsers can't send that from another
   // site without permission, so sign-in cookies can't be misused (CSRF).
@@ -452,8 +458,9 @@ async function api(req, res, url) {
   }
   if (m === 'GET' && p === '/api/me') {
     return send(res, 200, {
-      sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin(), adminUsesOkta: auth.usesOktaForAdmin(),
-      user: user && { email: user.email, name: user.name, restaurants: allowedRestaurants(user) },
+      sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin() || accounts.REQUIRED, adminUsesOkta: auth.usesOktaForAdmin(),
+      accounts: true, needsStaffCode: !!STAFF_CODE,
+      user: user && { email: user.account ? null : user.email, username: user.username || null, account: !!user.account, name: user.name, restaurants: allowedRestaurants(user) },
       isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
     });
   }
@@ -462,9 +469,28 @@ async function api(req, res, url) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
   const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
 
+  // Staff accounts: register, sign in, sign out
+  if (m === 'POST' && p.startsWith('/api/account/')) {
+    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE) };
+    if (await accounts.handle(req, res, p, body, ctx)) return;
+    return fail(res, 404, 'Not found');
+  }
+  // The home page after signing in: each restaurant with how its board is doing.
+  if (m === 'GET' && p === '/api/home') {
+    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    const allowed = allowedRestaurants(user);
+    const list = db.restaurants.filter((r) => !allowed || allowed.includes(r.id)).map((r) => {
+      const week = orderWeekFor(r.id) || nextWeekStart();
+      const b = getBoard(r.id, week);
+      const last = db.submissions.filter((x) => x.restaurantId === r.id).sort((a, c) => c.submittedAt.localeCompare(a.submittedAt))[0];
+      return { id: r.id, name: r.name, week, onBoard: b ? Object.keys(b.lines).length : 0, orderDay: db.orderDays[r.id] || null, lastSentAt: last?.submittedAt || null, lastSentBy: last?.employee || null };
+    });
+    return send(res, 200, { restaurants: list });
+  }
+
   // Staff endpoints
   if (!p.startsWith('/api/admin/')) {
-    if (auth.staffNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return send(res, 401, { error: 'Please sign in', login: true });
     const rid = findRestaurant(rParam)?.id;
     if (!rid) return fail(res, 400, 'Unknown restaurant');
     const allowed = allowedRestaurants(user);
@@ -635,6 +661,16 @@ async function api(req, res, url) {
     if (!needView()) return;
     return send(res, 200, { restaurants: restaurantsIn(view).map((r) => ({ id: r, name: restaurantName(r) })), weeks: weeklySpend(restaurantsIn(view)) });
   }
+  if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(), required: accounts.REQUIRED });
+  if (m === 'DELETE' && p === '/api/admin/accounts') {
+    if (!accounts.remove(url.searchParams.get('id'))) return fail(res, 404, 'No such account');
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'POST' && p === '/api/admin/accounts/password') {
+    const err = await accounts.resetPassword(body.id, body.password);
+    if (err) return fail(res, 400, err);
+    return send(res, 200, { ok: true });
+  }
   if (m === 'PUT' && p === '/api/admin/about') {
     for (const [k, max] of [['app', 1500], ['founder', 80], ['founderBio', 1500], ['contact', 120]]) {
       if (k in body) db.about[k] = String(body[k] ?? '').trim().slice(0, max);
@@ -741,15 +777,17 @@ async function api(req, res, url) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
-  if (rel === '/') rel = '/index.html';
+  if (rel === '/' || rel === '/login') rel = '/home.html'; // welcome page: sign in, register, pick a restaurant
   if (rel === '/admin') rel = '/admin.html';
   if (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, ''))) rel = '/index.html'; // /cb, /kce
-  // Send people to Okta before showing a page that needs sign-in.
-  const needsLogin = (rel === '/index.html' && auth.staffNeedsLogin()) || (rel === '/admin.html' && auth.adminNeedsLogin());
-  if (needsLogin && !auth.getUser(req)) {
-    res.writeHead(302, { Location: '/auth/login?returnTo=' + encodeURIComponent(url.pathname), 'Cache-Control': 'no-store' });
-    return res.end();
+  const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+  if (rel === '/index.html' && url.pathname.replace(/\//g, '') === 'index.html') return go('/');
+  // Staff sign in on the home page (account or Okta) before seeing the board.
+  if (rel === '/index.html' && !auth.getUser(req) && !accounts.getUser(req)) {
+    if (accounts.REQUIRED) return go('/?next=' + encodeURIComponent(url.pathname));
+    if (auth.staffNeedsLogin()) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));
   }
+  if (rel === '/admin.html' && auth.adminNeedsLogin() && !auth.getUser(req)) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, 'Forbidden');
   fs.readFile(file, (err, buf) => {
@@ -775,6 +813,7 @@ function createServer() {
 }
 
 load();
+accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://') });
 if (require.main === module) {
   // Check every minute whether it's order day and time to send the boards.
   setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } }, 60 * 1000).unref();

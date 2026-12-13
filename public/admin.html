@@ -88,6 +88,7 @@
     <!-- People -->
     <section id="tab-people" class="hidden">
       <div id="peopleBox"></div>
+      <div class="card" id="accountsBox"></div>
     </section>
 
     <!-- Items -->
@@ -477,7 +478,7 @@
     $('shareBox').replaceChildren(
       el('p', { textContent: ssoGroups
         ? 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.'
-        : 'One link works for everyone: the first time, staff tap their restaurant and their phone remembers it. You can also send each restaurant its own link.' }),
+        : 'One link works for everyone: staff create an account (or sign in) on the home page, then tap their restaurant. You can also send each restaurant its own link.' }),
       linkRow('Link for all staff', location.origin + '/', 'Add things to the board here when they run low:'),
       ...restaurants.map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Add things to the ${r.name} board here when they run low:`)),
       el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
@@ -496,8 +497,32 @@
     document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
     for (const t of ['list', 'people', 'spend', 'items', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
+    if (tab === 'people') loadAccounts().catch(e => toast(e.message));
     if (tab === 'about') loadAbout().catch(e => toast(e.message));
   }));
+  // ---- staff accounts ----
+  async function loadAccounts() {
+    const { accounts } = await api('/api/admin/accounts');
+    const when = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+    $('accountsBox').replaceChildren(
+      el('h2', { style: 'margin-top:0', textContent: `Staff accounts (${accounts.length})` }),
+      el('p', { className: 'muted', textContent: 'Staff create their own account on the home page. Reset a password if someone forgets it, or remove people who have left (they are signed out straight away).' }),
+      accounts.length ? el('div', { className: 'table-scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, ...['Name', 'Username', 'Joined', 'Last sign-in', ''].map(t => el('th', { textContent: t })))),
+        el('tbody', {}, ...accounts.map(a => el('tr', {},
+          el('td', { textContent: a.name }), el('td', { textContent: '@' + a.username }),
+          el('td', { textContent: when(a.createdAt) }), el('td', { textContent: when(a.lastLoginAt) }),
+          el('td', { style: 'white-space:nowrap;text-align:right' },
+            el('button', { className: 'shrink', textContent: 'Reset password', onclick: async () => {
+              const pw = prompt(`New password for ${a.name} (at least 8 characters). Tell them, and they can sign in with it.`);
+              if (pw == null) return;
+              try { await api('/api/admin/accounts/password', { method: 'POST', body: JSON.stringify({ id: a.id, password: pw }) }); toast('Password changed for ' + a.name); } catch (e) { toast(e.message); }
+            } }), ' ',
+            el('button', { className: 'shrink danger', textContent: 'Remove', onclick: async () => {
+              if (!confirm(`Remove ${a.name}'s account? Their sent lists stay.`)) return;
+              try { await api('/api/admin/accounts?id=' + encodeURIComponent(a.id), { method: 'DELETE' }); toast('Removed ' + a.name); loadAccounts(); } catch (e) { toast(e.message); }
+            } }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link with staff so they can register.' }));
+  }
   async function loadAbout() {
     const { about: a = {} } = await (await fetch('/api/config')).json();
     $('abApp').value = a.app || ''; $('abFounder').value = a.founder || ''; $('abBio').value = a.founderBio || ''; $('abContact').value = a.contact || '';

@@ -64,9 +64,11 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
 
   try {
     // Pages send you to Okta when you aren't signed in
-    let r = await get('/');
+    // (the home page is public: it has the sign-in options)
+    assert.strictEqual((await get('/')).status, 200);
+    let r = await get('/cb');
     assert.strictEqual(r.status, 302);
-    assert.strictEqual(r.headers.get('location'), '/auth/login?returnTo=%2F');
+    assert.strictEqual(r.headers.get('location'), '/?next=%2Fcb');
     assert.strictEqual((await get('/admin')).status, 302);
     assert.strictEqual((await get('/style.css')).status, 200);
     r = await get('/api/catalog');
