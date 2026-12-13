@@ -34,6 +34,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
 
     <div class="card no-print">
@@ -152,6 +153,7 @@
       sessionStorage.setItem('supply-pin', pin);
       $('login').classList.add('hidden'); $('app').classList.remove('hidden');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
+      $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       renderViewBtns(); renderShare(); renderNewFor();
       await loadWeeks(); await loadItems();
     } catch (e) { $('loginErr').textContent = e.message; }

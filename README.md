@@ -15,6 +15,8 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 2. Tap **+ / −** next to items (searchable, grouped by category). They can add a note per item ("Amul brand", "large size") or add something that's not on the list.
 3. Press **Send list**. They can change and re-send it any time; the new list replaces their old one.
 4. Next week, **"Same as my last list"** fills in last week's order in one tap, so they only adjust it.
+5. **My sent lists** shows every list they sent. They can **change** a list until its week is over, or **order the same again**. A list is for next week unless they tap the date and pick another week.
+6. On a computer the page has three parts: a menu with categories on the left, items in the middle, and their list on the right. On a phone, the menu opens from ☰ and the list slides up.
 
 **Owner** (`/admin`, protected by a PIN)
 - **Shopping list:** every item added up across all staff (e.g. *Onions: 7 kg, Ravi (4), Anna (3)*), sorted by category, plus notes from staff.
@@ -43,7 +45,7 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | `PORT`       | Port to listen on                                             | `3000`   |
 | `DATA_DIR`   | Folder where everything is saved (`data.json`)                | `./data` |
 
-All data lives in one file, `data/data.json`. Back up that file and you've backed up everything.
+All data lives in one file, `data.json`: in the Railway volume when one is attached, otherwise in `data/`. **Without a volume, Railway erases it on every restart or update**; the owner page shows a red warning when that's the case. Back up that file and you've backed up everything.
 
 ## Single sign-on with Okta (optional)
 

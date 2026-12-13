@@ -9,7 +9,8 @@
  *   PORT        port to listen on (default 3000)
  *   ADMIN_PIN   PIN for the owner page (default 1234; change it!)
  *   STAFF_CODE  optional code staff must enter to submit (blank = none)
- *   DATA_DIR    where data.json is kept (default ./data)
+ *   DATA_DIR    where data.json is kept (default: the Railway volume if one is
+ *               attached, otherwise ./data)
  * Okta single sign-on settings are described in auth.js.
  */
 const http = require('http');
@@ -22,7 +23,9 @@ const { RESTAURANTS, STARTER, SAMPLE_ITEM_NAMES } = require('./catalogs');
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
 const STAFF_CODE = String(process.env.STAFF_CODE || '');
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
+// On Railway without a volume, data.json is wiped every time the app restarts or updates.
+const STORAGE_NOT_PERMANENT = !!process.env.RAILWAY_ENVIRONMENT_NAME && !process.env.RAILWAY_VOLUME_MOUNT_PATH && !process.env.DATA_DIR;
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
@@ -271,6 +274,17 @@ async function api(req, res, url) {
     if (m === 'GET' && p === '/api/catalog') {
       return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
     }
+    if (m === 'GET' && p === '/api/my-lists') {
+      // Everything this person sent for this restaurant, newest week first.
+      const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
+      if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
+      if (!employee) return send(res, 200, { lists: [] });
+      const key = user ? user.email : employee.toLowerCase();
+      const lists = db.submissions.filter((s) => s.restaurantId === rid && ownerKey(s) === key)
+        .sort((a, b) => b.week.localeCompare(a.week)).slice(0, 26)
+        .map(({ id, week, employee: e, items, note, submittedAt, updatedAt }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt }));
+      return send(res, 200, { lists });
+    }
     if (m === 'GET' && p === '/api/my-list') {
       const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
       const week = url.searchParams.get('week');
@@ -314,7 +328,7 @@ async function api(req, res, url) {
   /** Which restaurants an item is for, from the owner's ticks. */
   const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter(Boolean))] : null);
 
-  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234' });
+  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT });
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
     const rids = restaurantsIn(view);
@@ -437,6 +451,8 @@ if (require.main === module) {
       if (!auth.usesOktaForAdmin()) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS or ADMIN_GROUPS to use Okta for it.');
     }
     if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
+    console.log(`  Data file: ${DATA_FILE}`);
+    if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
   });
 }
 module.exports = { createServer, nextWeekStart };

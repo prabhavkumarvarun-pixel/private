@@ -7,9 +7,9 @@
 <title>Order for next week</title>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="staff">
 <header class="top">
-  <div class="inner">
+  <div class="inner wide">
     <div class="monogram" id="mono">🍛</div>
     <div>
       <h1 id="title">What do we need next week?</h1>
@@ -22,38 +22,77 @@
   </div>
 </header>
 
-<main>
-  <div id="picker" class="hidden"></div>
+<div class="layout" id="layout">
+  <!-- Left panel: who you are, what you're doing, categories -->
+  <aside class="side" id="side" aria-label="Menu">
+    <div class="side-head"><b>Menu</b><button class="ghost" id="closeSide" aria-label="Close menu">✕</button></div>
+    <div id="sideWho"></div>
+    <nav class="side-sec side-nav" aria-label="Views">
+      <button data-view="order" class="active">🛒 <span>New list</span></button>
+      <button data-view="history">📋 <span>My sent lists</span> <span class="n hidden" id="histN"></span></button>
+    </nav>
+    <div class="side-sec">
+      <h3>Quick actions</h3>
+      <button class="side-btn hidden" id="repeatBtn">↻ <span>Same as my last list</span></button>
+      <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
+      <button class="side-btn" id="clearBtn">✕ <span>Clear my selection</span></button>
+    </div>
+    <div class="side-sec">
+      <h3>Categories</h3>
+      <div id="sideCats"></div>
+    </div>
+  </aside>
 
-  <div id="order">
+  <!-- Middle: items, or your sent lists -->
+  <main id="mainCol">
+    <div id="picker" class="hidden"></div>
+    <div id="mainWho"></div>
     <div id="status"></div>
 
-    <div class="card" id="whoCard">
-      <div class="row">
-        <div>
-          <label for="employee">Your name</label>
-          <input id="employee" autocomplete="name" placeholder="e.g. Ravi">
+    <div id="order">
+      <div class="sticky" id="sticky">
+        <div class="row">
+          <button class="menu-btn shrink" id="menuBtn" aria-label="Open menu">☰</button>
+          <div class="search-wrap"><input id="search" type="search" placeholder="Search items…" autocomplete="off" aria-label="Search items"></div>
         </div>
-        <div id="codeWrap" class="hidden">
-          <label for="code">Staff code</label>
-          <input id="code" inputmode="numeric" autocomplete="off">
-        </div>
+        <div class="chips" id="chips" aria-label="Categories"></div>
       </div>
+      <div id="catalog"></div>
     </div>
 
-    <div class="actions">
-      <button class="chip hidden" id="repeatBtn">↻ Same as my last list</button>
-      <button class="chip" id="clearBtn">✕ Clear all</button>
-    </div>
+    <div id="history" class="hidden"></div>
+  </main>
 
-    <div class="sticky" id="sticky">
-      <div class="search-wrap"><input id="search" type="search" placeholder="Search items…" autocomplete="off" aria-label="Search items"></div>
-      <div class="chips" id="chips" aria-label="Categories"></div>
+  <!-- Right: your list (a slide-up panel on phones) -->
+  <section class="sheet" id="sheet" aria-labelledby="sheetTitle">
+    <div class="grab"></div>
+    <div class="head">
+      <h2 id="sheetTitle">Your list</h2>
+      <button class="ghost" id="closeSheet" aria-label="Close">✕</button>
     </div>
+    <div class="sheet-week muted" id="sheetWeek"></div>
+    <div class="body" id="sheetBody"></div>
+    <div class="foot">
+      <label for="note">Anything else for the owner? (optional)</label>
+      <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
+      <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send list to the owner</button>
+    </div>
+  </section>
+</div>
 
-    <div id="catalog"></div>
+<!-- Who you are (moved into the left panel on big screens) -->
+<div class="card who-card" id="whoCard">
+  <div class="row" style="flex-wrap:wrap">
+    <div style="min-width:160px">
+      <label for="employee">Your name</label>
+      <input id="employee" autocomplete="name" placeholder="e.g. Ravi">
+    </div>
+    <div id="codeWrap" class="hidden" style="min-width:120px">
+      <label for="code">Staff code</label>
+      <input id="code" inputmode="numeric" autocomplete="off">
+    </div>
   </div>
-</main>
+</div>
 
 <div class="bar" id="bar">
   <div class="inner">
@@ -64,21 +103,7 @@
     <button class="primary" id="reviewBtn">Review &amp; send →</button>
   </div>
 </div>
-
 <div class="scrim" id="scrim"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-  <div class="grab"></div>
-  <div class="head">
-    <h2 id="sheetTitle">Your list</h2>
-    <button class="ghost" id="closeSheet" aria-label="Close">✕</button>
-  </div>
-  <div class="body" id="sheetBody"></div>
-  <div class="foot">
-    <label for="note">Anything else for the owner? (optional)</label>
-    <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
-    <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send list to the owner</button>
-  </div>
-</div>
 
 <script>
 (() => {
@@ -89,6 +114,7 @@
     e.append(...kids.filter(k => k != null)); return e;
   };
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const fmtQty = (n) => String(Math.round(n * 100) / 100);
   const slug = (s) => 'cat-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const pad = (n) => String(n).padStart(2, '0');
@@ -98,6 +124,7 @@
     const x = new Date(y, m - 1, day); x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
     return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
   }
+  const wide = matchMedia('(min-width: 1000px)');
 
   // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
@@ -107,7 +134,8 @@
 
   let config, catalog = [], week;
   let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note}
-  let previous = null;
+  let myLists = [];   // lists this person already sent (newest week first)
+  let view = 'order';
   const tiles = new Map(); // key -> tile element
 
   const EMOJI = [[/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
@@ -118,7 +146,7 @@
   function toast(msg) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
     const t = el('div', { className: 'toast', textContent: msg, role: 'status' });
-    document.body.append(t); setTimeout(() => t.remove(), 2600);
+    document.body.append(t); setTimeout(() => t.remove(), 2800);
   }
   async function api(path, opts = {}) {
     const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -146,6 +174,7 @@
       cart[keyOf(l)] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: l.note || '' } : { name: l.name, unit: l.unit, qty: l.qty, note: l.note || '' };
     }
   }
+  const sentFor = (w) => myLists.find(l => l.week === w);
 
   /** Change one item's quantity and update just the bits of the page that show it. */
   function setQty(key, qty, base) {
@@ -155,19 +184,18 @@
     else cart[key] = { ...(cart[key] || base), qty };
     saveDraft();
     if (key.startsWith('custom:') && (wasNew || !qty)) buildCatalog(); else updateTile(key, true);
-    updateBar(true); updateChips();
-    if ($('sheet').classList.contains('open')) renderSheet();
+    updateBar(true); updateCats(); renderCart();
   }
-  const resetAll = () => { buildCatalog(); updateBar(); updateChips(); };
+  const resetAll = () => { buildCatalog(); updateBar(); updateCats(); renderCart(); };
 
   // ---------- item tiles ----------
-  function stepper(key, title, base, cls = '') {
+  function stepper(key, title, base) {
     const line = cart[key];
     const qty = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: line ? line.qty : '', placeholder: '0', ariaLabel: 'Quantity of ' + title });
     qty.addEventListener('change', () => setQty(key, Number(qty.value) || 0, base));
     qty.addEventListener('click', e => e.stopPropagation());
     const btn = (txt, label, d, c) => el('button', { textContent: txt, className: c, ariaLabel: label + ' ' + title, onclick: (e) => { e.stopPropagation(); setQty(key, (cart[key]?.qty || 0) + d, base); } });
-    return el('div', { className: 'stepper ' + cls }, btn('−', 'Less', -1, 'minus'), qty, btn('+', 'More', 1, 'plus'));
+    return el('div', { className: 'stepper' }, btn('−', 'Less', -1, 'minus'), qty, btn('+', 'More', 1, 'plus'));
   }
   function tile(key, title, unit, base) {
     const t = el('div', { className: 'tile', tabIndex: 0, role: 'group', ariaLabel: title },
@@ -193,7 +221,7 @@
     if (animate) bump(t);
   }
   function customTile() {
-    const name = el('input', { placeholder: 'Item name', ariaLabel: 'New item name' });
+    const name = el('input', { placeholder: 'Item name', ariaLabel: 'New item name', id: 'customName' });
     const qty = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'Qty', ariaLabel: 'New item quantity' });
     const unit = el('input', { placeholder: 'Unit', ariaLabel: 'New item unit' });
     const add = el('button', { className: 'add', textContent: '+ Add to my list' });
@@ -205,7 +233,7 @@
       else setQty('custom:' + n.toLowerCase(), (cart['custom:' + n.toLowerCase()]?.qty || 0) + q, { name: n, unit: unit.value.trim() || 'units', note: '' });
       toast('Added ' + n);
     });
-    return el('div', { className: 'tile custom' }, el('div', { className: 't-name', textContent: '➕ Something not on the list?' }), name,
+    return el('div', { className: 'tile custom', id: 'customTile' }, el('div', { className: 't-name', textContent: '➕ Something not on the list?' }), name,
       el('div', { className: 'row' }, qty, unit), add);
   }
 
@@ -227,38 +255,42 @@
       el('div', { className: 'grid' }, ...nodes))));
     if (!groups.size) box.append(el('div', { className: 'card muted', textContent: `No items match "${$('search').value}". Add it below 👇` }));
     box.append(el('section', { className: 'cat' }, el('div', { className: 'grid' }, customTile())));
-    // Category chips
-    $('chips').replaceChildren(...[...groups.keys()].map(cat => el('button', { dataset: { cat }, onclick: () => jumpTo(cat) },
+    // Categories: chips on phones, a list in the left panel on big screens
+    const cats = [...groups.keys()];
+    $('chips').replaceChildren(...cats.map(cat => el('button', { dataset: { cat }, onclick: () => jumpTo(cat) },
       `${emojiFor(cat)} ${cat}`, el('span', { className: 'n hidden' }))));
-    updateChips(); watchSections();
+    $('sideCats').replaceChildren(...cats.map(cat => el('button', { className: 'side-btn', dataset: { cat }, onclick: () => { jumpTo(cat); closeSide(); } },
+      emojiFor(cat) + ' ', el('span', { textContent: cat }), el('span', { className: 'n hidden' }))));
+    updateCats(); watchSections();
   }
-  function updateChips() {
+  function updateCats() {
     const counts = {};
     for (const k of Object.keys(cart)) { const c = infoOf(k).category; counts[c] = (counts[c] || 0) + 1; }
-    for (const b of $('chips').children) {
+    for (const b of [...$('chips').children, ...$('sideCats').children]) {
       const n = b.querySelector('.n'), c = counts[b.dataset.cat] || 0;
       n.textContent = c; n.classList.toggle('hidden', !c);
     }
   }
   let observer, spyPausedUntil = 0;
-  function setActiveChip(cat) {
-    for (const b of $('chips').children) {
+  function setActiveCat(cat) {
+    for (const b of [...$('chips').children, ...$('sideCats').children]) {
       const on = b.dataset.cat === cat;
       b.classList.toggle('active', on);
-      if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+      if (on && b.parentElement === $('chips')) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     }
   }
   function jumpTo(cat) {
+    if (view !== 'order') showView('order');
     spyPausedUntil = Date.now() + 1000;
-    setActiveChip(cat);
-    document.getElementById(slug(cat)).scrollIntoView({ behavior: 'smooth' });
+    setActiveCat(cat);
+    document.getElementById(slug(cat))?.scrollIntoView({ behavior: 'smooth' });
   }
   function watchSections() {
     observer?.disconnect();
     observer = new IntersectionObserver((entries) => {
       const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
       if (!vis || Date.now() < spyPausedUntil) return;
-      setActiveChip(vis.target.dataset.cat);
+      setActiveCat(vis.target.dataset.cat);
     }, { rootMargin: '-130px 0px -60% 0px' });
     document.querySelectorAll('section.cat[data-cat]').forEach(s => observer.observe(s));
   }
@@ -270,28 +302,38 @@
     if (animate) bump($('cartIco'));
   }
 
-  // ---------- review sheet ----------
+  // ---------- your list (right panel / slide-up sheet) ----------
   function openSheet() {
-    renderSheet();
+    if (wide.matches) return;
+    renderCart();
     $('sheet').classList.add('open'); $('scrim').classList.add('open');
     document.body.style.overflow = 'hidden';
   }
   function closeSheet() {
-    $('sheet').classList.remove('open'); $('scrim').classList.remove('open');
-    document.body.style.overflow = '';
+    $('sheet').classList.remove('open');
+    if (!$('side').classList.contains('open')) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
   }
-  function renderSheet() {
+  let shownKeys = new Set();
+  function renderCart() {
     const keys = Object.keys(cart);
+    const before = shownKeys; shownKeys = new Set(keys);
     $('sheetTitle').textContent = keys.length ? `Your list · ${keys.length} item${keys.length > 1 ? 's' : ''}` : 'Your list';
+    const sent = sentFor(week);
+    $('sheetWeek').replaceChildren('📅 For the week of ' + fmtWeek(week),
+      sent ? el('div', { className: 'sent-note', textContent: `✓ Already sent ${fmtWhen(sent.updatedAt)}. Sending again replaces it.` }) : '');
+    $('submitBtn').textContent = sent ? 'Send my changes' : 'Send list to the owner';
     const body = $('sheetBody');
-    if (!keys.length) { body.replaceChildren(el('p', { className: 'muted', style: 'text-align:center;padding:24px 0', textContent: 'Nothing here yet. Tap items to add them, or just send a note.' })); return; }
+    if (!keys.length) {
+      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '🧺' }), el('p', { textContent: 'Nothing here yet. Tap items to add them.' })));
+      return;
+    }
     const focusKey = document.activeElement?.dataset?.key;
     body.replaceChildren(...keys.map(k => {
       const info = infoOf(k), base = cart[k];
       const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: cart[k].note || '', dataset: { key: k } });
       note.addEventListener('input', () => { cart[k].note = note.value; saveDraft(); });
       const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem;grid-column:2;justify-self:end' });
-      const line = el('div', { className: 'line' }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.category} · ${info.unit}` })),
+      const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.category} · ${info.unit}` })),
         stepper(k, info.name, base), note, remove);
       remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
       return line;
@@ -299,59 +341,154 @@
     if (focusKey) body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
   }
 
-  // ---------- sending ----------
-  async function checkExisting() {
-    const employee = $('employee').value.trim();
-    $('status').replaceChildren(); previous = null; $('repeatBtn').classList.add('hidden');
-    if (!employee) return;
-    const params = new URLSearchParams({ r: RID, employee, week, code: $('code').value.trim() });
-    try {
-      const { current, previous: prev } = await api('/api/my-list?' + params);
-      previous = prev;
-      if (previous) $('repeatBtn').classList.remove('hidden');
-      if (current) {
-        $('status').append(el('div', { className: 'banner ok', textContent: `✓ You already sent a list for this week (${new Date(current.updatedAt).toLocaleString()}). Anything you send now replaces it.` }));
-        const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-        if (!draft || draft.week !== week || !Object.keys(draft.cart || {}).length) {
-          loadLines(current.items); $('note').value = current.note || ''; saveDraft(); resetAll();
-        }
-      }
-    } catch (e) { if (/code/i.test(e.message)) $('status').append(el('div', { className: 'banner', textContent: e.message })); }
+  // ---------- left panel (a drawer on phones) ----------
+  function openSide() { $('side').classList.add('open'); $('scrim').classList.add('open'); document.body.style.overflow = 'hidden'; }
+  function closeSide() {
+    $('side').classList.remove('open');
+    if (!$('sheet').classList.contains('open')) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
+  }
+  /** Name box: in the left panel on big screens, at the top of the page on phones. */
+  const placeWho = () => (wide.matches ? $('sideWho') : $('mainWho')).append($('whoCard'));
+
+  function showView(v) {
+    view = v;
+    $('order').classList.toggle('hidden', v !== 'order');
+    $('history').classList.toggle('hidden', v !== 'history');
+    document.querySelectorAll('.side-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    if (v === 'history') renderHistory();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  // ---------- lists already sent ----------
+  async function loadMyLists() {
+    const employee = $('employee').value.trim();
+    myLists = [];
+    if (employee) {
+      try {
+        myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
+      } catch (e) { if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
+    }
+    $('histN').textContent = myLists.length; $('histN').classList.toggle('hidden', !myLists.length);
+    const previous = myLists.find(l => l.week < week);
+    $('repeatBtn').classList.toggle('hidden', !previous);
+    // Nothing picked yet but this week's list was already sent: show it, ready to change.
+    const sent = sentFor(week);
+    if (sent && !Object.keys(cart).length) { loadLines(sent.items); $('note').value = sent.note || ''; saveDraft(true); resetAll(); }
+    renderStatus(); renderCart();
+    if (view === 'history') renderHistory();
+  }
+  /** "You already sent this week's list" + a way to see and change it. */
+  function renderStatus() {
+    const sent = sentFor(week);
+    if (!sent) { $('status').replaceChildren(); return; }
+    const n = sent.items.length;
+    $('status').replaceChildren(el('div', { className: 'banner ok sent-banner' },
+      el('div', {}, el('b', { textContent: `✓ Your list for the week of ${fmtWeek(week)} was sent` }),
+        el('div', { className: 'muted', textContent: `${n} item${n === 1 ? '' : 's'} · ${fmtWhen(sent.updatedAt)}` })),
+      el('div', { className: 'row shrink', style: 'gap:6px' },
+        el('button', { className: 'chip', textContent: '👁 View', onclick: () => showView('history') }),
+        el('button', { className: 'chip', textContent: '✏️ Change it', onclick: () => editList(sent) }))));
+  }
+  /** Load a sent list back into the page to change it. */
+  function editList(sub) {
+    // Only ask when what's on screen now is different from the list they sent.
+    const same = (lines) => JSON.stringify(lines.map(l => [keyOf(l), l.qty]).sort()) === JSON.stringify(Object.entries(cart).map(([k, l]) => [k, l.qty]).sort());
+    if (Object.keys(cart).length && !same(sub.items) && !confirm('Replace what you have selected now with the list you sent?')) return;
+    applyWeek(sub.week);
+    loadLines(sub.items); $('note').value = sub.note || ''; saveDraft(); resetAll();
+    showView('order'); renderStatus();
+    toast(`Editing your list for the week of ${fmtWeek(sub.week)}. Change it and send again.`);
+    openSheet();
+  }
+  function copyList(sub) {
+    if (Object.keys(cart).length && !confirm('Replace what you have selected now?')) return;
+    loadLines(sub.items); saveDraft(); resetAll(); showView('order'); bump($('cartIco'));
+    toast(`Copied your list from the week of ${fmtWeek(sub.week)}`);
+  }
+  function renderHistory() {
+    const box = $('history');
+    const head = el('div', { className: 'hist-head' }, el('h2', { textContent: '📋 My sent lists' }),
+      el('p', { className: 'muted', textContent: 'Lists you sent for this restaurant. You can change a list until its week is over.' }));
+    if (!$('employee').value.trim()) { box.replaceChildren(head, el('div', { className: 'card muted', textContent: 'Enter your name to see the lists you sent.' })); return; }
+    if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: "You haven't sent any lists yet." }))); return; }
+    box.replaceChildren(head, ...myLists.map((l, i) => {
+      const editable = l.week >= config.firstWeek;
+      const tag = l.week === config.nextWeek ? 'Next week' : l.week === config.firstWeek ? 'This week' : l.week > config.nextWeek ? 'Upcoming' : 'Past';
+      const changed = l.updatedAt !== l.submittedAt ? ` · changed ${fmtWhen(l.updatedAt)}` : '';
+      return el('div', { className: 'card hist' + (editable ? '' : ' past'), style: `animation-delay:${i * 50}ms` },
+        el('div', { className: 'row', style: 'align-items:flex-start' },
+          el('div', {}, el('b', { textContent: 'Week of ' + fmtWeek(l.week) + ' ' }), el('span', { className: 'tag ' + tag.toLowerCase().replace(' ', '-'), textContent: tag }),
+            el('div', { className: 'muted', textContent: `Sent ${fmtWhen(l.submittedAt)}${changed} · ${l.items.length} item${l.items.length === 1 ? '' : 's'}` })),
+          el('div', { className: 'row shrink', style: 'gap:6px;flex-wrap:wrap;justify-content:flex-end' },
+            editable ? el('button', { className: 'primary', textContent: '✏️ Change', onclick: () => editList(l) }) : null,
+            el('button', { textContent: '↻ Order again', onclick: () => copyList(l) }))),
+        el('ul', { className: 'hist-items' }, ...l.items.map(it => el('li', {}, el('span', { textContent: it.name }), el('b', { textContent: `${fmtQty(it.qty)} ${it.unit}` }), it.note ? el('i', { textContent: it.note }) : null))),
+        l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null);
+    }));
+  }
+
+  // ---------- which week the list is for ----------
+  function weekText() {
+    const tag = week === config.nextWeek ? ' (next week)' : week === config.firstWeek ? ' (this week)' : '';
+    return '📅 Week of ' + fmtWeek(week) + tag;
+  }
+  function applyWeek(w) {
+    week = w;
+    $('weekInput').value = week;
+    $('weekLabel').textContent = weekText();
+    bump($('weekPick'));
+  }
+  function setWeek(w) {
+    w = mondayOf(w);
+    if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
+    if (w === week) return;
+    applyWeek(w);
+    // If they already sent a list for that week and haven't picked anything, show that list.
+    const sent = sentFor(week);
+    if (sent && !Object.keys(cart).length) { loadLines(sent.items); $('note').value = sent.note || ''; resetAll(); }
+    saveDraft(); renderStatus(); renderCart();
+    toast('List is now for the week of ' + fmtWeek(week));
+  }
+
+  // ---------- sending ----------
   function celebrate(n) {
     const colors = ['#9e1b32', '#e8891d', '#2e7d4f', '#f2c14e', '#1f6f78'];
     const overlay = el('div', { className: 'done-overlay', role: 'dialog', ariaLabel: 'List sent' });
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       for (let i = 0; i < 70; i++) overlay.append(el('i', { className: 'confetti', style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-duration:${1.6 + Math.random() * 1.8}s;animation-delay:${Math.random() * .4}s;transform:rotate(${Math.random() * 360}deg)` }));
     }
-    const ok = el('button', { className: 'primary', textContent: 'Done', style: 'margin-top:18px;padding:12px 32px;border-radius:999px' });
-    const svg = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
-    const check = el('div', { className: 'check-anim' }); check.innerHTML = svg;
+    const ok = el('button', { className: 'primary', textContent: 'Done', style: 'margin:18px 6px 0;padding:12px 32px;border-radius:999px' });
+    const see = el('button', { textContent: '📋 See my lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
+    const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
     overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'List sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'Your note for'} the week of ${fmtWeek(week)} went to the owner. You can change it and send again any time before then.` }), ok));
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'Your note for'} the week of ${fmtWeek(week)} went to the owner. You can see and change it under "My sent lists".` }), ok, see));
     ok.addEventListener('click', () => overlay.remove());
+    see.addEventListener('click', () => { overlay.remove(); showView('history'); });
     document.body.append(overlay); ok.focus();
   }
 
   async function submit() {
     const employee = $('employee').value.trim();
-    if (!employee) { closeSheet(); $('employee').focus(); $('whoCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); bump($('whoCard')); return toast('Please enter your name first'); }
+    if (!employee) {
+      closeSheet(); if (wide.matches) $('employee').focus(); else { openSide(); setTimeout(() => $('employee').focus(), 300); }
+      bump($('whoCard')); return toast('Please enter your name first');
+    }
     const items = Object.values(cart);
     if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
     try {
       await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
       saveDraft(true); closeSheet();
-      $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner.` }));
       celebrate(items.length);
+      await loadMyLists();
     } catch (e) { toast(e.message); }
-    finally { $('submitBtn').disabled = false; $('submitBtn').textContent = 'Send list to the owner'; }
+    finally { $('submitBtn').disabled = false; renderCart(); }
   }
 
   // ---------- restaurant picker ----------
   function showPicker(restaurants, message) {
-    $('order').classList.add('hidden'); $('bar').classList.add('hidden');
+    document.body.classList.add('picking');
+    $('order').classList.add('hidden');
     $('title').textContent = message ? 'No restaurant' : 'Which restaurant are you at?';
     $('weekLabel').textContent = 'Weekly order';
     const box = $('picker'); box.classList.remove('hidden');
@@ -361,24 +498,8 @@
       el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Send what we need for next week →' }))))));
   }
 
-  // ---------- which week the list is for ----------
-  function weekText() {
-    const tag = week === config.nextWeek ? ' (next week)' : week === config.firstWeek ? ' (this week)' : '';
-    return '📅 Week of ' + fmtWeek(week) + tag;
-  }
-  function setWeek(w) {
-    w = mondayOf(w);
-    if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
-    if (w === week) return;
-    week = w;
-    $('weekInput').value = week;
-    $('weekLabel').textContent = weekText();
-    bump($('weekPick'));
-    saveDraft(); checkExisting();
-    toast('List is now for the week of ' + fmtWeek(week));
-  }
-
   async function init() {
+    placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); renderCart(); });
     const { restaurants } = await api('/api/restaurants');
     const me = await api('/api/me');
     // With Okta groups, staff only see their own restaurant(s).
@@ -405,11 +526,9 @@
     }
     config = await api('/api/config');
     week = config.nextWeek;
-    // Next week is picked automatically; tapping the date lets staff choose another week.
     // A week they picked is kept until the list is sent; after that it's back to next week.
-    const saved0 = JSON.parse(localStorage.getItem('supply-draft-v1-' + RID) || 'null');
-    const draftWeek = saved0 && !saved0.sent && saved0.week;
-    if (draftWeek && draftWeek >= config.firstWeek && draftWeek <= config.lastWeek) week = draftWeek;
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (draft && !draft.sent && draft.week >= config.firstWeek && draft.week <= config.lastWeek) week = draft.week;
     $('weekLabel').textContent = weekText();
     Object.assign($('weekInput'), { min: config.firstWeek, max: config.lastWeek, value: week });
     $('weekInput').classList.remove('hidden'); $('weekCaret').classList.remove('hidden');
@@ -420,34 +539,35 @@
 
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';
-    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (draft && draft.week === week) {
       cart = draft.cart || {};
       for (const k of Object.keys(cart)) if (!k.startsWith('custom:') && !catalog.some(i => i.id === k)) delete cart[k];
       $('note').value = draft.note || '';
     }
     resetAll();
-    checkExisting();
+    await loadMyLists();
 
     let searchTimer;
     $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(buildCatalog, 120); });
-    $('employee').addEventListener('change', () => { saveDraft(); checkExisting(); });
-    $('code').addEventListener('change', () => { saveDraft(); checkExisting(); });
+    $('employee').addEventListener('change', () => { saveDraft(); loadMyLists(); });
+    $('code').addEventListener('change', () => { saveDraft(); loadMyLists(); });
     $('note').addEventListener('input', saveDraft);
     $('submitBtn').addEventListener('click', submit);
     $('reviewBtn').addEventListener('click', openSheet);
     $('cartIco').parentElement.addEventListener('click', openSheet);
     $('closeSheet').addEventListener('click', closeSheet);
-    $('scrim').addEventListener('click', closeSheet);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('sheet').classList.contains('open')) closeSheet(); });
+    $('menuBtn').addEventListener('click', openSide);
+    $('closeSide').addEventListener('click', closeSide);
+    $('scrim').addEventListener('click', () => { closeSheet(); closeSide(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); closeSide(); } });
     window.addEventListener('scroll', () => $('sticky').classList.toggle('scrolled', $('sticky').getBoundingClientRect().top <= 0), { passive: true });
-    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); resetAll(); toast('Cleared'); } });
-    $('repeatBtn').addEventListener('click', () => {
-      if (!previous) return;
-      if (Object.keys(cart).length && !confirm('Replace what you have selected with your last list?')) return;
-      loadLines(previous.items); saveDraft(); resetAll(); bump($('cartIco'));
-      toast(`Loaded your list from the week of ${fmtWeek(previous.week)}`);
+    document.querySelectorAll('.side-nav button').forEach(b => b.addEventListener('click', () => { showView(b.dataset.view); closeSide(); }));
+    $('addCustomBtn').addEventListener('click', () => {
+      showView('order'); closeSide();
+      setTimeout(() => { $('customTile').scrollIntoView({ behavior: 'smooth', block: 'center' }); bump($('customTile')); $('customName').focus({ preventScroll: true }); }, 250);
     });
+    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); resetAll(); toast('Cleared'); } closeSide(); });
+    $('repeatBtn').addEventListener('click', () => { const prev = myLists.find(l => l.week < week); if (prev) copyList(prev); closeSide(); });
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
 })();
