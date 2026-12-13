@@ -19,6 +19,7 @@
       </label></p>
       <p id="changeLink" style="font-size:.85rem"></p>
     </div>
+    <a class="logout-btn hidden" id="logoutBtn" href="/?signout" title="Log out">🚪 <span>Log out</span></a>
   </div>
 </header>
 
@@ -43,6 +44,7 @@
     </div>
     <nav class="side-sec side-nav" aria-label="About">
       <button data-view="about">ℹ️ <span>About</span></button>
+      <a class="side-logout hidden" id="sideLogout" href="/?signout">🚪 <span>Log out</span></a>
     </nav>
   </aside>
 
@@ -783,6 +785,7 @@
       // Signed in (account or Okta): the name comes from the account and can't be changed here.
       $('employee').value = me.user.name;
       $('employee').readOnly = true;
+      $('logoutBtn').classList.remove('hidden'); $('sideLogout').classList.remove('hidden');
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' },
         `Signed in as ${me.user.username ? '@' + me.user.username : me.user.email || me.user.name} · `, el('a', { href: '/?signout', textContent: 'Sign out' })));
     } else if (me.sso) {

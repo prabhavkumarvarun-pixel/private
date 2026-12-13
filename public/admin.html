@@ -16,6 +16,7 @@
       <h1>Weekly shopping list</h1>
       <p id="headerLine">Owner page</p>
     </div>
+    <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
 </header>
 
@@ -182,14 +183,18 @@
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
-  function logout() { sessionStorage.removeItem('supply-pin'); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); }
+  function logout() { sessionStorage.removeItem('supply-pin'); pin = ''; $('pin').value = ''; $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); }
+  $('logoutBtn').addEventListener('click', () => {
+    if (me.user) { location.href = '/auth/logout'; return; } // signed in with Okta
+    logout(); toast('Logged out'); $('pin').focus();
+  });
 
   async function login() {
     pin = $('pin').value.trim() || pin;
     try {
       const r = await api('/api/admin/check');
       sessionStorage.setItem('supply-pin', pin);
-      $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+      $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);

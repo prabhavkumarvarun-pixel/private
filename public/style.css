@@ -418,3 +418,10 @@ tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums
 .founder { display: flex; gap: 12px; align-items: flex-start; }
 .founder-pic { flex: 0 0 48px; height: 48px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 1.05rem; }
 .founder b { display: block; margin: 2px 0 4px; }
+
+/* Log out */
+.logout-btn { margin-left: auto; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .7); background: rgba(255, 255, 255, .12); color: #fff; font-weight: 700; font-size: .9rem; text-decoration: none; box-shadow: none; }
+.logout-btn:hover:not(:disabled) { background: #fff; color: var(--brand); border-color: #fff; box-shadow: none; }
+.side-logout { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; color: var(--danger); font-weight: 600; text-decoration: none; }
+.side-logout:hover { background: #fde2e0; }
+@media (max-width: 520px) { .logout-btn { padding: 6px 11px; font-size: .82rem; background: #fff; color: var(--brand); border-color: #fff; } }
