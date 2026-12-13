@@ -3,15 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1f7a4d">
+<meta name="theme-color" content="#9e1b32">
 <meta name="robots" content="noindex">
 <title>Owner – weekly shopping list</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <h1>Weekly shopping list</h1>
-  <p id="headerLine">Owner page</p>
+  <div class="inner">
+    <div class="monogram">🛒</div>
+    <div>
+      <h1>Weekly shopping list</h1>
+      <p id="headerLine">Owner page</p>
+    </div>
+  </div>
 </header>
 
 <main>
@@ -56,7 +61,7 @@
       <div class="stats">
         <div class="stat"><b id="stItems">0</b><span>items to buy</span></div>
         <div class="stat"><b id="stPeople">0</b><span>staff sent a list</span></div>
-        <div class="stat"><b id="stBought">0</b><span>already bought</span></div>
+        <div class="stat"><b id="stBought">0</b><span>already bought</span><div class="progress"><i id="boughtBar"></i></div></div>
       </div>
       <div class="actions">
         <button id="printBtn">🖨 Print</button>
@@ -110,6 +115,16 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+  /** Coloured restaurant label, e.g. CB / KCE */
+  const badge = (id, text) => el('span', { className: 'rbadge r-' + id, textContent: text ?? rName(id) });
+  /** Animate a number counting up to its new value. */
+  function countTo(node, to, suffix = '') {
+    const from = Number(node.dataset.v || 0); node.dataset.v = to;
+    if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { node.textContent = to + suffix; return; }
+    const t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / 450); node.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))) + suffix; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const fmtQty = (n) => String(Math.round(n * 100) / 100);
   let pin = sessionStorage.getItem('supply-pin') || '';
@@ -147,7 +162,7 @@
     if (view !== 'all' && !restaurants.some(r => r.id === view)) view = 'all';
     const opts = [...restaurants.map(r => [r.id, r.name]), ['all', 'Both combined']];
     $('viewBtns').replaceChildren(...opts.map(([id, name]) => {
-      const b = el('button', { textContent: name, className: id === view ? 'active' : '' });
+      const b = el('button', { textContent: name, className: 'r-' + id + (id === view ? ' active' : '') });
       b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().catch(e => toast(e.message)); });
       return b;
     }));
@@ -172,9 +187,11 @@
     const { rows, submissions } = summary;
     const split = isAll();
     $('printTitle').textContent = `${viewName()}: shopping list, week of ${fmtWeek(summary.week)}`;
-    $('stItems').textContent = rows.length;
-    $('stPeople').textContent = submissions.length;
-    $('stBought').textContent = rows.filter(r => r.purchased).length + ' / ' + rows.length;
+    const bought = rows.filter(r => r.purchased).length;
+    countTo($('stItems'), rows.length);
+    countTo($('stPeople'), submissions.length);
+    $('stBought').textContent = bought + ' / ' + rows.length;
+    $('boughtBar').style.width = rows.length ? (100 * bought / rows.length) + '%' : '0';
     const box = $('listBox');
     if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Staff links").` })); return; }
     const hide = $('hideBought').checked;
@@ -186,24 +203,30 @@
       if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: cols, textContent: cat }))); }
       const cb = el('input', { type: 'checkbox', className: 'check', checked: r.purchased, ariaLabel: 'Bought ' + r.name });
       cb.addEventListener('change', async () => {
-        r.purchased = cb.checked; renderList();
+        r.purchased = cb.checked;
+        const tr = cb.closest('tr');
+        tr.classList.toggle('done', cb.checked); tr.classList.add('flash');
+        if (cb.checked && hide) { tr.classList.add('leaving'); setTimeout(renderList, 300); } else setTimeout(renderList, 350);
         try { await api('/api/admin/purchased', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, value: cb.checked }) }); }
         catch (e) { toast(e.message); r.purchased = !cb.checked; renderList(); }
       });
       const who = el('div', { className: 'who' });
       r.requests.forEach((q, i) => {
-        who.append((i ? ', ' : '') + `${q.employee}${split ? ' · ' + rName(q.restaurant) : ''} (${fmtQty(q.qty)})`);
+        who.append(i ? ', ' : '', ...(split ? [badge(q.restaurant), ' '] : []), `${q.employee} (${fmtQty(q.qty)})`);
         if (q.note) who.append(el('i', { textContent: ` “${q.note}”` }));
       });
       tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
         el('td', { style: 'width:34px' }, cb),
         el('td', { className: 'itemname', textContent: r.name }),
         el('td', { className: 'qty', textContent: `${fmtQty(r.total)} ${r.unit}` }),
-        ...(split ? summary.restaurants.map(x => el('td', { className: 'muted', style: 'white-space:nowrap', textContent: r.byRestaurant[x.id] ? fmtQty(r.byRestaurant[x.id]) : '–' })) : []),
+        ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
         el('td', {}, who)));
     }
     const head = ['✓', 'Item', split ? 'Total' : 'Quantity', ...(split ? summary.restaurants.map(x => x.name) : []), 'Asked by'];
-    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => el('th', { textContent: h })))), tbody));
+    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => {
+      const x = summary.restaurants.find(rr => rr.name === h && split);
+      return el('th', {}, x ? badge(x.id) : h);
+    }))), tbody));
     const notes = submissions.filter(s => s.note);
     if (notes.length) box.append(el('h3', { textContent: 'Notes from staff', style: 'font-size:1rem;margin:16px 0 6px' }),
       el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: `${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ` }), s.note))));
@@ -246,7 +269,7 @@
         try { await api('/api/admin/submissions/' + s.id, { method: 'DELETE' }); toast('Deleted'); await loadWeeks(); } catch (e) { toast(e.message); }
       });
       return el('div', { className: 'card' },
-        el('div', { className: 'row' }, el('div', {}, el('b', { textContent: `${s.employee} · ${rName(s.restaurant)}` }),
+        el('div', { className: 'row' }, el('div', {}, el('b', { textContent: s.employee + ' ' }), badge(s.restaurant),
           el('div', { className: 'muted', textContent: `Sent ${new Date(s.updatedAt).toLocaleString()} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}` })), del),
         el('ul', {}, ...s.items.map(i => el('li', { textContent: `${i.name}: ${fmtQty(i.qty)} ${i.unit}${i.note ? ` — ${i.note}` : ''}` }))),
         s.note ? el('p', { className: 'muted', textContent: 'Note: ' + s.note }) : null);

@@ -3,72 +3,92 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f7a4d">
+<meta name="theme-color" content="#9e1b32">
 <title>Order for next week</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
-  <h1 id="title">What do we need next week?</h1>
-  <p id="weekLabel">Loading…</p>
+  <div class="inner">
+    <div class="monogram" id="mono">🍛</div>
+    <div>
+      <h1 id="title">What do we need next week?</h1>
+      <p><span class="pill" id="weekLabel">Loading…</span></p>
+      <p id="changeLink" style="font-size:.85rem"></p>
+    </div>
+  </div>
 </header>
 
 <main>
   <div id="picker" class="hidden"></div>
+
   <div id="order">
-  <div class="card" id="whoCard">
-    <div class="row">
-      <div>
-        <label for="employee">Your name</label>
-        <input id="employee" autocomplete="name" placeholder="e.g. Ravi">
-      </div>
-      <div id="codeWrap" class="hidden">
-        <label for="code">Staff code</label>
-        <input id="code" inputmode="numeric" autocomplete="off">
+    <div id="status"></div>
+
+    <div class="card" id="whoCard">
+      <div class="row">
+        <div>
+          <label for="employee">Your name</label>
+          <input id="employee" autocomplete="name" placeholder="e.g. Ravi">
+        </div>
+        <div id="codeWrap" class="hidden">
+          <label for="code">Staff code</label>
+          <input id="code" inputmode="numeric" autocomplete="off">
+        </div>
       </div>
     </div>
-  </div>
 
-  <div id="status"></div>
-
-  <div class="actions" id="quickActions">
-    <button id="repeatBtn" class="hidden">↻ Same as my last list</button>
-    <button id="clearBtn" class="ghost">Clear all</button>
-    <button id="onlySelectedBtn" class="ghost">Show only selected</button>
-  </div>
-
-  <div class="search"><input id="search" type="search" placeholder="Search items…" autocomplete="off"></div>
-  <div id="catalog"></div>
-
-  <div class="card">
-    <label>Something not on the list?</label>
-    <div class="row" style="flex-wrap:wrap">
-      <input id="customName" placeholder="Item name" style="flex-basis:100%">
-      <input id="customQty" class="shrink" style="width:80px" type="number" min="0" step="any" placeholder="Qty">
-      <input id="customUnit" class="shrink" style="width:100px" placeholder="Unit">
-      <button id="customAdd" class="shrink">Add</button>
+    <div class="actions">
+      <button class="chip hidden" id="repeatBtn">↻ Same as my last list</button>
+      <button class="chip" id="clearBtn">✕ Clear all</button>
     </div>
-  </div>
 
-  <div class="card">
-    <label for="note">Anything else for the owner? (optional)</label>
-    <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
-  </div>
+    <div class="sticky" id="sticky">
+      <div class="search-wrap"><input id="search" type="search" placeholder="Search items…" autocomplete="off" aria-label="Search items"></div>
+      <div class="chips" id="chips" aria-label="Categories"></div>
+    </div>
+
+    <div id="catalog"></div>
   </div>
 </main>
 
 <div class="bar" id="bar">
   <div class="inner">
-    <div class="count" id="count">Nothing selected</div>
-    <button class="primary" id="submitBtn">Send list</button>
+    <div class="count">
+      <span class="cart-ico" id="cartIco" aria-hidden="true">🧺<span id="cartN">0</span></span>
+      <span id="count">Tap items to add them</span>
+    </div>
+    <button class="primary" id="reviewBtn">Review &amp; send →</button>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="grab"></div>
+  <div class="head">
+    <h2 id="sheetTitle">Your list</h2>
+    <button class="ghost" id="closeSheet" aria-label="Close">✕</button>
+  </div>
+  <div class="body" id="sheetBody"></div>
+  <div class="foot">
+    <label for="note">Anything else for the owner? (optional)</label>
+    <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
+    <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send list to the owner</button>
   </div>
 </div>
 
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+  const el = (tag, { dataset, ...props } = {}, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    if (dataset) Object.assign(e.dataset, dataset);
+    e.append(...kids.filter(k => k != null)); return e;
+  };
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtQty = (n) => String(Math.round(n * 100) / 100);
+  const slug = (s) => 'cat-' + s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
   // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
   const PICK = new URLSearchParams(location.search).has('pick');
@@ -77,10 +97,17 @@
 
   let config, catalog = [], week;
   let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note}
-  let previous = null, onlySelected = false;
+  let previous = null;
+  const tiles = new Map(); // key -> tile element
+
+  const EMOJI = [[/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
+    [/tin|sauce|condiment/, '🥫'], [/rice|bread|noodle|grain/, '🍚'], [/dal|pulse|bean|lentil/, '🫘'], [/oil/, '🫗'],
+    [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
+  const emojiFor = (cat) => (EMOJI.find(([re]) => re.test(cat.toLowerCase())) || [, '📦'])[1];
 
   function toast(msg) {
-    const t = el('div', { className: 'toast', textContent: msg });
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = el('div', { className: 'toast', textContent: msg, role: 'status' });
     document.body.append(t); setTimeout(() => t.remove(), 2600);
   }
   async function api(path, opts = {}) {
@@ -90,12 +117,18 @@
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
+  function bump(node) { if (!node) return; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); }
+
   function saveDraft() {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ week, cart, note: $('note').value }));
     localStorage.setItem('supply-name', $('employee').value.trim());
     localStorage.setItem('supply-code', $('code').value.trim());
   }
   const keyOf = (line) => line.itemId || 'custom:' + line.name.toLowerCase();
+  const infoOf = (key) => {
+    const it = catalog.find(i => i.id === key);
+    return it ? { name: it.name, unit: it.unit, category: it.category } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by you' };
+  };
   function loadLines(lines) {
     cart = {};
     for (const l of lines) {
@@ -104,51 +137,159 @@
     }
   }
 
+  /** Change one item's quantity and update just the bits of the page that show it. */
   function setQty(key, qty, base) {
     qty = Math.max(0, Math.round(qty * 100) / 100);
+    const wasNew = !cart[key] && qty > 0;
     if (!qty) delete cart[key];
     else cart[key] = { ...(cart[key] || base), qty };
-    saveDraft(); render();
+    saveDraft();
+    if (key.startsWith('custom:') && (wasNew || !qty)) buildCatalog(); else updateTile(key, true);
+    updateBar(true); updateChips();
+    if ($('sheet').classList.contains('open')) renderSheet();
   }
+  const resetAll = () => { buildCatalog(); updateBar(); updateChips(); };
 
-  function itemRow(key, title, unit, base) {
+  // ---------- item tiles ----------
+  function stepper(key, title, base, cls = '') {
     const line = cart[key];
-    const qtyInput = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: line ? line.qty : '', placeholder: '0', ariaLabel: 'Quantity of ' + title });
-    qtyInput.addEventListener('change', () => setQty(key, Number(qtyInput.value) || 0, base));
-    const minus = el('button', { textContent: '−', ariaLabel: 'Less ' + title, onclick: () => setQty(key, (line?.qty || 0) - 1, base) });
-    const plus = el('button', { textContent: '+', ariaLabel: 'More ' + title, onclick: () => setQty(key, (line?.qty || 0) + 1, base) });
-    const name = el('div', { className: 'name', onclick: () => { if (!line) setQty(key, 1, base); } },
-      el('b', { textContent: title }), el('small', { textContent: unit }));
-    const row = el('div', { className: 'item' + (line ? ' on wrap' : '') }, name, el('div', { className: 'stepper' }, minus, qtyInput, plus));
-    if (line) {
-      const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: line.note || '' });
-      note.addEventListener('input', () => { cart[key].note = note.value; saveDraft(); });
-      row.append(note);
-    }
-    return row;
+    const qty = el('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', value: line ? line.qty : '', placeholder: '0', ariaLabel: 'Quantity of ' + title });
+    qty.addEventListener('change', () => setQty(key, Number(qty.value) || 0, base));
+    qty.addEventListener('click', e => e.stopPropagation());
+    const btn = (txt, label, d, c) => el('button', { textContent: txt, className: c, ariaLabel: label + ' ' + title, onclick: (e) => { e.stopPropagation(); setQty(key, (cart[key]?.qty || 0) + d, base); } });
+    return el('div', { className: 'stepper ' + cls }, btn('−', 'Less', -1, 'minus'), qty, btn('+', 'More', 1, 'plus'));
+  }
+  function tile(key, title, unit, base) {
+    const t = el('div', { className: 'tile', tabIndex: 0, role: 'group', ariaLabel: title },
+      el('span', { className: 'badge', ariaHidden: 'true' }),
+      el('div', {}, el('div', { className: 't-name', textContent: title }), el('div', { className: 't-unit', textContent: unit })),
+      el('div', { className: 'ctl' }));
+    t._info = { key, title, base };
+    // Tapping anywhere on the card adds one more.
+    t.addEventListener('click', () => setQty(key, (cart[key]?.qty || 0) + 1, base));
+    t.addEventListener('keydown', e => { if (e.target === t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.click(); } });
+    tiles.set(key, t);
+    updateTile(key);
+    return t;
+  }
+  function updateTile(key, animate) {
+    const t = tiles.get(key); if (!t) return;
+    const { title, base } = t._info, line = cart[key];
+    t.classList.toggle('on', !!line);
+    t.querySelector('.badge').textContent = line ? fmtQty(line.qty) : '';
+    const ctl = t.querySelector('.ctl');
+    if (line) ctl.replaceChildren(stepper(key, title, base));
+    else ctl.replaceChildren(el('button', { className: 'add', textContent: '+ Add', ariaLabel: 'More ' + title, onclick: (e) => { e.stopPropagation(); setQty(key, 1, base); } }));
+    if (animate) bump(t);
+  }
+  function customTile() {
+    const name = el('input', { placeholder: 'Item name', ariaLabel: 'New item name' });
+    const qty = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'Qty', ariaLabel: 'New item quantity' });
+    const unit = el('input', { placeholder: 'Unit', ariaLabel: 'New item unit' });
+    const add = el('button', { className: 'add', textContent: '+ Add to my list' });
+    add.addEventListener('click', () => {
+      const n = name.value.trim(), q = Number(qty.value) || 1;
+      if (!n) return name.focus();
+      const match = catalog.find(i => i.name.toLowerCase() === n.toLowerCase());
+      if (match) setQty(match.id, (cart[match.id]?.qty || 0) + q, { itemId: match.id, note: '' });
+      else setQty('custom:' + n.toLowerCase(), (cart['custom:' + n.toLowerCase()]?.qty || 0) + q, { name: n, unit: unit.value.trim() || 'units', note: '' });
+      toast('Added ' + n);
+    });
+    return el('div', { className: 'tile custom' }, el('div', { className: 't-name', textContent: '➕ Something not on the list?' }), name,
+      el('div', { className: 'row' }, qty, unit), add);
   }
 
-  function render() {
+  function buildCatalog() {
     const q = $('search').value.trim().toLowerCase();
-    const box = $('catalog'); box.replaceChildren();
+    tiles.clear();
     const groups = new Map();
+    const push = (cat, node) => { if (!groups.has(cat)) groups.set(cat, []); groups.get(cat).push(node); };
     for (const it of catalog) {
       if (q && !(it.name + ' ' + it.category).toLowerCase().includes(q)) continue;
-      if (onlySelected && !cart[it.id]) continue;
-      if (!groups.has(it.category)) groups.set(it.category, []);
-      groups.get(it.category).push(itemRow(it.id, it.name, it.unit, { itemId: it.id, note: '' }));
+      push(it.category, tile(it.id, it.name, it.unit, { itemId: it.id, note: '' }));
     }
-    const customs = Object.entries(cart).filter(([k]) => k.startsWith('custom:'))
-      .filter(([, l]) => !q || l.name.toLowerCase().includes(q));
-    if (customs.length) groups.set('Added by you', customs.map(([k, l]) => itemRow(k, l.name, l.unit, l)));
-    for (const [cat, rows] of groups) box.append(el('section', { className: 'cat' }, el('h2', { textContent: cat }), ...rows));
-    if (!groups.size) box.append(el('p', { className: 'muted', textContent: onlySelected ? 'Nothing selected yet.' : 'No items match your search.' }));
-
-    const n = Object.keys(cart).length;
-    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} selected` : 'Nothing selected';
-    $('onlySelectedBtn').textContent = onlySelected ? 'Show all items' : 'Show only selected';
+    for (const [k, l] of Object.entries(cart)) {
+      if (k.startsWith('custom:') && (!q || l.name.toLowerCase().includes(q))) push('Added by you', tile(k, l.name, l.unit, l));
+    }
+    const box = $('catalog');
+    box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat', id: slug(cat), dataset: { cat } },
+      el('h2', {}, el('span', { className: 'emoji', textContent: emojiFor(cat) }), cat, el('small', { textContent: `· ${nodes.length}` })),
+      el('div', { className: 'grid' }, ...nodes))));
+    if (!groups.size) box.append(el('div', { className: 'card muted', textContent: `No items match "${$('search').value}". Add it below 👇` }));
+    box.append(el('section', { className: 'cat' }, el('div', { className: 'grid' }, customTile())));
+    // Category chips
+    $('chips').replaceChildren(...[...groups.keys()].map(cat => el('button', { dataset: { cat }, onclick: () => jumpTo(cat) },
+      `${emojiFor(cat)} ${cat}`, el('span', { className: 'n hidden' }))));
+    updateChips(); watchSections();
+  }
+  function updateChips() {
+    const counts = {};
+    for (const k of Object.keys(cart)) { const c = infoOf(k).category; counts[c] = (counts[c] || 0) + 1; }
+    for (const b of $('chips').children) {
+      const n = b.querySelector('.n'), c = counts[b.dataset.cat] || 0;
+      n.textContent = c; n.classList.toggle('hidden', !c);
+    }
+  }
+  let observer, spyPausedUntil = 0;
+  function setActiveChip(cat) {
+    for (const b of $('chips').children) {
+      const on = b.dataset.cat === cat;
+      b.classList.toggle('active', on);
+      if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }
+  }
+  function jumpTo(cat) {
+    spyPausedUntil = Date.now() + 1000;
+    setActiveChip(cat);
+    document.getElementById(slug(cat)).scrollIntoView({ behavior: 'smooth' });
+  }
+  function watchSections() {
+    observer?.disconnect();
+    observer = new IntersectionObserver((entries) => {
+      const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (!vis || Date.now() < spyPausedUntil) return;
+      setActiveChip(vis.target.dataset.cat);
+    }, { rootMargin: '-130px 0px -60% 0px' });
+    document.querySelectorAll('section.cat[data-cat]').forEach(s => observer.observe(s));
   }
 
+  function updateBar(animate) {
+    const n = Object.keys(cart).length;
+    $('cartN').textContent = n;
+    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} in your list` : 'Tap items to add them';
+    if (animate) bump($('cartIco'));
+  }
+
+  // ---------- review sheet ----------
+  function openSheet() {
+    renderSheet();
+    $('sheet').classList.add('open'); $('scrim').classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeSheet() {
+    $('sheet').classList.remove('open'); $('scrim').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+  function renderSheet() {
+    const keys = Object.keys(cart);
+    $('sheetTitle').textContent = keys.length ? `Your list · ${keys.length} item${keys.length > 1 ? 's' : ''}` : 'Your list';
+    const body = $('sheetBody');
+    if (!keys.length) { body.replaceChildren(el('p', { className: 'muted', style: 'text-align:center;padding:24px 0', textContent: 'Nothing here yet. Tap items to add them, or just send a note.' })); return; }
+    const focusKey = document.activeElement?.dataset?.key;
+    body.replaceChildren(...keys.map(k => {
+      const info = infoOf(k), base = cart[k];
+      const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: cart[k].note || '', dataset: { key: k } });
+      note.addEventListener('input', () => { cart[k].note = note.value; saveDraft(); });
+      const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem;grid-column:2;justify-self:end' });
+      const line = el('div', { className: 'line' }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.category} · ${info.unit}` })),
+        stepper(k, info.name, base), note, remove);
+      remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
+      return line;
+    }));
+    if (focusKey) body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+  }
+
+  // ---------- sending ----------
   async function checkExisting() {
     const employee = $('employee').value.trim();
     $('status').replaceChildren(); previous = null; $('repeatBtn').classList.add('hidden');
@@ -159,38 +300,55 @@
       previous = prev;
       if (previous) $('repeatBtn').classList.remove('hidden');
       if (current) {
-        $('status').append(el('div', { className: 'banner ok', textContent: `You already sent a list for this week (${new Date(current.updatedAt).toLocaleString()}). Changes you send now will replace it.` }));
+        $('status').append(el('div', { className: 'banner ok', textContent: `✓ You already sent a list for this week (${new Date(current.updatedAt).toLocaleString()}). Anything you send now replaces it.` }));
         const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
         if (!draft || draft.week !== week || !Object.keys(draft.cart || {}).length) {
-          loadLines(current.items); $('note').value = current.note || ''; saveDraft(); render();
+          loadLines(current.items); $('note').value = current.note || ''; saveDraft(); resetAll();
         }
       }
     } catch (e) { if (/code/i.test(e.message)) $('status').append(el('div', { className: 'banner', textContent: e.message })); }
   }
 
-  async function submit() {
-    const employee = $('employee').value.trim();
-    if (!employee) { $('employee').focus(); return toast('Please enter your name first'); }
-    const items = Object.values(cart);
-    if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
-    $('submitBtn').disabled = true;
-    try {
-      await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
-      saveDraft();
-      $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner. You can change it and send again any time before then.` }));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      toast('List sent ✓');
-    } catch (e) { toast(e.message); }
-    finally { $('submitBtn').disabled = false; }
+  function celebrate(n) {
+    const colors = ['#9e1b32', '#e8891d', '#2e7d4f', '#f2c14e', '#1f6f78'];
+    const overlay = el('div', { className: 'done-overlay', role: 'dialog', ariaLabel: 'List sent' });
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (let i = 0; i < 70; i++) overlay.append(el('i', { className: 'confetti', style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-duration:${1.6 + Math.random() * 1.8}s;animation-delay:${Math.random() * .4}s;transform:rotate(${Math.random() * 360}deg)` }));
+    }
+    const ok = el('button', { className: 'primary', textContent: 'Done', style: 'margin-top:18px;padding:12px 32px;border-radius:999px' });
+    const svg = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
+    const check = el('div', { className: 'check-anim' }); check.innerHTML = svg;
+    overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'List sent!' }),
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'Your note for'} the week of ${fmtWeek(week)} went to the owner. You can change it and send again any time before then.` }), ok));
+    ok.addEventListener('click', () => overlay.remove());
+    document.body.append(overlay); ok.focus();
   }
 
-  /** Let them choose a restaurant (or explain why they can't). */
+  async function submit() {
+    const employee = $('employee').value.trim();
+    if (!employee) { closeSheet(); $('employee').focus(); $('whoCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); bump($('whoCard')); return toast('Please enter your name first'); }
+    const items = Object.values(cart);
+    if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
+    $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
+    try {
+      await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
+      saveDraft(); closeSheet();
+      $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner.` }));
+      celebrate(items.length);
+    } catch (e) { toast(e.message); }
+    finally { $('submitBtn').disabled = false; $('submitBtn').textContent = 'Send list to the owner'; }
+  }
+
+  // ---------- restaurant picker ----------
   function showPicker(restaurants, message) {
     $('order').classList.add('hidden'); $('bar').classList.add('hidden');
-    $('weekLabel').textContent = message ? 'No restaurant' : 'Choose your restaurant';
+    $('title').textContent = message ? 'No restaurant' : 'Which restaurant are you at?';
+    $('weekLabel').textContent = 'Weekly order';
     const box = $('picker'); box.classList.remove('hidden');
     if (message) box.append(el('div', { className: 'banner', textContent: message }));
-    box.append(...restaurants.map(r => el('a', { href: '/' + r.id, className: 'card', style: 'display:block;text-decoration:none;color:inherit;font-size:1.3rem;font-weight:600' }, r.name, el('div', { className: 'muted', style: 'font-weight:400', textContent: 'Send what ' + r.name + ' needs for next week →' }))));
+    box.append(el('div', { className: 'pick-grid' }, ...restaurants.map((r, i) => el('a', { href: '/' + r.id, className: 'pick r-' + r.id, style: `animation-delay:${i * 80}ms` },
+      el('div', { className: 'monogram', textContent: r.name }),
+      el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Send what we need for next week →' }))))));
   }
 
   async function init() {
@@ -205,11 +363,10 @@
     RID = rest.id; DRAFT_KEY = 'supply-draft-v1-' + RID;
     localStorage.setItem('supply-restaurant', RID);
     if (PATH_RID !== RID) history.replaceState(null, '', '/' + RID);
-    $('title').textContent = rest.name + ': what do we need next week?';
+    $('mono').textContent = rest.name;
+    $('title').textContent = `${rest.name}: what do we need?`;
     document.title = rest.name + ' – order for next week';
-    if (allowed.length > 1) {
-      $('weekLabel').after(el('p', {}, el('a', { href: '/?pick', textContent: 'Not ' + rest.name + '? Change restaurant', style: 'color:inherit' })));
-    }
+    if (allowed.length > 1) $('changeLink').append(el('a', { href: '/?pick', textContent: 'Change restaurant' }));
     if (me.user) {
       // Signed in with Okta: the name comes from Okta and can't be changed here.
       $('employee').value = me.user.name;
@@ -221,7 +378,7 @@
     }
     config = await api('/api/config');
     week = config.nextWeek;
-    $('weekLabel').textContent = 'List for the week starting ' + fmtWeek(week);
+    $('weekLabel').textContent = '📅 Week of ' + fmtWeek(week);
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
     catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
 
@@ -233,31 +390,27 @@
       for (const k of Object.keys(cart)) if (!k.startsWith('custom:') && !catalog.some(i => i.id === k)) delete cart[k];
       $('note').value = draft.note || '';
     }
-    render();
+    resetAll();
     checkExisting();
 
-    $('search').addEventListener('input', render);
+    let searchTimer;
+    $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(buildCatalog, 120); });
     $('employee').addEventListener('change', () => { saveDraft(); checkExisting(); });
     $('code').addEventListener('change', () => { saveDraft(); checkExisting(); });
     $('note').addEventListener('input', saveDraft);
     $('submitBtn').addEventListener('click', submit);
-    $('onlySelectedBtn').addEventListener('click', () => { onlySelected = !onlySelected; render(); });
-    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); render(); } });
+    $('reviewBtn').addEventListener('click', openSheet);
+    $('cartIco').parentElement.addEventListener('click', openSheet);
+    $('closeSheet').addEventListener('click', closeSheet);
+    $('scrim').addEventListener('click', closeSheet);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('sheet').classList.contains('open')) closeSheet(); });
+    window.addEventListener('scroll', () => $('sticky').classList.toggle('scrolled', $('sticky').getBoundingClientRect().top <= 0), { passive: true });
+    $('clearBtn').addEventListener('click', () => { if (Object.keys(cart).length && confirm('Clear everything you selected?')) { cart = {}; saveDraft(); resetAll(); toast('Cleared'); } });
     $('repeatBtn').addEventListener('click', () => {
       if (!previous) return;
       if (Object.keys(cart).length && !confirm('Replace what you have selected with your last list?')) return;
-      loadLines(previous.items); saveDraft(); render();
-      toast(`Loaded your list from the week of ${fmtWeek(previous.week)} — adjust and send`);
-    });
-    $('customAdd').addEventListener('click', () => {
-      const name = $('customName').value.trim();
-      const qty = Number($('customQty').value) || 1;
-      if (!name) return $('customName').focus();
-      const match = catalog.find(i => i.name.toLowerCase() === name.toLowerCase());
-      if (match) setQty(match.id, (cart[match.id]?.qty || 0) + qty, { itemId: match.id, note: '' });
-      else setQty('custom:' + name.toLowerCase(), qty, { name, unit: $('customUnit').value.trim() || 'units', note: '' });
-      $('customName').value = $('customQty').value = $('customUnit').value = '';
-      toast('Added ' + name);
+      loadLines(previous.items); saveDraft(); resetAll(); bump($('cartIco'));
+      toast(`Loaded your list from the week of ${fmtWeek(previous.week)}`);
     });
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
