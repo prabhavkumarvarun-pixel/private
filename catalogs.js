@@ -34,6 +34,23 @@ const STARTER = [
   ['Spices & Masalas', ['Garam masala', 'kg'], ['Tandoori masala', 'kg'], ['Coriander powder', 'kg'], ['Cumin powder (jeera)', 'kg'], ['Kasuri methi', 'kg'], ['Mustard seed', 'kg'], ['Green cardamom', 'kg'], ['Black cardamom', 'kg'], ['Aromatic powder', 'kg']],
 ];
 
+// More items sent by the owner, for both restaurants. "Room freshener" was listed twice.
+const EXTRA_ITEMS = [
+  ['Ready-made Breads', ['Butter naan', 'packs'], ['Garlic naan', 'packs'], ['Roti (chapathi)', 'packs'], ['Parotta', 'packs']],
+  ['Frozen', ['Veg patties', 'boxes'], ['Chicken patties', 'boxes'], ['Chicken momos', 'packs'], ['Fries', 'bags']],
+  ['Sweets', ['Gulab jamun', 'tins'], ['Rasmalai', 'tins']],
+  ['Snacks', ['Chips', 'packs'], ['Sev', 'packs']],
+  ['Tins, Sauces & Condiments', ['Ranch packets', 'boxes'], ['Ketchup packets', 'boxes']],
+  ['Takeaway Boxes & Cups', ['Platter boxes', 'packs'], ['Biryani boxes 28 oz', 'packs'], ['Boxes 16 oz', 'packs'], ['John boxes 8 oz', 'packs'],
+    ['Appetizer round boxes 24 oz', 'packs'], ['Containers 2 oz', 'packs'], ['Containers 4 oz', 'packs'], ['Rice boxes', 'packs'], ['Samosa boxes', 'packs'],
+    ['Coffee cups', 'packs'], ['Glasses', 'packs'], ['Mango lassi bottles & caps', 'packs'], ['Tamper safe', 'packs']],
+  ['Plates, Cutlery & Bags', ['Plates', 'packs'], ['Napkins', 'packs'], ['Spoons', 'packs'], ['Forks', 'packs'], ['Cutlery sets', 'packs'],
+    ['Plastic bags small', 'packs'], ['Plastic bags medium', 'packs'], ['Plastic bags big', 'packs'], ['Aluminum foil', 'rolls'], ['Plastic wrap', 'rolls']],
+  ['Cleaning', ['Gloves', 'boxes'], ['Trash bags', 'rolls'], ['Glass cleaner', 'bottles'], ['Room freshener', 'cans']],
+  ['Drinks', ['Coke', 'cases'], ['Coke Zero', 'cases'], ['Diet Coke', 'cases'], ['Sprite', 'cases'], ['Pepsi', 'cases'], ['Fanta', 'cases'],
+    ['Limca', 'cases'], ['Bubly', 'cases'], ['Red Bull', 'cases'], ['Real green mango', 'cases']],
+];
+
 /** Restaurants, in display order. */
 const RESTAURANTS = [
   { id: 'cb', name: 'CB' },
@@ -42,4 +59,4 @@ const RESTAURANTS = [
 
 const SAMPLE_ITEM_NAMES = SAMPLE.flatMap(([, ...list]) => list.map(([name]) => name));
 
-module.exports = { RESTAURANTS, STARTER, SAMPLE_ITEM_NAMES };
+module.exports = { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES };

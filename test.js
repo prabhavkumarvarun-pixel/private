@@ -66,6 +66,15 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       assert.deepStrictEqual(old.items.map((l) => [l.note, l.by]), [['big', 'Ravi'], ['', 'Prabhav']]);
     }
 
+    // ---- extra items, for both restaurants ----
+    {
+      const kce = (await call('/api/catalog?r=kce')).body.items, cb = (await call('/api/catalog?r=cb')).body.items;
+      for (const n of ['Butter naan', 'Coke Zero', 'Biryani boxes 28 oz', 'Room freshener']) {
+        assert.strictEqual(kce.filter((i) => i.name === n).length, 1, n + ' once at KCE');
+        assert.strictEqual(cb.filter((i) => i.name === n).length, 1, n + ' once at CB');
+      }
+    }
+
     // ---- each restaurant sees its own items ----
     const { body: cfg } = await call('/api/config');
     const week = cfg.nextWeek;

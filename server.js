@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const auth = require('./auth');
-const { RESTAURANTS, STARTER, SAMPLE_ITEM_NAMES } = require('./catalogs');
+const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
@@ -134,6 +134,19 @@ function migrate() {
       }
     }
     db.starterAdded = true;
+    changed = true;
+  }
+  // More items for both restaurants, added once (the owner can change them afterwards).
+  if (!db.extraItemsAdded) {
+    const ids = RESTAURANTS.map((r) => r.id);
+    for (const [category, ...list] of EXTRA_ITEMS) {
+      for (const [name, unit] of list) {
+        const same = db.items.find((i) => i.active && sameName(i.name, name));
+        if (same) same.restaurants = [...new Set([...same.restaurants, ...ids])];
+        else db.items.push({ id: newId(), name, category, unit, restaurants: ids, active: true });
+      }
+    }
+    db.extraItemsAdded = true;
     changed = true;
   }
   return changed;

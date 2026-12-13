@@ -148,7 +148,8 @@
   let view = 'order';
   const tiles = new Map(); // key -> tile element
 
-  const EMOJI = [[/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
+  const EMOJI = [[/ready-made/, '🫓'], [/sweet/, '🍮'], [/snack/, '🍿'], [/takeaway|box/, '🥡'], [/plate|cutlery/, '🍴'], [/^drinks$/, '🥤'], [/^cleaning$/, '🧽'],
+    [/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
     [/tin|sauce|condiment/, '🥫'], [/rice|bread|noodle|grain/, '🍚'], [/dal|pulse|bean|lentil/, '🫘'], [/oil/, '🫗'],
     [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
   const emojiFor = (cat) => (EMOJI.find(([re]) => re.test(cat.toLowerCase())) || [, '📦'])[1];
