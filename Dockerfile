@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json server.js auth.js ./
+COPY package.json server.js auth.js catalogs.js ./
 COPY public ./public
 ENV NODE_ENV=production DATA_DIR=/data
 EXPOSE 3000

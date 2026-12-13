@@ -1,9 +1,9 @@
 'use strict';
 /**
  * Restaurant Supply List
- * Staff pick what the restaurant needs for next week; the owner gets one
- * combined shopping list. No external dependencies: Node's built-in http
- * server and a JSON file for storage.
+ * Staff pick what their restaurant needs for next week; the owner gets one
+ * shopping list per restaurant, or both combined. No external dependencies:
+ * Node's built-in http server and a JSON file for storage.
  *
  * Settings (environment variables):
  *   PORT        port to listen on (default 3000)
@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const auth = require('./auth');
+const { RESTAURANTS, STARTER, SAMPLE_ITEM_NAMES } = require('./catalogs');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
@@ -25,46 +26,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
-
-// ---------- storage ----------
-const DEFAULT_ITEMS = [
-  ['Produce', ['Onions', 'kg'], ['Tomatoes', 'kg'], ['Potatoes', 'kg'], ['Garlic', 'kg'], ['Ginger', 'kg'], ['Lettuce', 'heads'], ['Lemons', 'pcs'], ['Green chillies', 'kg'], ['Coriander', 'bunches'], ['Bell peppers', 'kg']],
-  ['Meat & Seafood', ['Chicken', 'kg'], ['Lamb / Mutton', 'kg'], ['Beef', 'kg'], ['Fish', 'kg'], ['Prawns', 'kg']],
-  ['Dairy & Eggs', ['Milk', 'litres'], ['Butter', 'kg'], ['Cheese', 'kg'], ['Cream', 'litres'], ['Yogurt', 'kg'], ['Eggs', 'trays'], ['Paneer', 'kg']],
-  ['Dry Goods', ['Rice', 'kg'], ['Flour', 'kg'], ['Sugar', 'kg'], ['Salt', 'kg'], ['Pasta', 'kg'], ['Lentils', 'kg'], ['Bread', 'loaves']],
-  ['Oils & Sauces', ['Cooking oil', 'litres'], ['Olive oil', 'litres'], ['Ketchup', 'bottles'], ['Mayonnaise', 'jars'], ['Soy sauce', 'bottles'], ['Vinegar', 'bottles']],
-  ['Spices', ['Black pepper', 'kg'], ['Chilli powder', 'kg'], ['Turmeric', 'kg'], ['Cumin', 'kg'], ['Garam masala', 'kg']],
-  ['Beverages', ['Soft drinks', 'cases'], ['Bottled water', 'cases'], ['Coffee', 'kg'], ['Tea', 'boxes'], ['Juice', 'litres']],
-  ['Cleaning & Disposables', ['Dish soap', 'bottles'], ['Floor cleaner', 'bottles'], ['Garbage bags', 'rolls'], ['Paper towels', 'rolls'], ['Napkins', 'packs'], ['Gloves', 'boxes'], ['Takeaway boxes', 'packs'], ['Cling film', 'rolls']],
-];
-
-function newId() { return crypto.randomBytes(6).toString('hex'); }
-
-function defaultData() {
-  const items = [];
-  for (const [category, ...list] of DEFAULT_ITEMS) {
-    for (const [name, unit] of list) items.push({ id: newId(), name, category, unit, active: true });
-  }
-  return { items, submissions: [], purchased: {} };
-}
-
-let db;
-function load() {
-  try {
-    db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
-    db = defaultData();
-    save();
-  }
-}
-function save() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DATA_FILE); // atomic replace, so a crash never leaves half a file
-}
+const ALL = 'all'; // the owner's "both restaurants" view
 
 // ---------- helpers ----------
 const pad = (n) => String(n).padStart(2, '0');
@@ -82,6 +44,7 @@ const cleanStr = (s, max = 100) => String(s ?? '').replace(/\s+/g, ' ').trim().s
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 /** Who a list belongs to: the Okta email when signed in, otherwise the typed name. */
 const ownerKey = (s) => s.employeeKey || s.employee.toLowerCase();
+function newId() { return crypto.randomBytes(6).toString('hex'); }
 
 function safeEqual(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -89,6 +52,68 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+// ---------- storage ----------
+let db;
+function load() {
+  try {
+    db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    db = {};
+  }
+  if (migrate()) save();
+}
+function save() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = DATA_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+  fs.renameSync(tmp, DATA_FILE); // atomic replace, so a crash never leaves half a file
+}
+
+/**
+ * Bring saved data up to date. Returns true when something changed.
+ * Data from before there were two restaurants belongs to CB, the first one.
+ */
+function migrate() {
+  let changed = false;
+  db.items ||= []; db.submissions ||= []; db.purchased ||= {};
+  if (!Array.isArray(db.restaurants)) {
+    const first = RESTAURANTS[0].id;
+    const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
+    for (const i of db.items) {
+      i.restaurants ||= [first];
+      // The first version came with a sample list; hide sample items nobody used,
+      // now that there is a real list. Hidden items can be brought back.
+      if (!used.has(i.id) && SAMPLE_ITEM_NAMES.includes(i.name)) i.active = false;
+    }
+    for (const s of db.submissions) s.restaurantId ||= first;
+    for (const k of Object.keys(db.purchased)) {
+      if (isWeek(k)) { db.purchased[`${first}:${k}`] = db.purchased[k]; delete db.purchased[k]; }
+    }
+    db.restaurants = [];
+    changed = true;
+  }
+  for (const r of RESTAURANTS) {
+    if (!db.restaurants.some((x) => x.id === r.id)) { db.restaurants.push({ id: r.id, name: r.name }); changed = true; }
+  }
+  if (!db.starterAdded) {
+    const ids = RESTAURANTS.map((r) => r.id);
+    for (const [category, ...list] of STARTER) {
+      for (const [name, unit] of list) {
+        const same = db.items.find((i) => i.active && sameName(i.name, name));
+        if (same) same.restaurants = [...new Set([...same.restaurants, ...ids])];
+        else db.items.push({ id: newId(), name, category, unit, restaurants: ids, active: true });
+      }
+    }
+    db.starterAdded = true;
+    changed = true;
+  }
+  return changed;
+}
+const findRestaurant = (id) => db.restaurants.find((r) => r.id === String(id || '').toLowerCase()) || null;
+const restaurantName = (id) => findRestaurant(id)?.name || id;
+
+// ---------- http helpers ----------
 function send(res, status, body, headers = {}) {
   const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
   res.writeHead(status, {
@@ -118,8 +143,9 @@ function readBody(req) {
   });
 }
 
-/** Turn what a staff member sent into clean lines, trusting the catalog for names and units. */
-function normaliseLines(lines) {
+// ---------- lists ----------
+/** Turn what a staff member sent into clean lines, trusting the item list for names and units. */
+function normaliseLines(lines, restaurantId) {
   if (!Array.isArray(lines)) return [];
   const out = new Map();
   for (const raw of lines.slice(0, 300)) {
@@ -127,24 +153,25 @@ function normaliseLines(lines) {
     if (!(qty > 0) || qty > 100000) continue;
     const note = cleanStr(raw?.note, 200);
     if (raw?.itemId) {
-      const item = db.items.find((i) => i.id === raw.itemId);
+      const item = db.items.find((i) => i.id === raw.itemId && i.restaurants.includes(restaurantId));
       if (!item) continue;
       out.set(item.id, { itemId: item.id, name: item.name, category: item.category, unit: item.unit, qty, note });
     } else {
       const name = cleanStr(raw?.name, 80);
       if (!name) continue;
-      const key = 'custom:' + name.toLowerCase();
-      out.set(key, { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || 'units', qty, note });
+      out.set('custom:' + name.toLowerCase(), { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || 'units', qty, note });
     }
   }
   return [...out.values()];
 }
 
 const lineKey = (l) => l.itemId || 'custom:' + l.name.toLowerCase() + '|' + l.unit.toLowerCase();
+const restaurantsIn = (rid) => (rid === ALL ? db.restaurants.map((r) => r.id) : [rid]);
 
-function weekSummary(week) {
-  const subs = db.submissions.filter((s) => s.week === week);
-  const purchased = db.purchased[week] || {};
+/** The shopping list for one restaurant, or for all of them (rid = "all"). */
+function weekSummary(rid, week) {
+  const rids = restaurantsIn(rid);
+  const subs = db.submissions.filter((s) => rids.includes(s.restaurantId) && s.week === week);
   const order = new Map(db.items.map((i, idx) => [i.id, idx]));
   const agg = new Map();
   for (const s of subs) {
@@ -153,12 +180,17 @@ function weekSummary(week) {
       let row = agg.get(key);
       if (!row) {
         const cat = l.itemId ? db.items.find((i) => i.id === l.itemId) : null;
-        row = { key, name: cat?.name || l.name, category: cat?.category || l.category, unit: cat?.unit || l.unit, total: 0, requests: [], purchased: !!purchased[key] };
+        row = { key, name: cat?.name || l.name, category: cat?.category || l.category, unit: cat?.unit || l.unit, total: 0, byRestaurant: {}, requests: [] };
         agg.set(key, row);
       }
       row.total = Math.round((row.total + l.qty) * 100) / 100;
-      row.requests.push({ employee: s.employee, qty: l.qty, note: l.note });
+      row.byRestaurant[s.restaurantId] = Math.round(((row.byRestaurant[s.restaurantId] || 0) + l.qty) * 100) / 100;
+      row.requests.push({ employee: s.employee, restaurant: s.restaurantId, qty: l.qty, note: l.note });
     }
+  }
+  // A row counts as bought when every restaurant that asked for it has it ticked.
+  for (const row of agg.values()) {
+    row.purchased = Object.keys(row.byRestaurant).every((r) => db.purchased[`${r}:${week}`]?.[row.key]);
   }
   const rows = [...agg.values()].sort((a, b) => {
     const ia = order.has(a.key) ? order.get(a.key) : 1e9;
@@ -166,19 +198,26 @@ function weekSummary(week) {
     return ia - ib || a.name.localeCompare(b.name);
   });
   return {
+    restaurant: rid === ALL ? { id: ALL, name: 'Both restaurants' } : findRestaurant(rid),
+    restaurants: rids.map((r) => ({ id: r, name: restaurantName(r) })),
     week,
     rows,
     submissions: subs
-      .map((s) => ({ id: s.id, employee: s.employee, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, items: s.items }))
+      .map((s) => ({ id: s.id, restaurant: s.restaurantId, employee: s.employee, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, items: s.items }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   };
+}
+
+/** Restaurants this person may send lists for. null = any (no Okta groups to go by). */
+function allowedRestaurants(user) {
+  if (!user || !Array.isArray(user.restaurants)) return null;
+  return user.restaurants.filter((id) => findRestaurant(id));
 }
 
 // ---------- routes ----------
 async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
-
   const user = auth.getUser(req);
 
   // Requests that change data must be JSON. Browsers can't send that from another
@@ -187,120 +226,154 @@ async function api(req, res, url) {
     return fail(res, 415, 'Expected JSON');
   }
 
-  // Public (staff) endpoints
+  // Public endpoints
   if (m === 'GET' && p === '/api/config') {
     return send(res, 200, { nextWeek: nextWeekStart(), needsStaffCode: !!STAFF_CODE && !user });
+  }
+  if (m === 'GET' && p === '/api/restaurants') {
+    return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
   }
   if (m === 'GET' && p === '/api/me') {
     return send(res, 200, {
       sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin(), adminUsesOkta: auth.usesOktaForAdmin(),
-      user, isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
+      user: user && { email: user.email, name: user.name, restaurants: allowedRestaurants(user) },
+      isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
     });
   }
-  if (!p.startsWith('/api/admin/') && auth.staffNeedsLogin() && !user) {
-    return send(res, 401, { error: 'Please sign in', login: true });
-  }
-  // With Okta, the staff code isn't needed: the sign-in already proves who they are.
-  const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
-  if (m === 'GET' && p === '/api/catalog') {
-    return send(res, 200, { items: db.items.filter((i) => i.active).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
-  }
-  if (m === 'GET' && p === '/api/my-list') {
-    const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
-    const week = url.searchParams.get('week');
-    if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
-    if (!employee || !isWeek(week)) return fail(res, 400, 'Name and week are required');
-    const key = user ? user.email : employee.toLowerCase();
-    const mine = db.submissions.filter((s) => ownerKey(s) === key);
-    const current = mine.find((s) => s.week === week) || null;
-    const previous = mine.filter((s) => s.week < week).sort((a, b) => b.week.localeCompare(a.week))[0] || null;
-    return send(res, 200, { current, previous });
-  }
-  if (m === 'POST' && p === '/api/submit') {
-    const body = await readBody(req);
-    if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
-    const employee = user ? user.name : cleanStr(body.employee, 60);
-    const employeeKey = user ? user.email : employee.toLowerCase();
-    const week = body.week;
-    if (!employee) return fail(res, 400, 'Please enter your name');
-    if (!isWeek(week)) return fail(res, 400, 'Invalid week');
-    const items = normaliseLines(body.items);
-    const note = cleanStr(body.note, 500);
-    if (!items.length && !note) return fail(res, 400, 'Pick at least one item');
-    const now = new Date().toISOString();
-    let sub = db.submissions.find((s) => s.week === week && ownerKey(s) === employeeKey);
-    if (sub) Object.assign(sub, { employee, employeeKey, items, note, updatedAt: now });
-    else db.submissions.push((sub = { id: newId(), week, employee, employeeKey, items, note, submittedAt: now, updatedAt: now }));
-    save();
-    return send(res, 200, { ok: true, submission: sub });
+
+  let body = m === 'GET' || m === 'HEAD' ? {} : await readBody(req);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
+  const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
+
+  // Staff endpoints
+  if (!p.startsWith('/api/admin/')) {
+    if (auth.staffNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    const rid = findRestaurant(rParam)?.id;
+    if (!rid) return fail(res, 400, 'Unknown restaurant');
+    const allowed = allowedRestaurants(user);
+    if (allowed && !allowed.includes(rid)) {
+      return fail(res, 403, allowed.length ? `Your Okta account can only send lists for ${allowed.map(restaurantName).join(', ')}` : 'Your Okta account is not in a restaurant group. Ask the owner to add you.');
+    }
+    // With Okta, the staff code isn't needed: the sign-in already proves who they are.
+    const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
+
+    if (m === 'GET' && p === '/api/catalog') {
+      return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
+    }
+    if (m === 'GET' && p === '/api/my-list') {
+      const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
+      const week = url.searchParams.get('week');
+      if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
+      if (!employee || !isWeek(week)) return fail(res, 400, 'Name and week are required');
+      const key = user ? user.email : employee.toLowerCase();
+      const mine = db.submissions.filter((s) => s.restaurantId === rid && ownerKey(s) === key);
+      const current = mine.find((s) => s.week === week) || null;
+      const previous = mine.filter((s) => s.week < week).sort((a, b) => b.week.localeCompare(a.week))[0] || null;
+      return send(res, 200, { current, previous });
+    }
+    if (m === 'POST' && p === '/api/submit') {
+      if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
+      const employee = user ? user.name : cleanStr(body.employee, 60);
+      const employeeKey = user ? user.email : employee.toLowerCase();
+      const week = body.week;
+      if (!employee) return fail(res, 400, 'Please enter your name');
+      if (!isWeek(week)) return fail(res, 400, 'Invalid week');
+      const items = normaliseLines(body.items, rid);
+      const note = cleanStr(body.note, 500);
+      if (!items.length && !note) return fail(res, 400, 'Pick at least one item');
+      const now = new Date().toISOString();
+      let sub = db.submissions.find((s) => s.restaurantId === rid && s.week === week && ownerKey(s) === employeeKey);
+      if (sub) Object.assign(sub, { employee, employeeKey, items, note, updatedAt: now });
+      else db.submissions.push((sub = { id: newId(), restaurantId: rid, week, employee, employeeKey, items, note, submittedAt: now, updatedAt: now }));
+      save();
+      return send(res, 200, { ok: true, submission: sub });
+    }
+    return fail(res, 404, 'Not found');
   }
 
   // Owner endpoints
-  if (p.startsWith('/api/admin/')) {
-    if (auth.adminNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
-    if (auth.usesOktaForAdmin()) {
-      if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed on the owner page`);
-    } else if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) return fail(res, 401, 'Wrong PIN');
+  if (auth.adminNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
+  if (auth.usesOktaForAdmin()) {
+    if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed on the owner page`);
+  } else if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) return fail(res, 401, 'Wrong PIN');
 
-    if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234' });
-    if (m === 'GET' && p === '/api/admin/weeks') {
-      const counts = {};
-      for (const s of db.submissions) counts[s.week] = (counts[s.week] || 0) + 1;
-      const next = nextWeekStart();
-      counts[next] ||= 0;
-      const weeks = Object.entries(counts).map(([week, submissions]) => ({ week, submissions })).sort((a, b) => b.week.localeCompare(a.week));
-      return send(res, 200, { nextWeek: next, weeks });
+  // ?r=cb, ?r=kce or ?r=all
+  const view = rParam === ALL ? ALL : findRestaurant(rParam)?.id;
+  const needView = () => { if (!view) fail(res, 400, 'Unknown restaurant'); return !!view; };
+  /** Which restaurants an item is for, from the owner's ticks. */
+  const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter(Boolean))] : null);
+
+  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234' });
+  if (m === 'GET' && p === '/api/admin/weeks') {
+    if (!needView()) return;
+    const rids = restaurantsIn(view);
+    const counts = {};
+    for (const s of db.submissions) if (rids.includes(s.restaurantId)) counts[s.week] = (counts[s.week] || 0) + 1;
+    const next = nextWeekStart();
+    counts[next] ||= 0;
+    const weeks = Object.entries(counts).map(([week, submissions]) => ({ week, submissions })).sort((a, b) => b.week.localeCompare(a.week));
+    return send(res, 200, { nextWeek: next, weeks });
+  }
+  if (m === 'GET' && p === '/api/admin/summary') {
+    const week = url.searchParams.get('week');
+    if (!needView()) return;
+    if (!isWeek(week)) return fail(res, 400, 'Invalid week');
+    return send(res, 200, weekSummary(view, week));
+  }
+  if (m === 'POST' && p === '/api/admin/purchased') {
+    const { week, key, value } = body;
+    if (!needView()) return;
+    if (!isWeek(week) || typeof key !== 'string' || key.length > 200) return fail(res, 400, 'Invalid request');
+    // Ticking in the combined view ticks it for every restaurant.
+    for (const r of restaurantsIn(view)) {
+      const pk = `${r}:${week}`;
+      db.purchased[pk] ||= {};
+      if (value) db.purchased[pk][key] = true; else delete db.purchased[pk][key];
     }
-    if (m === 'GET' && p === '/api/admin/summary') {
-      const week = url.searchParams.get('week');
-      if (!isWeek(week)) return fail(res, 400, 'Invalid week');
-      return send(res, 200, weekSummary(week));
-    }
-    if (m === 'POST' && p === '/api/admin/purchased') {
-      const { week, key, value } = await readBody(req);
-      if (!isWeek(week) || typeof key !== 'string' || key.length > 200) return fail(res, 400, 'Invalid request');
-      db.purchased[week] ||= {};
-      if (value) db.purchased[week][key] = true; else delete db.purchased[week][key];
-      save();
-      return send(res, 200, { ok: true });
-    }
-    let mm;
-    if (m === 'DELETE' && (mm = p.match(/^\/api\/admin\/submissions\/([a-f0-9]+)$/))) {
-      const before = db.submissions.length;
-      db.submissions = db.submissions.filter((s) => s.id !== mm[1]);
-      if (db.submissions.length === before) return fail(res, 404, 'Not found');
-      save();
-      return send(res, 200, { ok: true });
-    }
-    if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items });
-    if (m === 'POST' && p === '/api/admin/items') {
-      const b = await readBody(req);
-      const name = cleanStr(b.name, 80), category = cleanStr(b.category, 60) || 'Other', unit = cleanStr(b.unit, 20) || 'units';
-      if (!name) return fail(res, 400, 'Item name is required');
-      if (db.items.some((i) => sameName(i.name, name) && i.active)) return fail(res, 409, 'That item already exists');
-      const item = { id: newId(), name, category, unit, active: true };
-      db.items.push(item);
+    save();
+    return send(res, 200, { ok: true });
+  }
+  let mm;
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/admin\/submissions\/([a-f0-9]+)$/))) {
+    const before = db.submissions.length;
+    db.submissions = db.submissions.filter((s) => s.id !== mm[1]);
+    if (db.submissions.length === before) return fail(res, 404, 'Not found');
+    save();
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active) });
+  if (m === 'POST' && p === '/api/admin/items') {
+    const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = cleanStr(body.unit, 20) || 'units';
+    const restaurants = cleanRestaurants(body.restaurants) ?? db.restaurants.map((r) => r.id);
+    if (!name) return fail(res, 400, 'Item name is required');
+    if (!restaurants.length) return fail(res, 400, 'Pick at least one restaurant');
+    if (db.items.some((i) => sameName(i.name, name) && i.active)) return fail(res, 409, 'That item already exists');
+    const item = { id: newId(), name, category, unit, restaurants, active: true };
+    db.items.push(item);
+    save();
+    return send(res, 200, { ok: true, item });
+  }
+  if ((mm = p.match(/^\/api\/admin\/items\/([a-f0-9]+)$/))) {
+    const item = db.items.find((i) => i.id === mm[1]);
+    if (!item) return fail(res, 404, 'Not found');
+    if (m === 'PUT') {
+      if (body.name !== undefined) item.name = cleanStr(body.name, 80) || item.name;
+      if (body.category !== undefined) item.category = cleanStr(body.category, 60) || item.category;
+      if (body.unit !== undefined) item.unit = cleanStr(body.unit, 20) || item.unit;
+      if (body.restaurants !== undefined) {
+        const rs = cleanRestaurants(body.restaurants);
+        if (!rs || !rs.length) return fail(res, 400, 'Pick at least one restaurant, or remove the item');
+        item.restaurants = rs;
+      }
+      if (body.active !== undefined) item.active = !!body.active;
       save();
       return send(res, 200, { ok: true, item });
     }
-    if ((mm = p.match(/^\/api\/admin\/items\/([a-f0-9]+)$/))) {
-      const item = db.items.find((i) => i.id === mm[1]);
-      if (!item) return fail(res, 404, 'Not found');
-      if (m === 'PUT') {
-        const b = await readBody(req);
-        if (b.name !== undefined) item.name = cleanStr(b.name, 80) || item.name;
-        if (b.category !== undefined) item.category = cleanStr(b.category, 60) || item.category;
-        if (b.unit !== undefined) item.unit = cleanStr(b.unit, 20) || item.unit;
-        if (b.active !== undefined) item.active = !!b.active;
-        save();
-        return send(res, 200, { ok: true, item });
-      }
-      if (m === 'DELETE') {
-        // Hide rather than erase, so old lists still show the item correctly.
-        item.active = false;
-        save();
-        return send(res, 200, { ok: true });
-      }
+    if (m === 'DELETE') {
+      // Hide rather than erase, so old lists still show the item correctly.
+      item.active = false;
+      save();
+      return send(res, 200, { ok: true });
     }
   }
   return fail(res, 404, 'Not found');
@@ -311,6 +384,7 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/') rel = '/index.html';
   if (rel === '/admin') rel = '/admin.html';
+  if (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, ''))) rel = '/index.html'; // /cb, /kce
   // Send people to Okta before showing a page that needs sign-in.
   const needsLogin = (rel === '/index.html' && auth.staffNeedsLogin()) || (rel === '/admin.html' && auth.adminNeedsLogin());
   if (needsLogin && !auth.getUser(req)) {
@@ -345,11 +419,11 @@ load();
 if (require.main === module) {
   createServer().listen(PORT, () => {
     console.log(`Supply list running on http://localhost:${PORT}`);
-    console.log(`  Staff page: http://localhost:${PORT}/`);
+    console.log(`  Staff page: http://localhost:${PORT}/  (or ${db.restaurants.map((r) => '/' + r.id).join(', ')})`);
     console.log(`  Owner page: http://localhost:${PORT}/admin`);
     if (auth.enabled) {
       console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
-      if (!auth.ADMIN_EMAILS.length) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS to use Okta for it.');
+      if (!auth.usesOktaForAdmin()) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS or ADMIN_GROUPS to use Okta for it.');
     }
     if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
   });

@@ -11,18 +11,18 @@
 <body>
 <header class="top">
   <h1>Weekly shopping list</h1>
-  <p>Owner page</p>
+  <p id="headerLine">Owner page</p>
 </header>
 
 <main>
   <!-- Login -->
   <div class="card" id="login">
     <div id="pinForm">
-    <label for="pin">Owner PIN</label>
-    <div class="row">
-      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
-      <button class="primary shrink" id="loginBtn">Open</button>
-    </div>
+      <label for="pin">Owner PIN</label>
+      <div class="row">
+        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+        <button class="primary shrink" id="loginBtn">Open</button>
+      </div>
     </div>
     <p class="muted" id="loginErr"></p>
     <p class="muted hidden" id="ssoLine"></p>
@@ -32,6 +32,8 @@
     <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
 
     <div class="card no-print">
+      <label>Restaurant</label>
+      <div class="tabs" id="viewBtns" style="margin-bottom:10px"></div>
       <div class="row">
         <div>
           <label for="weekSel">Week</label>
@@ -41,11 +43,11 @@
       </div>
     </div>
 
-    <div class="tabs">
+    <div class="tabs" id="mainTabs">
       <button data-tab="list" class="active">Shopping list</button>
       <button data-tab="people">Who sent lists</button>
       <button data-tab="items">Manage items</button>
-      <button data-tab="share">Staff link</button>
+      <button data-tab="share">Staff links</button>
     </div>
 
     <!-- Shopping list -->
@@ -79,24 +81,27 @@
           <input id="newName" placeholder="Item name" style="min-width:160px">
           <input id="newCat" placeholder="Category" list="catList" style="min-width:140px">
           <input id="newUnit" placeholder="Unit (kg, packs…)" style="min-width:110px">
+        </div>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap">
+          <span class="shrink muted">For:</span>
+          <span id="newFor" class="shrink row" style="gap:14px"></span>
+          <span></span>
           <button class="primary shrink" id="addItemBtn">Add</button>
         </div>
         <datalist id="catList"></datalist>
       </div>
-      <div class="card"><div id="itemsBox"></div></div>
+      <div class="card">
+        <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
+          <input id="itemSearch" type="search" placeholder="Search items…" style="min-width:160px">
+          <select id="itemFilter" class="shrink" style="width:auto"></select>
+        </div>
+        <div id="itemsBox"></div>
+      </div>
     </section>
 
     <!-- Share -->
     <section id="tab-share" class="hidden">
-      <div class="card">
-        <p>Send this link to your staff once. They open it on their phone, tap what's needed and press <b>Send list</b>. Everything shows up here automatically.</p>
-        <div class="row">
-          <input id="staffLink" readonly>
-          <button class="shrink" id="copyLinkBtn">Copy</button>
-          <button class="shrink" id="waLinkBtn">WhatsApp</button>
-        </div>
-        <p class="muted">Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.</p>
-      </div>
+      <div class="card" id="shareBox"></div>
     </section>
   </div>
 </main>
@@ -108,7 +113,11 @@
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const fmtQty = (n) => String(Math.round(n * 100) / 100);
   let pin = sessionStorage.getItem('supply-pin') || '';
-  let summary = null, items = [], tab = 'list';
+  let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
+  let summary = null, items = [], tab = 'list', me = {};
+  const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
+  const isAll = () => view === 'all';
+  const viewName = () => isAll() ? 'Both restaurants' : rName(view);
 
   function toast(msg) { const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   async function api(path, opts = {}) {
@@ -128,20 +137,32 @@
       sessionStorage.setItem('supply-pin', pin);
       $('login').classList.add('hidden'); $('app').classList.remove('hidden');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
-      $('staffLink').value = location.origin + '/';
+      renderViewBtns(); renderShare(); renderNewFor();
       await loadWeeks(); await loadItems();
     } catch (e) { $('loginErr').textContent = e.message; }
   }
 
+  // ---- restaurant switch: CB | KCE | Both ----
+  function renderViewBtns() {
+    if (view !== 'all' && !restaurants.some(r => r.id === view)) view = 'all';
+    const opts = [...restaurants.map(r => [r.id, r.name]), ['all', 'Both combined']];
+    $('viewBtns').replaceChildren(...opts.map(([id, name]) => {
+      const b = el('button', { textContent: name, className: id === view ? 'active' : '' });
+      b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().catch(e => toast(e.message)); });
+      return b;
+    }));
+    document.querySelector('header.top h1').textContent = 'Weekly shopping list · ' + viewName();
+  }
+
   async function loadWeeks() {
-    const { nextWeek, weeks } = await api('/api/admin/weeks');
+    const { nextWeek, weeks } = await api('/api/admin/weeks?r=' + view);
     const sel = $('weekSel'), keep = sel.value;
     sel.replaceChildren(...weeks.map(w => el('option', { value: w.week, textContent: `Week of ${fmtWeek(w.week)}${w.week === nextWeek ? ' (next week)' : ''} — ${w.submissions} list${w.submissions === 1 ? '' : 's'}` })));
     sel.value = keep && weeks.some(w => w.week === keep) ? keep : nextWeek;
     await loadSummary();
   }
   async function loadSummary() {
-    summary = await api('/api/admin/summary?week=' + encodeURIComponent($('weekSel').value));
+    summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`);
     renderList(); renderPeople();
   }
   async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
@@ -149,59 +170,67 @@
   // ---- Shopping list ----
   function renderList() {
     const { rows, submissions } = summary;
-    $('printTitle').textContent = 'Shopping list — week of ' + fmtWeek(summary.week);
+    const split = isAll();
+    $('printTitle').textContent = `${viewName()}: shopping list, week of ${fmtWeek(summary.week)}`;
     $('stItems').textContent = rows.length;
     $('stPeople').textContent = submissions.length;
     $('stBought').textContent = rows.filter(r => r.purchased).length + ' / ' + rows.length;
     const box = $('listBox');
-    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: 'No lists yet for this week. Share the staff link (see "Staff link" tab).' })); return; }
+    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Staff links").` })); return; }
     const hide = $('hideBought').checked;
+    const cols = 4 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
     let cat = null;
     for (const r of rows) {
       if (hide && r.purchased) continue;
-      if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: 4, textContent: cat }))); }
+      if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: cols, textContent: cat }))); }
       const cb = el('input', { type: 'checkbox', className: 'check', checked: r.purchased, ariaLabel: 'Bought ' + r.name });
       cb.addEventListener('change', async () => {
         r.purchased = cb.checked; renderList();
-        try { await api('/api/admin/purchased', { method: 'POST', body: JSON.stringify({ week: summary.week, key: r.key, value: cb.checked }) }); }
+        try { await api('/api/admin/purchased', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, value: cb.checked }) }); }
         catch (e) { toast(e.message); r.purchased = !cb.checked; renderList(); }
       });
       const who = el('div', { className: 'who' });
       r.requests.forEach((q, i) => {
-        who.append((i ? ', ' : '') + `${q.employee} (${fmtQty(q.qty)})`);
+        who.append((i ? ', ' : '') + `${q.employee}${split ? ' · ' + rName(q.restaurant) : ''} (${fmtQty(q.qty)})`);
         if (q.note) who.append(el('i', { textContent: ` “${q.note}”` }));
       });
       tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
         el('td', { style: 'width:34px' }, cb),
         el('td', { className: 'itemname', textContent: r.name }),
         el('td', { className: 'qty', textContent: `${fmtQty(r.total)} ${r.unit}` }),
+        ...(split ? summary.restaurants.map(x => el('td', { className: 'muted', style: 'white-space:nowrap', textContent: r.byRestaurant[x.id] ? fmtQty(r.byRestaurant[x.id]) : '–' })) : []),
         el('td', {}, who)));
     }
-    const notes = summary.submissions.filter(s => s.note);
-    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: '✓' }), el('th', { textContent: 'Item' }), el('th', { textContent: 'Total' }), el('th', { textContent: 'Asked by' }))), tbody));
+    const head = ['✓', 'Item', split ? 'Total' : 'Quantity', ...(split ? summary.restaurants.map(x => x.name) : []), 'Asked by'];
+    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => el('th', { textContent: h })))), tbody));
+    const notes = submissions.filter(s => s.note);
     if (notes.length) box.append(el('h3', { textContent: 'Notes from staff', style: 'font-size:1rem;margin:16px 0 6px' }),
-      el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: s.employee + ': ' }), s.note))));
+      el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: `${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ` }), s.note))));
   }
 
   function listText() {
-    const lines = [`Shopping list – week of ${fmtWeek(summary.week)}`];
+    const split = isAll();
+    const lines = [`${viewName()}: shopping list, week of ${fmtWeek(summary.week)}`];
     let cat = null;
     for (const r of summary.rows) {
       if (r.purchased) continue;
       if (r.category !== cat) { cat = r.category; lines.push('', `*${cat}*`); }
+      const parts = split ? ' (' + summary.restaurants.filter(x => r.byRestaurant[x.id]).map(x => `${x.name} ${fmtQty(r.byRestaurant[x.id])}`).join(', ') + ')' : '';
       const notes = r.requests.filter(q => q.note).map(q => q.note).join('; ');
-      lines.push(`- ${r.name}: ${fmtQty(r.total)} ${r.unit}${notes ? ` (${notes})` : ''}`);
+      lines.push(`- ${r.name}: ${fmtQty(r.total)} ${r.unit}${parts}${notes ? ` – ${notes}` : ''}`);
     }
     const notes = summary.submissions.filter(s => s.note);
-    if (notes.length) lines.push('', '*Notes*', ...notes.map(s => `- ${s.employee}: ${s.note}`));
+    if (notes.length) lines.push('', '*Notes*', ...notes.map(s => `- ${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ${s.note}`));
     return lines.join('\n');
   }
   function csv() {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const out = [['Category', 'Item', 'Total quantity', 'Unit', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
+    const rs = summary.restaurants;
+    const out = [['Category', 'Item', 'Total quantity', 'Unit', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
     for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total), r.unit,
-      r.requests.map(x => `${x.employee} (${fmtQty(x.qty)})`).join('; '),
+      ...(rs.length > 1 ? rs.map(x => r.byRestaurant[x.id] ? fmtQty(r.byRestaurant[x.id]) : '') : []),
+      r.requests.map(x => `${x.employee}${rs.length > 1 ? ' · ' + rName(x.restaurant) : ''} (${fmtQty(x.qty)})`).join('; '),
       r.requests.filter(x => x.note).map(x => `${x.employee}: ${x.note}`).join('; '), r.purchased ? 'yes' : ''].map(q).join(','));
     return '﻿' + out.join('\r\n');
   }
@@ -209,44 +238,83 @@
   // ---- People ----
   function renderPeople() {
     const box = $('peopleBox');
-    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card muted', textContent: 'Nobody has sent a list for this week yet.' })); return; }
+    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card muted', textContent: `Nobody from ${viewName()} has sent a list for this week yet.` })); return; }
     box.replaceChildren(...summary.submissions.map(s => {
       const del = el('button', { className: 'danger shrink', textContent: 'Delete' });
       del.addEventListener('click', async () => {
-        if (!confirm(`Delete ${s.employee}'s list for this week?`)) return;
+        if (!confirm(`Delete ${s.employee}'s ${rName(s.restaurant)} list for this week?`)) return;
         try { await api('/api/admin/submissions/' + s.id, { method: 'DELETE' }); toast('Deleted'); await loadWeeks(); } catch (e) { toast(e.message); }
       });
       return el('div', { className: 'card' },
-        el('div', { className: 'row' }, el('div', {}, el('b', { textContent: s.employee }),
+        el('div', { className: 'row' }, el('div', {}, el('b', { textContent: `${s.employee} · ${rName(s.restaurant)}` }),
           el('div', { className: 'muted', textContent: `Sent ${new Date(s.updatedAt).toLocaleString()} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}` })), del),
         el('ul', {}, ...s.items.map(i => el('li', { textContent: `${i.name}: ${fmtQty(i.qty)} ${i.unit}${i.note ? ` — ${i.note}` : ''}` }))),
         s.note ? el('p', { className: 'muted', textContent: 'Note: ' + s.note }) : null);
     }));
   }
 
-  // ---- Items ----
+  // ---- Items (one shared list; tick which restaurants use each item) ----
+  function renderNewFor() {
+    $('newFor').replaceChildren(...restaurants.map(r => el('label', { className: 'row shrink', style: 'gap:6px;margin:0;color:var(--ink)' },
+      el('input', { type: 'checkbox', className: 'check newFor', value: r.id, checked: true, style: 'width:auto' }), r.name)));
+    $('itemFilter').replaceChildren(el('option', { value: '', textContent: 'All items' }),
+      ...restaurants.map(r => el('option', { value: r.id, textContent: `${r.name} uses` })),
+      ...restaurants.map(r => el('option', { value: 'only:' + r.id, textContent: `${r.name} only` })));
+  }
   function renderItems() {
-    const active = items.filter(i => i.active);
-    $('catList').replaceChildren(...[...new Set(active.map(i => i.category))].map(c => el('option', { value: c })));
+    $('catList').replaceChildren(...[...new Set(items.map(i => i.category))].map(c => el('option', { value: c })));
+    const q = $('itemSearch').value.trim().toLowerCase(), f = $('itemFilter').value;
+    const shown = items.filter(it => (!q || (it.name + ' ' + it.category).toLowerCase().includes(q)) &&
+      (!f || (f.startsWith('only:') ? it.restaurants.length === 1 && it.restaurants[0] === f.slice(5) : it.restaurants.includes(f))))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
     const tbody = el('tbody');
-    for (const it of [...active].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))) {
+    for (const it of shown) {
+      const save = async (change, undo) => {
+        try { const r = await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify(change) }); Object.assign(it, r.item); toast('Saved'); }
+        catch (e) { toast(e.message); undo(); }
+      };
       const field = (key) => {
-        const inp = el('input', { value: it[key], ariaLabel: key });
-        inp.addEventListener('change', async () => {
-          try { await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify({ [key]: inp.value }) }); it[key] = inp.value.trim() || it[key]; toast('Saved'); if (key === 'category') renderItems(); }
-          catch (e) { toast(e.message); inp.value = it[key]; }
-        });
+        const inp = el('input', { value: it[key], ariaLabel: key + ' of ' + it.name });
+        inp.addEventListener('change', () => save({ [key]: inp.value }, () => { inp.value = it[key]; }));
         return inp;
       };
+      const ticks = restaurants.map(r => {
+        const c = el('input', { type: 'checkbox', className: 'check', checked: it.restaurants.includes(r.id), ariaLabel: `${r.name} uses ${it.name}` });
+        c.addEventListener('change', () => {
+          const next = restaurants.filter(x => x.id === r.id ? c.checked : it.restaurants.includes(x.id)).map(x => x.id);
+          save({ restaurants: next }, () => { c.checked = !c.checked; });
+        });
+        return el('td', { style: 'text-align:center;width:52px' }, c);
+      });
       const rm = el('button', { className: 'danger', textContent: 'Remove' });
       rm.addEventListener('click', async () => {
-        if (!confirm(`Remove "${it.name}" from the staff list?`)) return;
-        try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); it.active = false; renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
+        if (!confirm(`Remove "${it.name}" for every restaurant?`)) return;
+        try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
       });
-      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:120px' }, field('unit')), el('td', { style: 'width:90px' }, rm)));
+      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:110px' }, field('unit')), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
-    $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${active.length} items. Edit a box and it saves automatically.` }),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }), el('th'))), tbody));
+    const counts = restaurants.map(r => `${r.name}: ${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
+    $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }),
+        ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
+  }
+
+  // ---- Staff links ----
+  function renderShare() {
+    const linkRow = (label, url, msg) => {
+      const inp = el('input', { readOnly: true, value: url });
+      return el('div', { style: 'margin-bottom:12px' }, el('label', { textContent: label }), el('div', { className: 'row' }, inp,
+        el('button', { className: 'shrink', textContent: 'Copy', onclick: async () => { await navigator.clipboard.writeText(url); toast('Link copied'); } }),
+        el('button', { className: 'shrink', textContent: 'WhatsApp', onclick: () => window.open('https://wa.me/?text=' + encodeURIComponent(msg + ' ' + url), '_blank', 'noopener') })));
+    };
+    const ssoGroups = me.sso;
+    $('shareBox').replaceChildren(
+      el('p', { textContent: ssoGroups
+        ? 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.'
+        : 'One link works for everyone: the first time, staff tap their restaurant and their phone remembers it. You can also send each restaurant its own link.' }),
+      linkRow('Link for all staff', location.origin + '/', 'Please send what we need for next week here:'),
+      ...restaurants.map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Please send what ${r.name} needs for next week here:`)),
+      el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
   }
 
   // ---- wiring ----
@@ -255,41 +323,44 @@
   $('weekSel').addEventListener('change', () => loadSummary().catch(e => toast(e.message)));
   $('refreshBtn').addEventListener('click', () => loadWeeks().then(() => toast('Updated')).catch(e => toast(e.message)));
   $('hideBought').addEventListener('change', renderList);
-  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  $('itemSearch').addEventListener('input', renderItems);
+  $('itemFilter').addEventListener('change', renderItems);
+  document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
-    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
     for (const t of ['list', 'people', 'items', 'share']) $('tab-' + t).classList.toggle('hidden', t !== tab);
   }));
   $('printBtn').addEventListener('click', () => window.print());
   $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });
   $('waBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(listText()), '_blank', 'noopener'));
   $('csvBtn').addEventListener('click', () => {
-    const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: `shopping-list-${summary.week}.csv` });
+    const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: `shopping-list-${view}-${summary.week}.csv` });
     document.body.append(a); a.click(); a.remove();
   });
-  $('copyLinkBtn').addEventListener('click', async () => { await navigator.clipboard.writeText($('staffLink').value); toast('Link copied'); });
-  $('waLinkBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent('Please send what we need for next week here: ' + $('staffLink').value), '_blank', 'noopener'));
   $('addItemBtn').addEventListener('click', async () => {
-    const body = { name: $('newName').value, category: $('newCat').value, unit: $('newUnit').value };
+    const body = { name: $('newName').value, category: $('newCat').value, unit: $('newUnit').value,
+      restaurants: [...document.querySelectorAll('.newFor:checked')].map(c => c.value) };
     if (!body.name.trim()) return $('newName').focus();
+    if (!body.restaurants.length) return toast('Tick at least one restaurant');
     try { await api('/api/admin/items', { method: 'POST', body: JSON.stringify(body) }); $('newName').value = $('newUnit').value = ''; await loadItems(); toast('Added'); }
     catch (e) { toast(e.message); }
   });
   // Keep the list fresh while the page is open.
   setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary().catch(() => {}); }, 60000);
 
-  // Okta single sign-on: owners on the ADMIN_EMAILS list skip the PIN.
   (async () => {
-    const me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
+    restaurants = (await fetch('/api/restaurants').then(r => r.json())).restaurants;
+    me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
     if (me.user) {
       $('ssoLine').classList.remove('hidden');
       $('ssoLine').replaceChildren(`Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' }));
-      document.querySelector('header.top p').replaceChildren(`Owner page · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
+      $('headerLine').replaceChildren(`Owner page · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
     }
+    // Okta single sign-on: owners (ADMIN_EMAILS / ADMIN_GROUPS) skip the PIN.
     if (me.adminUsesOkta) {
       $('pinForm').classList.add('hidden');
       if (me.isAdmin) return login();
-      $('loginErr').textContent = me.user ? `${me.user.email} is not on the owner list (ADMIN_EMAILS).` : 'Please sign in with Okta.';
+      $('loginErr').textContent = me.user ? `${me.user.email} is not allowed on the owner page.` : 'Please sign in with Okta.';
       return;
     }
     if (pin) login();

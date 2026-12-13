@@ -2,6 +2,12 @@
 
 Staff pick what the restaurant needs for next week on their phone. The owner gets **one combined shopping list** automatically: no more collecting lists by hand.
 
+## Two restaurants: CB and KCE
+
+- **One shared item list.** Each item is ticked for CB, KCE or both (owner page → **Manage items**). Staff only see their restaurant's items. It starts with the 74 items from the KCE grocery list, used by both.
+- **Staff** use one link. With Okta, their Okta group decides the restaurant (see below). Without Okta, they tap their restaurant the first time and the phone remembers it. Direct links `/cb` and `/kce` also work.
+- **Owner page** has three views: **CB**, **KCE** and **Both combined**. The combined view adds everything up and shows each restaurant's share, for example *Chicken breast: 18 kg (CB 10, KCE 8)*. Ticking an item there ticks it for both.
+
 ## How it works
 
 **Staff** (open the link on any phone, no app or account needed)
@@ -64,8 +70,12 @@ With Okta turned on, staff sign in with their Okta account instead of typing the
 | `OKTA_CLIENT_ID`     | Client ID from Okta                                                    |
 | `OKTA_CLIENT_SECRET` | Client secret from Okta                                                |
 | `ADMIN_EMAILS`       | Okta emails allowed on the owner page, comma-separated                 |
+| `ADMIN_GROUPS`       | Okta groups allowed on the owner page, comma-separated (optional)      |
+| `RESTAURANT_GROUPS`  | Okta group for each restaurant, e.g. `CB=CB Staff, KCE=KCE Staff` (optional; default: groups named `CB` and `KCE`) |
 | `OKTA_PROTECT`       | `all` (default): staff and owner sign in. `admin`: only the owner page |
 | `APP_URL`            | the app's public address. On Railway this is filled in automatically   |
+
+**Restaurants from Okta groups.** Create groups named `CB` and `KCE` in Okta (Directory → Groups) and add your staff. To use other group names, set `RESTAURANT_GROUPS`, e.g. `CB=CB Staff, KCE=KCE Staff`. Okta must send the groups with the sign-in: in the app's **Sign On** tab, edit **OpenID Connect ID Token** and set **Groups claim type** to *Filter*, **Groups claim filter** to `groups` *Matches regex* `.*`. Staff who sign in without a restaurant group can't send lists. To let a group open the owner page, set `ADMIN_GROUPS`, e.g. `Owners`.
 
 If `ADMIN_EMAILS` is empty, the owner page still asks for the PIN, after Okta sign-in. If you use the `default` authorization server instead, set the issuer to `https://<okta-domain>/oauth2/default`.
 

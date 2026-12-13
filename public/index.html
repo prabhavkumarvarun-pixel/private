@@ -9,11 +9,13 @@
 </head>
 <body>
 <header class="top">
-  <h1>What do we need next week?</h1>
+  <h1 id="title">What do we need next week?</h1>
   <p id="weekLabel">Loading…</p>
 </header>
 
 <main>
+  <div id="picker" class="hidden"></div>
+  <div id="order">
   <div class="card" id="whoCard">
     <div class="row">
       <div>
@@ -52,9 +54,10 @@
     <label for="note">Anything else for the owner? (optional)</label>
     <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
   </div>
+  </div>
 </main>
 
-<div class="bar">
+<div class="bar" id="bar">
   <div class="inner">
     <div class="count" id="count">Nothing selected</div>
     <button class="primary" id="submitBtn">Send list</button>
@@ -66,7 +69,11 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  const DRAFT_KEY = 'supply-draft-v1';
+  // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
+  const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
+  const PICK = new URLSearchParams(location.search).has('pick');
+  let RID = '', DRAFT_KEY = '';
+  const loginUrl = () => '/auth/login?returnTo=' + encodeURIComponent(location.pathname);
 
   let config, catalog = [], week;
   let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note}
@@ -79,7 +86,7 @@
   async function api(path, opts = {}) {
     const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const data = await r.json().catch(() => ({}));
-    if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/'; throw new Error('Signing you in…'); }
+    if (r.status === 401 && data.login) { location.href = loginUrl(); throw new Error('Signing you in…'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
@@ -146,7 +153,7 @@
     const employee = $('employee').value.trim();
     $('status').replaceChildren(); previous = null; $('repeatBtn').classList.add('hidden');
     if (!employee) return;
-    const params = new URLSearchParams({ employee, week, code: $('code').value.trim() });
+    const params = new URLSearchParams({ r: RID, employee, week, code: $('code').value.trim() });
     try {
       const { current, previous: prev } = await api('/api/my-list?' + params);
       previous = prev;
@@ -168,7 +175,7 @@
     if (!items.length && !$('note').value.trim()) return toast('Pick at least one item');
     $('submitBtn').disabled = true;
     try {
-      await api('/api/submit', { method: 'POST', body: JSON.stringify({ employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
+      await api('/api/submit', { method: 'POST', body: JSON.stringify({ restaurant: RID, employee, week, items, note: $('note').value, code: $('code').value.trim() }) });
       saveDraft();
       $('status').replaceChildren(el('div', { className: 'banner ok', textContent: `✓ Sent! Your list for the week of ${fmtWeek(week)} reached the owner. You can change it and send again any time before then.` }));
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -177,8 +184,32 @@
     finally { $('submitBtn').disabled = false; }
   }
 
+  /** Let them choose a restaurant (or explain why they can't). */
+  function showPicker(restaurants, message) {
+    $('order').classList.add('hidden'); $('bar').classList.add('hidden');
+    $('weekLabel').textContent = message ? 'No restaurant' : 'Choose your restaurant';
+    const box = $('picker'); box.classList.remove('hidden');
+    if (message) box.append(el('div', { className: 'banner', textContent: message }));
+    box.append(...restaurants.map(r => el('a', { href: '/' + r.id, className: 'card', style: 'display:block;text-decoration:none;color:inherit;font-size:1.3rem;font-weight:600' }, r.name, el('div', { className: 'muted', style: 'font-weight:400', textContent: 'Send what ' + r.name + ' needs for next week →' }))));
+  }
+
   async function init() {
+    const { restaurants } = await api('/api/restaurants');
     const me = await api('/api/me');
+    // With Okta groups, staff only see their own restaurant(s).
+    const allowed = me.user?.restaurants ? restaurants.filter(r => me.user.restaurants.includes(r.id)) : restaurants;
+    if (!allowed.length) return showPicker([], `Your Okta account (${me.user.email}) isn't in a restaurant group yet. Ask the owner to add you.`);
+    const saved = localStorage.getItem('supply-restaurant');
+    const rest = allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || (allowed.length === 1 ? allowed[0] : null);
+    if (!rest) return showPicker(allowed);
+    RID = rest.id; DRAFT_KEY = 'supply-draft-v1-' + RID;
+    localStorage.setItem('supply-restaurant', RID);
+    if (PATH_RID !== RID) history.replaceState(null, '', '/' + RID);
+    $('title').textContent = rest.name + ': what do we need next week?';
+    document.title = rest.name + ' – order for next week';
+    if (allowed.length > 1) {
+      $('weekLabel').after(el('p', {}, el('a', { href: '/?pick', textContent: 'Not ' + rest.name + '? Change restaurant', style: 'color:inherit' })));
+    }
     if (me.user) {
       // Signed in with Okta: the name comes from Okta and can't be changed here.
       $('employee').value = me.user.name;
@@ -186,13 +217,13 @@
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' },
         `Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' })));
     } else if (me.sso) {
-      $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: '/auth/login?returnTo=/', textContent: 'Sign in with Okta' })));
+      $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: loginUrl(), textContent: 'Sign in with Okta' })));
     }
     config = await api('/api/config');
     week = config.nextWeek;
     $('weekLabel').textContent = 'List for the week starting ' + fmtWeek(week);
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
-    catalog = (await api('/api/catalog')).items;
+    catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
 
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';

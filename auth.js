@@ -10,7 +10,15 @@
  *   OKTA_PROTECT        "all" (default): staff and owner pages need Okta sign-in
  *                       "admin": only the owner page needs Okta sign-in
  *   ADMIN_EMAILS        comma-separated Okta emails allowed on the owner page.
- *                       When set, the owner page uses Okta instead of the PIN.
+ *   ADMIN_GROUPS        comma-separated Okta groups allowed on the owner page.
+ *                       When either is set, the owner page uses Okta instead of the PIN.
+ *   RESTAURANT_GROUPS   which Okta group belongs to which restaurant, e.g.
+ *                       "CB=CB Staff, KCE=KCE Staff". Without it, groups named
+ *                       like the restaurant ("CB", "KCE") are used.
+ *                       Staff may only send lists for their restaurants. Needs the
+ *                       app's "groups" claim in Okta; with no groups claim in the
+ *                       sign-in, staff pick their restaurant themselves.
+ *   OKTA_SCOPES         default "openid profile email"
  *   APP_URL             public address of the app; defaults to Railway's domain
  *   SESSION_SECRET      key that signs session cookies (derived from the client
  *                       secret when not set)
@@ -20,6 +28,7 @@
  * signature; issuer, audience, expiry and nonce are still checked.
  */
 const crypto = require('crypto');
+const { RESTAURANTS } = require('./catalogs');
 
 const env = process.env;
 const ISSUER = (env.OKTA_ISSUER || '').trim().replace(/\/+$/, '');
@@ -27,7 +36,22 @@ const CLIENT_ID = (env.OKTA_CLIENT_ID || '').trim();
 const CLIENT_SECRET = (env.OKTA_CLIENT_SECRET || '').trim();
 const enabled = !!(ISSUER && CLIENT_ID && CLIENT_SECRET);
 const PROTECT = (env.OKTA_PROTECT || 'all').trim().toLowerCase() === 'admin' ? 'admin' : 'all';
-const ADMIN_EMAILS = (env.ADMIN_EMAILS || '').split(/[,\s;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+const list = (v) => String(v || '').split(/[,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+const ADMIN_EMAILS = list(env.ADMIN_EMAILS);
+const ADMIN_GROUPS = list(env.ADMIN_GROUPS);
+const SCOPES = (env.OKTA_SCOPES || 'openid profile email').trim();
+/** Okta group name (lower case) -> restaurant id */
+const GROUP_TO_RESTAURANT = new Map();
+for (const r of RESTAURANTS) { GROUP_TO_RESTAURANT.set(r.id, r.id); GROUP_TO_RESTAURANT.set(r.name.toLowerCase(), r.id); }
+if (env.RESTAURANT_GROUPS) {
+  GROUP_TO_RESTAURANT.clear();
+  for (const pair of list(env.RESTAURANT_GROUPS)) {
+    const [rest, group] = pair.split('=').map((x) => x.trim());
+    const r = RESTAURANTS.find((x) => x.id === rest || x.name.toLowerCase() === rest);
+    if (!r || !group) throw new Error(`RESTAURANT_GROUPS: can't read "${pair}". Use e.g. CB=CB Staff, KCE=KCE Staff`);
+    GROUP_TO_RESTAURANT.set(group, r.id);
+  }
+}
 const APP_URL = (env.APP_URL || (env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + env.RAILWAY_PUBLIC_DOMAIN : `http://localhost:${env.PORT || 3000}`)).replace(/\/+$/, '');
 const REDIRECT_URI = APP_URL + '/auth/callback';
 const SECURE = APP_URL.startsWith('https://');
@@ -86,10 +110,10 @@ function metadata() {
 function getUser(req) {
   if (!enabled) return null;
   const s = unsign(parseCookies(req)[SESSION_COOKIE]);
-  return s ? { email: s.email, name: s.name, sub: s.sub } : null;
+  return s ? { email: s.email, name: s.name, sub: s.sub, restaurants: s.rs ?? null, admin: !!s.adm } : null;
 }
-const usesOktaForAdmin = () => enabled && ADMIN_EMAILS.length > 0;
-const isAdminUser = (user) => !!user && ADMIN_EMAILS.includes(String(user.email || '').toLowerCase());
+const usesOktaForAdmin = () => enabled && (ADMIN_EMAILS.length > 0 || ADMIN_GROUPS.length > 0);
+const isAdminUser = (user) => !!user && (user.admin || ADMIN_EMAILS.includes(String(user.email || '').toLowerCase()));
 /** Does this page/API need an Okta sign-in? */
 const staffNeedsLogin = () => enabled && PROTECT === 'all';
 const adminNeedsLogin = () => enabled;
@@ -116,7 +140,7 @@ async function handle(req, res, url) {
     const verifier = b64u(crypto.randomBytes(32));
     const tx = { state: b64u(crypto.randomBytes(16)), nonce: b64u(crypto.randomBytes(16)), verifier, returnTo: safeReturnTo(url.searchParams.get('returnTo')), exp: Math.floor(Date.now() / 1000) + 600 };
     const q = new URLSearchParams({
-      client_id: CLIENT_ID, response_type: 'code', scope: 'openid profile email', redirect_uri: REDIRECT_URI,
+      client_id: CLIENT_ID, response_type: 'code', scope: SCOPES, redirect_uri: REDIRECT_URI,
       state: tx.state, nonce: tx.nonce, code_challenge: b64u(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256',
     });
     return redirect(res, meta.authorization_endpoint + '?' + q, [cookie(TX_COOKIE, sign(tx), 600)]);
@@ -155,8 +179,15 @@ async function handle(req, res, url) {
     }
     const email = String(claims.email || claims.preferred_username || '').toLowerCase();
     const name = String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || email.split('@')[0] || 'Staff').slice(0, 60);
-    const session = sign({ sub: claims.sub, email, name, idt: tokens.id_token, exp: Math.floor(now) + SESSION_HOURS * 3600 });
-    if (session.length > 3800) console.warn('Session cookie is large:', session.length);
+    // Restaurants and owner rights come from Okta groups, when Okta sends them.
+    const groups = Array.isArray(claims.groups) ? claims.groups.map((g) => String(g).toLowerCase()) : null;
+    const rs = groups ? [...new Set(groups.map((g) => GROUP_TO_RESTAURANT.get(g)).filter(Boolean))] : null;
+    const adm = !!groups && groups.some((g) => ADMIN_GROUPS.includes(g));
+    const data = { sub: claims.sub, email, name, rs, adm, idt: tokens.id_token, exp: Math.floor(now) + SESSION_HOURS * 3600 };
+    let session = sign(data);
+    // Browsers drop cookies over ~4 KB. The ID token is only kept for signing out
+    // of Okta too, so leave it out when it is too big.
+    if (session.length > 3800) { delete data.idt; session = sign(data); }
     return redirect(res, tx.returnTo, [clearTx, cookie(SESSION_COOKIE, session, SESSION_HOURS * 3600)]);
   }
 
@@ -172,4 +203,4 @@ async function handle(req, res, url) {
   return errorPage(res, 404, 'Not found');
 }
 
-module.exports = { enabled, PROTECT, ADMIN_EMAILS, APP_URL, REDIRECT_URI, getUser, isAdminUser, usesOktaForAdmin, staffNeedsLogin, adminNeedsLogin, handle };
+module.exports = { enabled, PROTECT, ADMIN_EMAILS, ADMIN_GROUPS, APP_URL, REDIRECT_URI, getUser, isAdminUser, usesOktaForAdmin, staffNeedsLogin, adminNeedsLogin, handle };

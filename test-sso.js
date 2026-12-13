@@ -28,6 +28,7 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
       if (b64u(crypto.createHash('sha256').update(f.get('code_verifier')).digest()) !== c.challenge) return json(400, { error: 'invalid_grant', error_description: 'PKCE failed' });
       codes.delete(f.get('code'));
       const claims = { iss: c.iss || issuer, aud: 'cid', sub: 'u-' + c.email, email: c.email, name: c.name, nonce: c.nonce, exp: Math.floor(Date.now() / 1000) + 3600 };
+      if (c.groups) claims.groups = c.groups;
       return json(200, { id_token: `${b64u('{"alg":"RS256"}')}.${b64u(JSON.stringify(claims))}.sig`, token_type: 'Bearer' });
     }
     json(404, {});
@@ -38,7 +39,7 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
   Object.assign(process.env, {
     DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'supply-sso-')),
     OKTA_ISSUER: issuer, OKTA_CLIENT_ID: 'cid', OKTA_CLIENT_SECRET: 'csecret',
-    ADMIN_EMAILS: 'Owner@Example.com', APP_URL: 'http://localhost:3000', STAFF_CODE: '1111',
+    ADMIN_EMAILS: 'Owner@Example.com', ADMIN_GROUPS: 'Owners', APP_URL: 'http://localhost:3000', STAFF_CODE: '1111',
   });
   const { createServer } = require('./server');
   const app = createServer().listen(0, '127.0.0.1');
@@ -56,7 +57,7 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
     assert.strictEqual(to.searchParams.get('code_challenge_method'), 'S256');
     assert.strictEqual(to.searchParams.get('redirect_uri'), 'http://localhost:3000/auth/callback');
     const code = 'code-' + Math.random();
-    codes.set(code, { challenge: to.searchParams.get('code_challenge'), nonce: opts.nonce || to.searchParams.get('nonce'), email, name, iss: opts.iss });
+    codes.set(code, { challenge: to.searchParams.get('code_challenge'), nonce: opts.nonce || to.searchParams.get('nonce'), email, name, iss: opts.iss, groups: opts.groups });
     const back = await get(`/auth/callback?code=${code}&state=${opts.state || to.searchParams.get('state')}`, cookieFrom(start, 'sl_oidc'));
     return { res: back, cookie: cookieFrom(back, 'sl_session') };
   }
@@ -79,30 +80,48 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
     // A tampered session cookie is ignored
     assert.strictEqual((await get('/api/catalog', 'sl_session=eyJ4Ijox.bad')).status, 401);
 
-    // Staff member signs in and sends a list; their name comes from Okta, not the form
-    const staff = await signIn('ravi@example.com', 'Ravi Kumar');
+    // Staff member in the KCE group signs in and sends a list; their name comes from Okta, not the form
+    const staff = await signIn('ravi@example.com', 'Ravi Kumar', { groups: ['Everyone', 'kce'] });
     assert.strictEqual(staff.res.status, 302);
     assert.strictEqual(staff.res.headers.get('location'), '/admin');
     assert.ok(staff.cookie.length > 20);
     assert.strictEqual((await get('/', staff.cookie)).status, 200);
     const me = await (await get('/api/me', staff.cookie)).json();
-    assert.deepStrictEqual([me.user.email, me.user.name, me.isAdmin], ['ravi@example.com', 'Ravi Kumar', false]);
+    assert.deepStrictEqual([me.user.email, me.user.name, me.isAdmin, me.user.restaurants], ['ravi@example.com', 'Ravi Kumar', false, ['kce']]);
+    // ...and can only send lists for KCE
+    assert.strictEqual((await get('/api/catalog?r=cb', staff.cookie)).status, 403);
     assert.strictEqual((await (await get('/api/config', staff.cookie)).json()).needsStaffCode, false);
-    const { cfgWeek, items } = { cfgWeek: (await (await get('/api/config', staff.cookie)).json()).nextWeek, items: (await (await get('/api/catalog', staff.cookie)).json()).items };
+    const { cfgWeek, items } = { cfgWeek: (await (await get('/api/config', staff.cookie)).json()).nextWeek, items: (await (await get('/api/catalog?r=kce', staff.cookie)).json()).items };
     const post = (p, cookie, body, type = 'application/json') => fetch(base + p, { method: 'POST', headers: { cookie, 'Content-Type': type }, body: JSON.stringify(body) });
-    r = await post('/api/submit', staff.cookie, { employee: 'Someone Else', week: cfgWeek, items: [{ itemId: items[0].id, qty: 2 }] });
+    r = await post('/api/submit', staff.cookie, { restaurant: 'kce', employee: 'Someone Else', week: cfgWeek, items: [{ itemId: items[0].id, qty: 2 }] });
     assert.strictEqual(r.status, 200);
     assert.strictEqual((await r.json()).submission.employee, 'Ravi Kumar');
+    assert.strictEqual((await post('/api/submit', staff.cookie, { restaurant: 'cb', week: cfgWeek, items: [{ itemId: items[0].id, qty: 1 }] })).status, 403);
+
+    // In Okta groups, but none of them a restaurant: can't send lists
+    const lost = await signIn('new@example.com', 'New Person', { groups: ['Everyone'] });
+    r = await get('/api/catalog?r=kce', lost.cookie);
+    assert.strictEqual(r.status, 403);
+    assert.match((await r.json()).error, /not in a restaurant group/);
+    // No groups claim at all (Okta not set up to send groups): may pick a restaurant
+    const noClaim = await signIn('free@example.com', 'Free');
+    assert.strictEqual((await (await get('/api/me', noClaim.cookie)).json()).user.restaurants, null);
+    assert.strictEqual((await get('/api/catalog?r=cb', noClaim.cookie)).status, 200);
     // Same request as a plain form post (what a malicious site could send) is refused
     assert.strictEqual((await post('/api/submit', staff.cookie, {}, 'text/plain')).status, 415);
 
     // Staff can't open the owner API
     assert.strictEqual((await get('/api/admin/check', staff.cookie)).status, 403);
 
+    // Someone in the Owners group gets the owner page too
+    const manager = await signIn('manager@example.com', 'Manager', { groups: ['owners'] });
+    assert.strictEqual((await (await get('/api/me', manager.cookie)).json()).isAdmin, true);
+    assert.strictEqual((await get('/api/admin/check', manager.cookie)).status, 200);
+
     // Owner (case-insensitive email match) gets in without a PIN and sees Ravi's list
     const owner = await signIn('owner@example.com', 'Owner');
     assert.strictEqual((await (await get('/api/me', owner.cookie)).json()).isAdmin, true);
-    r = await get('/api/admin/summary?week=' + cfgWeek, owner.cookie);
+    r = await get('/api/admin/summary?r=kce&week=' + cfgWeek, owner.cookie);
     assert.strictEqual(r.status, 200);
     const sum = await r.json();
     assert.strictEqual(sum.submissions[0].employee, 'Ravi Kumar');
