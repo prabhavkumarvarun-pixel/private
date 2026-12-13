@@ -29,7 +29,8 @@
     <div class="side-head"><b>Menu</b><button class="ghost" id="closeSide" aria-label="Close menu">✕</button></div>
     <div id="sideWho"></div>
     <nav class="side-sec side-nav" aria-label="Views">
-      <button data-view="order" class="active">📝 <span>Board</span></button>
+      <button data-view="order" class="active">📝 <span class="d-only">Board</span><span class="m-only">Add items</span></button>
+      <button data-view="saved" class="m-only">🧺 <span>Saved list</span> <span class="n saved-n hidden"></span></button>
       <button data-view="history">📋 <span>Sent lists</span> <span class="n hist-n hidden"></span></button>
     </nav>
     <div class="side-sec">
@@ -54,9 +55,10 @@
     <div id="mainWho"></div>
     <div class="view-tabs" id="viewTabs">
       <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
-      <button data-view="order" class="active">📝 Board</button>
-      <button data-view="history">📋 Sent lists <span class="n hist-n hidden"></span></button>
-      <button data-view="about" class="shrink" aria-label="About">ℹ️ About</button>
+      <button data-view="order" class="active">📝 Add items</button>
+      <button data-view="saved">🧺 Saved list <span class="n saved-n hidden"></span></button>
+      <button data-view="history">📋 Sent <span class="n hist-n hidden"></span></button>
+      <button data-view="about" class="shrink tab-about" aria-label="About">ℹ️</button>
     </div>
     <div id="status"></div>
 
@@ -71,6 +73,7 @@
       <div id="catalog"></div>
     </div>
 
+    <div id="saved" class="hidden"></div>
     <div id="history" class="hidden"></div>
     <div id="about" class="hidden"></div>
   </main>
@@ -80,6 +83,7 @@
     <div class="grab"></div>
     <div class="head">
       <h2 id="sheetTitle">Board</h2>
+      <span class="save-state" id="saveState" aria-live="polite"></span>
       <button class="ghost" id="closeSheet" aria-label="Close">✕</button>
     </div>
     <div class="sheet-week muted" id="sheetWeek"></div>
@@ -188,9 +192,16 @@
   // ---------- saving the board (shared with everyone at this restaurant) ----------
   const pending = new Set(); // lines changed here and not saved yet
   let noteDirty = false, syncTimer = null, saving = 0;
+  /** "Saving…" / "✓ Saved" next to the list title, so staff can see their list is kept. */
+  function setSaveState(state, text) {
+    const s = $('saveState'); if (!s) return;
+    s.className = 'save-state ' + state; s.textContent = text;
+    if (state === 'ok') { clearTimeout(setSaveState.t); setSaveState.t = setTimeout(() => { if (s.classList.contains('ok')) s.textContent = '✓ Saved'; }, 2500); }
+  }
   function queueSave(key) {
     if (editing) return; // changes to a sent list are saved with "Save changes"
     if (key) pending.add(key); else noteDirty = true;
+    setSaveState('busy', 'Saving…');
     clearTimeout(syncTimer); syncTimer = setTimeout(flush, 400);
   }
   const lineFor = (k) => {
@@ -215,7 +226,8 @@
       clearTimeout(syncTimer); syncTimer = setTimeout(flush, 5000);
     }
     finally { saving--; }
-    if (b) { await checkCatalog(b.catalogVersion); applyBoard(b); }
+    if (b) { await checkCatalog(b.catalogVersion); applyBoard(b); if (!pending.size && !noteDirty) setSaveState('ok', '✓ Saved just now'); }
+    else setSaveState('bad', 'Not saved yet · retrying');
   }
   let rev = 0; // goes up with every change saved from here, so older answers from the server are ignored
   async function refreshBoard(replace = false) {
@@ -423,17 +435,32 @@
   function updateBar(animate) {
     const n = Object.keys(cart).length;
     $('cartN').textContent = n;
-    $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} on board` : 'Tap + to add';
-    $('reviewBtn').textContent = editing ? 'Review & save →' : 'Review & send →';
+    $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} saved` : 'Tap + to add';
+    $('reviewBtn').textContent = editing ? 'Review & save →' : 'Saved list →';
+    document.querySelectorAll('.saved-n').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !!editing); });
     if (animate) bump($('cartIco'));
   }
 
   // ---------- your list (right panel / slide-up sheet) ----------
+  /** On phones the list is its own tab ("Saved list"); on computers it is always on the right. */
   function openSheet() {
     if (wide.matches) return;
-    renderCart();
-    $('sheet').classList.add('open'); $('scrim').classList.add('open');
-    document.body.style.overflow = 'hidden';
+    closeSide(); showView('saved');
+  }
+  function placeSheet() {
+    const inline = view === 'saved' && !wide.matches;
+    if (inline && $('sheet').parentElement !== $('saved')) { $('saved').append($('sheet')); }
+    if (!inline && $('sheet').parentElement === $('saved')) { $('mainCol').after($('sheet')); }
+    $('sheet').classList.toggle('inline', inline);
+    if (inline) renderCart();
+  }
+  /** When the order day sends the list, as one line (e.g. "Sends itself Thursday 6:00 pm · in 2 days"). */
+  function scheduleText() {
+    const od = board.orderDay;
+    if (!od) return 'No order day set yet: tap Send when it is time to order.';
+    const days = (od.day - new Date().getDay() + 7) % 7;
+    const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+    return `Sends itself on ${DAYS[od.day]} at ${fmtTime(od.time)} · ${when}. Or tap Send any time.`;
   }
   function closeSheet() {
     $('sheet').classList.remove('open');
@@ -450,14 +477,18 @@
         el('button', { className: 'ghost', textContent: 'Cancel', style: 'padding:2px 8px', onclick: cancelEdit })));
       $('submitBtn').textContent = 'Save changes to this list';
     } else {
-      $('sheetTitle').textContent = 'Board' + n;
-      $('sheetWeek').replaceChildren('📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board',
+      const phoneView = !wide.matches;
+      $('sheetTitle').textContent = (phoneView ? 'Saved list' : 'Board') + n;
+      $('sheetWeek').replaceChildren(
+        phoneView ? el('div', { className: 'saved-how' }, `Everyone at ${RNAME} adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board',
+        el('div', { className: 'saved-when' }, '⏰ ' + scheduleText()),
         board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
-      $('submitBtn').textContent = 'Send board to the owner';
+      $('submitBtn').textContent = phoneView ? 'Send the saved list now' : 'Send board to the owner';
     }
     const body = $('sheetBody');
     if (!keys.length) {
-      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: editing ? 'This list is empty. Tap items to add them.' : 'The board is empty. When something is running low, tap it to add it here.' })));
+      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: editing ? 'This list is empty. Tap items to add them.' : wide.matches ? 'The board is empty. When something is running low, tap it to add it here.' : 'Nothing saved yet. When something is running low, add it from "Add items" and it is kept here until order day.' }),
+        !wide.matches && !editing ? el('button', { className: 'primary', textContent: '📝 Add items', style: 'border-radius:999px;padding:10px 18px', onclick: () => showView('order') }) : null));
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
@@ -493,6 +524,8 @@
     $('order').classList.toggle('hidden', v !== 'order');
     $('history').classList.toggle('hidden', v !== 'history');
     $('about').classList.toggle('hidden', v !== 'about');
+    $('saved').classList.toggle('hidden', v !== 'saved');
+    placeSheet();
     document.body.dataset.view = v;
     $('status').classList.toggle('hidden', v !== 'order'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
@@ -553,7 +586,7 @@
     // (not if that list was deleted since)
     if (board.sentAt && !Object.keys(cart).length && (!board.sentId || sentListOf(board.sentId))) kids.push(el('div', { className: 'banner sent-banner ok' },
       el('div', {}, el('b', { textContent: '✓ Sent to the owner' }),
-        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The board is clear for what's needed next.` })),
+        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next.` })),
       el('div', { className: 'row shrink', style: 'gap:6px' },
         sentListOf(board.sentId) ? waButton(sentListOf(board.sentId), '💬 WhatsApp', 'padding:6px 12px;font-size:.88rem') : null,
         el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } }))));
@@ -724,8 +757,8 @@
     const ok = el('button', { className: 'primary', textContent: 'Done', style: 'margin:18px 6px 0;padding:12px 32px;border-radius:999px' });
     const see = el('button', { textContent: '📋 Sent lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
     const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
-    overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'Board sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the board is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }),
+    overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: wide.matches ? 'Board sent!' : 'List sent!' }),
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }),
       sentList ? el('div', {}, waButton(sentList, board.whatsapp ? '💬 Also send to the owner on WhatsApp' : '💬 Also send on WhatsApp', 'margin-top:16px')) : null, ok, see));
     ok.addEventListener('click', () => overlay.remove());
     see.addEventListener('click', () => { overlay.remove(); openList = board.sentId || null; showView('history'); });
@@ -766,7 +799,7 @@
   }
 
   async function init() {
-    placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); renderCart(); });
+    placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); if (wide.matches && view === 'saved') showView('order', { push: false }); placeSheet(); renderCart(); });
     const { restaurants } = await api('/api/restaurants');
     const me = await api('/api/me');
     // With Okta groups, staff only see their own restaurant(s).

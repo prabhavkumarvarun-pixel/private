@@ -13,6 +13,7 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 The home page (`/`) welcomes staff, shows how the app works, and has **Sign in** and **Create account**. After signing in, staff pick their restaurant (each card shows how many items are on its board and when order day is), and land on that restaurant's board. Their account name goes on everything they add.
 
 - Passwords are stored only as a salted scrypt hash. Sign-in lasts 30 days; repeated wrong passwords are slowed down.
+- On phones the shared list is the **Saved list** tab (Add items · Saved list · Sent · About). Staff add things any day; it stays saved and shows when it will be sent. On computers it is the **Board** on the right.
 - **STAFF_CODE**: when set, it is needed to create an account, so only your staff can register. Recommended.
 - The owner page lists accounts under **Who sent lists → Staff accounts**, where you can reset a password or remove someone (that signs them out everywhere).
 - A test account, username `admin` and password `admin`, is added once for trying the app. The owner page shows a warning while it exists; remove it under Staff accounts when you are done (it is not added again). `NO_TEST_ACCOUNT=1` skips it.

@@ -172,7 +172,7 @@ button:disabled { opacity: .5; cursor: default; }
 .hist-head .chip { margin-bottom: 6px; }
 header.top .inner.wide { max-width: 1400px; }
 /* one menu button at a time: on the new list it sits by the search box */
-body[data-view="order"] .view-tabs .menu-btn { display: none; }
+.view-tabs .menu-btn { display: none; } /* the ☰ menu is on the "Add items" view, next to search */
 .menu-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.2rem; }
 .side { position: fixed; top: 0; bottom: 0; left: 0; width: 300px; max-width: 86vw; z-index: 55; background: var(--bg); overflow-y: auto;
   padding: 12px; box-shadow: 10px 0 40px rgba(0, 0, 0, .2); transform: translateX(-105%); visibility: hidden; transition: transform .3s cubic-bezier(.2, .9, .3, 1), visibility .3s; }
@@ -432,3 +432,33 @@ tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums
 
 .founder-pic.emoji { font-size: 1.7rem; background: #17100d; animation: wobble 2.6s ease-in-out infinite; }
 @keyframes wobble { 0%, 100% { translate: 0 0; } 25% { translate: 0 -3px; } 75% { translate: 0 2px; } }
+
+/* ---------- "Saved list" tab on phones (the board, as a page) ---------- */
+@media (min-width: 1000px) { .m-only { display: none !important; } }
+@media (max-width: 999px) { .d-only { display: none !important; } }
+.view-tabs .tab-about { flex: 0 0 auto !important; padding-inline: 12px !important; }
+.sheet.inline { position: static; transform: none; visibility: visible; max-height: none; max-width: none; margin: 0; z-index: auto; transition: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); animation: rise .3s both; }
+.sheet.inline .grab, .sheet.inline #closeSheet { display: none; }
+.sheet.inline .head { padding-top: 14px; }
+.sheet.inline .body { overflow: visible; }
+.sheet.inline .foot { border-radius: 0 0 var(--radius) var(--radius); }
+.sheet.inline { display: block; }
+body[data-view="saved"] .view-tabs .menu-btn { display: none; }
+@media (max-width: 999px) {
+  .view-tabs { gap: 5px; }
+  .view-tabs button[data-view] { min-width: 0; padding: 8px 4px; font-size: .9rem; gap: 4px; }
+  .view-tabs .n { padding: 1px 5px; }
+}
+@media (max-width: 370px) { .view-tabs button[data-view] { font-size: .8rem; } }
+body[data-view="saved"] .bar { display: none; }
+body[data-view="saved"] main { padding-bottom: 20px; }
+.sheet .head { gap: 8px; }
+.save-state { font-size: .78rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.save-state:empty { display: none; }
+.save-state.ok { background: var(--ok-soft); color: var(--ok); }
+.save-state.busy { background: var(--bg); color: var(--muted); }
+.save-state.bad { background: #fde2e0; color: var(--danger); }
+.saved-how { margin-bottom: 6px; }
+.saved-when { display: inline-block; margin: 2px 0 4px; padding: 6px 10px; border-radius: 10px; background: var(--warn-bg); color: var(--ink); font-size: .85rem; }
+.empty .primary { margin-top: 6px; }
