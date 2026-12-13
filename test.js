@@ -228,6 +228,18 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       assert.strictEqual((await post('/api/sent/update', { restaurant: 'cb', id: first.id, employee: 'Anna', items: first.items })).status, 404, 'not from another restaurant');
       assert.strictEqual((await post('/api/sent/update', { restaurant: 'kce', id: first.id, employee: 'Anna', items: [] })).status, 400);
       assert.strictEqual((await post('/api/sent/update', { restaurant: 'kce', id: 'eeeeee', employee: 'Anna', items: first.items })).status, 404);
+      // Deleting a sent list, and undo
+      const before2 = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body.submissions.length;
+      assert.strictEqual((await post('/api/sent/delete', { restaurant: 'cb', id: first.id, employee: 'Anna' })).status, 404, 'not from another restaurant');
+      assert.strictEqual((await post('/api/sent/delete', { restaurant: 'kce', id: first.id })).status, 400, 'a name is needed');
+      assert.strictEqual((await post('/api/sent/delete', { restaurant: 'kce', id: first.id, employee: 'Anna' })).status, 200);
+      assert.ok(!(await call('/api/my-lists?r=kce')).body.lists.some((l) => l.id === first.id));
+      assert.strictEqual((await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body.submissions.length, before2 - 1, "gone from the owner's list");
+      assert.strictEqual((await post('/api/sent/delete', { restaurant: 'kce', id: first.id, employee: 'Anna' })).status, 404);
+      assert.strictEqual((await post('/api/sent/restore', { restaurant: 'kce', id: first.id, employee: 'Anna' })).status, 200);
+      assert.ok((await call('/api/my-lists?r=kce')).body.lists.some((l) => l.id === first.id), 'undo brings it back');
+      assert.strictEqual((await post('/api/sent/restore', { restaurant: 'kce', id: first.id, employee: 'Anna' })).status, 404);
+      assert.strictEqual((await post('/api/sent/delete', { restaurant: 'cb', id: 'eeeeee', employee: 'Anna' })).status, 400, "a past week's list stays");
       // Week outside the allowed range
       assert.strictEqual((await post('/api/board', { restaurant: 'kce', week: '2020-01-06', employee: 'Ravi', lines: [] })).status, 400);
       // Clearing

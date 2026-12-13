@@ -485,7 +485,8 @@
           el('button', { className: 'primary', textContent: 'Save', style: 'border-radius:999px;padding:6px 14px', onclick: openSheetOrSave }))));
       return;
     }
-    if (board.sentAt && !Object.keys(cart).length) kids.push(el('div', { className: 'banner sent-banner ok' },
+    // (not if that list was deleted since)
+    if (board.sentAt && !Object.keys(cart).length && (!board.sentId || sentListOf(board.sentId))) kids.push(el('div', { className: 'banner sent-banner ok' },
       el('div', {}, el('b', { textContent: '✓ Sent to the owner' }),
         el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The board is clear for what's needed next.` })),
       el('div', { className: 'row shrink', style: 'gap:6px' },
@@ -544,6 +545,31 @@
     finally { $('submitBtn').disabled = false; }
   }
 
+  /** Delete a sent list (for everyone, and from the owner's shopping list), with a few seconds to undo. */
+  async function deleteList(l) {
+    if (!myName()) return askName();
+    if (editing) return toast('Save or cancel the list you are editing first');
+    const n = l.items.length;
+    if (!confirm(`Delete the list ${l.employee} sent ${fmtWhen(l.submittedAt)} (${n} item${n === 1 ? '' : 's'})?\n\nIt will be removed for everyone, and from the owner's shopping list.`)) return;
+    const body = (extra) => JSON.stringify({ restaurant: RID, id: l.id, employee: myName(), code: $('code').value.trim(), ...extra });
+    try {
+      await api('/api/sent/delete', { method: 'POST', body: body() });
+      openList = null;
+      await loadMyLists(); renderStatus();
+      undoToast('List deleted', async () => {
+        try { await api('/api/sent/restore', { method: 'POST', body: body() }); openList = l.id; await loadMyLists(); renderStatus(); toast('List brought back'); }
+        catch (e) { toast(e.message); }
+      });
+    } catch (e) { toast(e.message); }
+  }
+  function undoToast(msg, undo) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const b = el('button', { className: 'toast-undo', textContent: 'Undo' });
+    const t = el('div', { className: 'toast', role: 'status' }, msg + ' ', b);
+    b.addEventListener('click', () => { t.remove(); undo(); });
+    document.body.append(t); setTimeout(() => t.remove(), 8000);
+  }
+
   /** Sent lists: one row per list, newest first; tap a row to open it. */
   function renderHistory() {
     const box = $('history');
@@ -571,7 +597,8 @@
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
             editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: 'This week is over, so it can’t be changed.' }),
             waButton(l, '💬 WhatsApp'),
-            el('button', { className: 'shrink', textContent: '↻ Add these to the board', onclick: () => copyList(l) }))));
+            el('button', { className: 'shrink', textContent: '↻ Add these to the board', onclick: () => copyList(l) }),
+            editable ? el('button', { className: 'shrink danger', textContent: '🗑 Delete', onclick: () => deleteList(l) }) : null)));
       }
       return row;
     });

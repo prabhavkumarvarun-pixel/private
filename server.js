@@ -93,7 +93,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {};
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= [];
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -413,6 +413,28 @@ async function api(req, res, url) {
         .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60)
         .map(({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy: editedBy || null }));
       return send(res, 200, { lists });
+    }
+    if (m === 'POST' && (p === '/api/sent/delete' || p === '/api/sent/restore')) {
+      // Staff can delete a sent list (until its week is over), and undo that.
+      if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
+      const by = user ? user.name : cleanStr(body.employee, 60);
+      if (!by) return fail(res, 400, 'Please enter your name');
+      if (p === '/api/sent/delete') {
+        const sub = db.submissions.find((s) => s.id === body.id && s.restaurantId === rid);
+        if (!sub) return fail(res, 404, 'That list was already removed');
+        if (sub.week < thisWeekStart()) return fail(res, 400, "That week is over, so its list can't be deleted here. The owner can delete it.");
+        db.submissions = db.submissions.filter((s) => s !== sub);
+        // Kept for a while so "Undo" works; only the last 50 are kept.
+        db.deleted = [{ ...sub, deletedAt: new Date().toISOString(), deletedBy: by }, ...db.deleted].slice(0, 50);
+      } else {
+        const del = db.deleted.find((s) => s.id === body.id && s.restaurantId === rid);
+        if (!del) return fail(res, 404, "That list can't be brought back");
+        const { deletedAt, deletedBy, ...sub } = del;
+        db.deleted = db.deleted.filter((s) => s !== del);
+        db.submissions.push(sub);
+      }
+      save();
+      return send(res, 200, { ok: true });
     }
     if (m === 'POST' && p === '/api/sent/update') {
       // Change a list that was already sent (add more, change amounts), while its week isn't over.
