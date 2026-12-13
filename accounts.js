@@ -23,7 +23,25 @@ const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
 let getDb = () => ({});
 let saveDb = () => {};
 let secure = false;
-function init({ db, save, isSecure }) { getDb = db; saveDb = save; secure = !!isSecure; }
+function init({ db, save, isSecure }) { getDb = db; saveDb = save; secure = !!isSecure; addTestAccount(); }
+
+/**
+ * A test account (username "admin", password "admin"), added once. It is a staff
+ * account, not the owner page. The owner page warns while it exists; removing it
+ * there removes it for good.
+ */
+function addTestAccount() {
+  const db = getDb();
+  if (db.testAccountAdded || process.env.NO_TEST_ACCOUNT) return;
+  db.testAccountAdded = true;
+  if (!users().some((u) => u.username === 'admin')) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex');
+    users().push({ id: crypto.randomBytes(8).toString('hex'), username: 'admin', name: 'Admin (test)', salt, hash, tokenVersion: 0, test: true, createdAt: new Date().toISOString() });
+  }
+  saveDb();
+}
+const hasTestAccount = () => users().some((u) => u.test && !u.disabled);
 
 function secret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
@@ -96,7 +114,7 @@ function tooManyTries(key) {
 }
 function noteFailure(key) { (failures.get(key) || failures.set(key, []).get(key)).push(Date.now()); }
 
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }) });
 
 /**
  * POST /api/account/register | login | logout.  Returns true when it handled the request.
@@ -161,4 +179,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, init, getUser, handle, list, remove, resetPassword, clearCookie };
+module.exports = { REQUIRED, init, hasTestAccount, getUser, handle, list, remove, resetPassword, clearCookie };

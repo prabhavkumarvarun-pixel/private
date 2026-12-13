@@ -85,14 +85,25 @@ const { createServer } = require('./server');
     // Owner: list, reset password (signs them out everywhere), remove
     assert.strictEqual((await req('/api/admin/accounts')).status, 401);
     r = await req('/api/admin/accounts', { headers: admin });
-    assert.strictEqual(r.body.accounts.length, 1);
-    assert.ok(!('hash' in r.body.accounts[0]) && !('salt' in r.body.accounts[0]));
-    const id = r.body.accounts[0].id;
+    assert.strictEqual(r.body.accounts.length, 2);
+    assert.ok(r.body.accounts.every((a) => !('hash' in a) && !('salt' in a)));
+    const id = r.body.accounts.find((a) => a.username === 'ravi').id;
     assert.strictEqual((await req('/api/admin/accounts/password', { method: 'POST', headers: admin, body: { id, password: 'x' } })).status, 400);
     assert.strictEqual((await req('/api/admin/accounts/password', { method: 'POST', headers: admin, body: { id, password: 'new-password-1' } })).status, 200);
     assert.strictEqual((await req('/api/home', { cookie: ravi2 })).status, 401, 'old sessions end after a reset');
     assert.strictEqual((await req('/api/admin/accounts?id=' + id, { method: 'DELETE', headers: admin })).status, 200);
-    assert.strictEqual((await req('/api/admin/accounts', { headers: admin })).body.accounts.length, 0);
+    assert.strictEqual((await req('/api/admin/accounts', { headers: admin })).body.accounts.length, 1);
+
+    // Test account admin/admin: works, the owner page warns, removing it ends it for good
+    r = await req('/api/account/login', { method: 'POST', body: { username: 'admin', password: 'admin' } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual((await req('/api/home', { cookie: r.cookie })).body.restaurants.length, 2, 'works for both restaurants');
+    assert.strictEqual((await req('/api/admin/check', { headers: admin })).body.testAccount, true);
+    const test = (await req('/api/admin/accounts', { headers: admin })).body.accounts.find((a) => a.test);
+    assert.strictEqual(test.username, 'admin');
+    await req('/api/admin/accounts?id=' + test.id, { method: 'DELETE', headers: admin });
+    assert.strictEqual((await req('/api/admin/check', { headers: admin })).body.testAccount, false);
+    assert.strictEqual((await req('/api/account/login', { method: 'POST', body: { username: 'admin', password: 'admin' } })).status, 401);
 
     console.log('All account tests passed');
   } finally {

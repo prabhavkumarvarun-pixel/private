@@ -34,6 +34,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
     <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
@@ -192,6 +193,7 @@
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
+      $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadWeeks(); await loadItems();
     } catch (e) { $('loginErr').textContent = e.message; }
@@ -510,7 +512,7 @@
       accounts.length ? el('div', { className: 'table-scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ...['Name', 'Username', 'Joined', 'Last sign-in', ''].map(t => el('th', { textContent: t })))),
         el('tbody', {}, ...accounts.map(a => el('tr', {},
-          el('td', { textContent: a.name }), el('td', { textContent: '@' + a.username }),
+          el('td', {}, a.name, a.test ? el('span', { className: 'muted', textContent: ' · test account' }) : null), el('td', { textContent: '@' + a.username }),
           el('td', { textContent: when(a.createdAt) }), el('td', { textContent: when(a.lastLoginAt) }),
           el('td', { style: 'white-space:nowrap;text-align:right' },
             el('button', { className: 'shrink', textContent: 'Reset password', onclick: async () => {
@@ -520,7 +522,7 @@
             } }), ' ',
             el('button', { className: 'shrink danger', textContent: 'Remove', onclick: async () => {
               if (!confirm(`Remove ${a.name}'s account? Their sent lists stay.`)) return;
-              try { await api('/api/admin/accounts?id=' + encodeURIComponent(a.id), { method: 'DELETE' }); toast('Removed ' + a.name); loadAccounts(); } catch (e) { toast(e.message); }
+              try { await api('/api/admin/accounts?id=' + encodeURIComponent(a.id), { method: 'DELETE' }); toast('Removed ' + a.name); loadAccounts(); if (a.test) $('testAcctWarn').classList.add('hidden'); } catch (e) { toast(e.message); }
             } }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link with staff so they can register.' }));
   }
   async function loadAbout() {

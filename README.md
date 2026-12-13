@@ -15,6 +15,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 - Passwords are stored only as a salted scrypt hash. Sign-in lasts 30 days; repeated wrong passwords are slowed down.
 - **STAFF_CODE**: when set, it is needed to create an account, so only your staff can register. Recommended.
 - The owner page lists accounts under **Who sent lists → Staff accounts**, where you can reset a password or remove someone (that signs them out everywhere).
+- A test account, username `admin` and password `admin`, is added once for trying the app. The owner page shows a warning while it exists; remove it under Staff accounts when you are done (it is not added again). `NO_TEST_ACCOUNT=1` skips it.
 - `REQUIRE_LOGIN=off` lets staff use the board without an account (name typed in), as before.
 - `SESSION_SECRET` signs sign-in cookies; without it a random key is created and kept in `data.json`.
 

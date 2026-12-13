@@ -610,7 +610,7 @@ async function api(req, res, url) {
   /** Which restaurants an item is for, from the owner's ticks. */
   const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter(Boolean))] : null);
 
-  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable() });
+  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: accounts.hasTestAccount() });
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
     const rids = restaurantsIn(view);
