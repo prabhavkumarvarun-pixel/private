@@ -355,9 +355,9 @@
     sec?.classList.toggle('collapsed', !open);
     sec?.querySelector('.cat-head')?.setAttribute('aria-expanded', String(open));
   }
-  /** Tap a category heading on a phone: open it (closing the others), or close it. */
+  /** Tap a category heading: open it (closing the others), or close it. */
   function toggleCat(cat) {
-    if (wide.matches || $('search').value.trim()) return;
+    if ($('search').value.trim()) return;
     const open = !openCats.has(cat);
     for (const c of [...openCats]) setCatOpen(c, false);
     setCatOpen(cat, open);
@@ -365,7 +365,7 @@
   }
   function jumpTo(cat) {
     if (view !== 'order') showView('order');
-    if (!wide.matches && !$('search').value.trim()) { for (const c of [...openCats]) if (c !== cat) setCatOpen(c, false); setCatOpen(cat, true); }
+    if (!$('search').value.trim()) { for (const c of [...openCats]) if (c !== cat) setCatOpen(c, false); setCatOpen(cat, true); }
     spyPausedUntil = Date.now() + 1000;
     setActiveCat(cat);
     document.getElementById(slug(cat))?.scrollIntoView({ behavior: 'smooth' });
