@@ -216,3 +216,13 @@ body.in .cta { display: none; }
 .t-ok { color: #4ade80; font-weight: 700; }
 .t-cursor { display: inline-block; width: 8px; height: 1.05em; vertical-align: -2px; background: #ffd9a8; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+
+/* Admin portal link in the top bar */
+.hnav-links a.nav-admin { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, .16); border: 1.5px solid rgba(255, 255, 255, .35); opacity: 1; text-decoration: none; transition: background .2s, transform .2s; }
+.hnav-links a.nav-admin:hover { background: rgba(255, 255, 255, .28); text-decoration: none; transform: translateY(-1px); }
+.hnav.solid .hnav-links a.nav-admin { background: var(--ink); color: #fff; border-color: var(--ink); }
+.show-xs { display: none; }
+@media (max-width: 420px) { .hide-xs { display: none; } .show-xs { display: inline; } .hnav-links { gap: 10px; } .hnav-links a.nav-admin { padding: 6px 11px; } .brand { font-size: 1rem; } }
+.brand, .hnav-links a, .nav-me { white-space: nowrap; }
+@media (max-width: 420px) { .hnav { padding-inline: 12px; } .brand-ico { width: 30px; height: 30px; } .nav-cta { padding: 5px 11px; } .hnav-links { gap: 8px; } }
+@media (max-width: 350px) { .brand-txt { display: none; } }

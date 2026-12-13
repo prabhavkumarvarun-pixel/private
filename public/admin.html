@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#9e1b32">
 <meta name="robots" content="noindex">
-<title>Owner – weekly shopping list</title>
+<title>Admin portal – weekly shopping list</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <div class="monogram">🛒</div>
     <div>
       <h1>Weekly shopping list</h1>
-      <p id="headerLine">Owner page</p>
+      <p id="headerLine">Admin portal · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
@@ -566,13 +566,13 @@
     if (me.user) {
       $('ssoLine').classList.remove('hidden');
       $('ssoLine').replaceChildren(`Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' }));
-      $('headerLine').replaceChildren(`Owner page · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
+      $('headerLine').replaceChildren(`Admin portal · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
     }
     // Okta single sign-on: owners (ADMIN_EMAILS / ADMIN_GROUPS) skip the PIN.
     if (me.adminUsesOkta) {
       $('pinForm').classList.add('hidden');
       if (me.isAdmin) return login();
-      $('loginErr').textContent = me.user ? `${me.user.email} is not allowed on the owner page.` : 'Please sign in with Okta.';
+      $('loginErr').textContent = me.user ? `${me.user.email} is not allowed in the admin portal.` : 'Please sign in with Okta.';
       return;
     }
     if (pin) login();
