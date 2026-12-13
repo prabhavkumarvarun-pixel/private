@@ -13,9 +13,9 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 **Staff**: one shared **board** per restaurant, in place of the kitchen whiteboard. Staff open the link on any phone; no app or account is needed.
 1. They type their name once, and the phone remembers it.
 2. During the week, when something runs low, they tap it (**+ / −**, searchable, grouped by category). It is saved straight away on the restaurant's board, and everyone at that restaurant sees the same board, including who added each item. They can add a note per item ("Amul brand", "large size"), add something that's not on the list, or leave a note for the owner.
-3. On **order day**, anyone taps **Send board to the owner**. If you set an order day and time (owner page → *Order day & links*), the board is also sent automatically then, unless it was already sent. Things added after sending can be sent again, and the new version replaces the old one.
-4. After order day, the page moves on to the board for the next order.
-5. **Sent lists** shows what was sent for the restaurant. **Add to board** copies an earlier order onto the board. **Add last order's items** in the menu does the same for the latest order.
+3. On **order day**, anyone taps **Send board to the owner**. If you set an order day and time (owner page → *Order day & links*), the board is also sent automatically then. Once sent, the board is cleared for what's needed next.
+4. **Sent lists** shows every list sent for the restaurant, newest first, with the date and who sent it. Everyone at the restaurant sees the same lists, on any phone or computer. Tap a list to open it. **Edit / add more** changes it (until its week is over), and the owner sees the change. **Add these to the board** copies an earlier order onto the board.
+5. After order day, the page moves on to the board for the next order. Pages left open reload themselves when the app is updated.
 6. On a computer the page has three parts: a menu with categories on the left, items in the middle, and the board on the right. On a phone, the menu opens from ☰ and the board slides up.
 
 **Owner** (`/admin`, protected by a PIN)

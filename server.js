@@ -30,6 +30,8 @@ const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
 const ALL = 'all'; // the owner's "both restaurants" view
+// Changes whenever the app is updated; open pages reload themselves when it does.
+const VERSION = crypto.createHash('sha256').update(['index.html', 'style.css'].map((f) => { try { return fs.readFileSync(path.join(__dirname, 'public', f)); } catch { return ''; } }).join('')).digest('hex').slice(0, 12);
 
 // ---------- helpers ----------
 const pad = (n) => String(n).padStart(2, '0');
@@ -160,21 +162,22 @@ function readBody(req) {
 
 // ---------- lists ----------
 /** Turn what a staff member sent into clean lines, trusting the item list for names and units. */
-function normaliseLines(lines, restaurantId) {
+function normaliseLines(lines, restaurantId, defaultBy = '') {
   if (!Array.isArray(lines)) return [];
   const out = new Map();
   for (const raw of lines.slice(0, 300)) {
     const qty = Math.round(Number(raw?.qty) * 100) / 100;
     if (!(qty > 0) || qty > 100000) continue;
     const note = cleanStr(raw?.note, 200);
+    const by = cleanStr(raw?.by, 60) || defaultBy;
     if (raw?.itemId) {
       const item = db.items.find((i) => i.id === raw.itemId && i.restaurants.includes(restaurantId));
       if (!item) continue;
-      out.set(item.id, { itemId: item.id, name: item.name, category: item.category, unit: item.unit, qty, note });
+      out.set(item.id, { itemId: item.id, name: item.name, category: item.category, unit: item.unit, qty, note, ...(by && { by }) });
     } else {
       const name = cleanStr(raw?.name, 80);
       if (!name) continue;
-      out.set('custom:' + name.toLowerCase(), { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || 'units', qty, note });
+      out.set('custom:' + name.toLowerCase(), { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || 'units', qty, note, ...(by && { by }) });
     }
   }
   return [...out.values()];
@@ -200,7 +203,7 @@ function weekSummary(rid, week) {
       }
       row.total = Math.round((row.total + l.qty) * 100) / 100;
       row.byRestaurant[s.restaurantId] = Math.round(((row.byRestaurant[s.restaurantId] || 0) + l.qty) * 100) / 100;
-      row.requests.push({ employee: s.employee, restaurant: s.restaurantId, qty: l.qty, note: l.note });
+      row.requests.push({ employee: l.by || s.employee, restaurant: s.restaurantId, qty: l.qty, note: l.note });
     }
   }
   // A row counts as bought when every restaurant that asked for it has it ticked.
@@ -278,18 +281,18 @@ function changeBoard(rid, week, by, { lines, note, clear }) {
   if (!Object.keys(b.lines).length && !b.note && !b.sentAt) delete db.boards[id];
   return changed;
 }
-/** Send the board to the owner: it becomes a list on the owner page (sending again replaces it). */
+/**
+ * Send the board to the owner: it becomes a list on the owner page and the board is
+ * cleared for what comes next. Each send is its own list; staff can edit a sent list.
+ */
 function sendBoard(rid, week, sentBy) {
   const b = getBoard(rid, week);
   if (!b || (!Object.keys(b.lines).length && !b.note)) return null;
   const now = new Date().toISOString();
-  const items = Object.values(b.lines).map(({ itemId, name, category, unit, qty, note, by }) =>
-    ({ itemId, name, category, unit, qty, note: [note, by && `added by ${by}`].filter(Boolean).join(' · ') }));
-  let sub = db.submissions.find((s) => s.restaurantId === rid && s.week === week && s.employeeKey === BOARD_KEY);
-  const employee = `Board (sent by ${sentBy})`;
-  if (sub) Object.assign(sub, { employee, items, note: b.note, updatedAt: now });
-  else db.submissions.push((sub = { id: newId(), restaurantId: rid, week, employee, employeeKey: BOARD_KEY, items, note: b.note, submittedAt: now, updatedAt: now }));
-  Object.assign(b, { sentAt: now, sentBy });
+  const items = Object.values(b.lines).map(({ itemId, name, category, unit, qty, note, by }) => ({ itemId, name, category, unit, qty, note, by }));
+  const sub = { id: newId(), restaurantId: rid, week, employee: sentBy, employeeKey: BOARD_KEY, items, note: b.note, submittedAt: now, updatedAt: now };
+  db.submissions.push(sub);
+  Object.assign(b, { lines: {}, note: '', noteBy: '', updatedAt: now, sentAt: now, sentBy, sentId: sub.id });
   return sub;
 }
 const hasUnsent = (b) => !!b && (Object.keys(b.lines).length > 0 || !!b.note) && (!b.sentAt || b.updatedAt > b.sentAt);
@@ -346,7 +349,7 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/config') {
     // With an order day set, staff start on the board for the next order still to be made.
     const rid = findRestaurant(url.searchParams.get('r'))?.id;
-    return send(res, 200, { nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
+    return send(res, 200, { version: VERSION, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
     return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
@@ -379,15 +382,27 @@ async function api(req, res, url) {
       return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
     }
     if (m === 'GET' && p === '/api/my-lists') {
-      // Everything this person sent for this restaurant, newest week first.
-      const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
+      // Every list sent for this restaurant, newest first: everyone sees the same.
       if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
-      const key = user ? user.email : employee.toLowerCase();
-      // Boards sent for this restaurant, plus lists this person sent on their own (before the board).
-      const lists = db.submissions.filter((s) => s.restaurantId === rid && (s.employeeKey === BOARD_KEY || (employee && ownerKey(s) === key)))
-        .sort((a, b) => b.week.localeCompare(a.week)).slice(0, 26)
-        .map(({ id, week, employee: e, items, note, submittedAt, updatedAt }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt }));
+      const lists = db.submissions.filter((s) => s.restaurantId === rid)
+        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60)
+        .map(({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy: editedBy || null }));
       return send(res, 200, { lists });
+    }
+    if (m === 'POST' && p === '/api/sent/update') {
+      // Change a list that was already sent (add more, change amounts), while its week isn't over.
+      if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
+      const by = user ? user.name : cleanStr(body.employee, 60);
+      if (!by) return fail(res, 400, 'Please enter your name');
+      const sub = db.submissions.find((s) => s.id === body.id && s.restaurantId === rid);
+      if (!sub) return fail(res, 404, 'That list was removed');
+      if (sub.week < thisWeekStart()) return fail(res, 400, "That week is over, so its list can't be changed");
+      const items = normaliseLines(body.items, rid, by);
+      const note = cleanStr(body.note, 500);
+      if (!items.length && !note) return fail(res, 400, 'The list is empty. Ask the owner to delete it instead.');
+      Object.assign(sub, { items, note, updatedAt: new Date().toISOString(), editedBy: by });
+      save();
+      return send(res, 200, { ok: true });
     }
     if (m === 'GET' && p === '/api/my-list') {
       const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);

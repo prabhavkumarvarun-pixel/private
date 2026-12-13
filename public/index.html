@@ -142,7 +142,9 @@
   // The board: one shared list per restaurant and week, saved on the server as people tap.
   let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note, by}
   let board = {};     // the rest of the board: note, sentAt, sentBy, updatedAt, orderDay
-  let myLists = [];   // lists sent for this restaurant (newest week first)
+  let myLists = [];   // lists sent for this restaurant (newest first)
+  let editing = null; // a sent list being changed here: { id, employee, submittedAt, week }; the board is left alone meanwhile
+  let openList = null; // which sent list is opened in "Sent lists"
   let view = 'order';
   const tiles = new Map(); // key -> tile element
 
@@ -179,12 +181,13 @@
   const pending = new Set(); // lines changed here and not saved yet
   let noteDirty = false, syncTimer = null, saving = 0;
   function queueSave(key) {
+    if (editing) return; // changes to a sent list are saved with "Save changes"
     if (key) pending.add(key); else noteDirty = true;
     clearTimeout(syncTimer); syncTimer = setTimeout(flush, 400);
   }
   const lineFor = (k) => {
     const l = cart[k];
-    return k.startsWith('custom:') ? { name: l?.name || k.slice(7), unit: l?.unit, qty: l?.qty || 0, note: l?.note } : { itemId: k, qty: l?.qty || 0, note: l?.note };
+    return k.startsWith('custom:') ? { name: l?.name || k.slice(7), unit: l?.unit, qty: l?.qty || 0, note: l?.note, by: l?.by } : { itemId: k, qty: l?.qty || 0, note: l?.note, by: l?.by };
   };
   async function flush() {
     clearTimeout(syncTimer); syncTimer = null;
@@ -198,7 +201,7 @@
     finally { saving--; }
   }
   async function refreshBoard(replace = false) {
-    if (!replace && (pending.size || noteDirty || saving)) return;
+    if (editing || (!replace && (pending.size || noteDirty || saving))) return;
     try {
       const b = await api('/api/board?' + new URLSearchParams({ r: RID, week, code: $('code').value.trim() }));
       applyBoard(b, replace);
@@ -206,7 +209,7 @@
   }
   /** Show what's on the server, keeping changes made here that aren't saved yet. */
   function applyBoard(b, replace = false) {
-    if (b.week !== week) return;
+    if (b.week !== week || editing) return;
     const { lines, ...rest } = b;
     const newlySent = rest.sentAt && rest.sentAt !== board.sentAt && board.week === b.week;
     board = rest;
@@ -231,7 +234,7 @@
     const it = catalog.find(i => i.id === key);
     return it ? { name: it.name, unit: it.unit, category: it.category } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by staff' };
   };
-  const unsent = () => (Object.keys(cart).length > 0 || !!board.note) && (!board.sentAt || board.updatedAt > board.sentAt);
+  const sentListOf = (id) => myLists.find(l => l.id === id);
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const fmtTime = (t) => new Date('2000-01-01T' + t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
@@ -241,7 +244,7 @@
     qty = Math.max(0, Math.round(qty * 100) / 100);
     const wasNew = !cart[key] && qty > 0;
     if (!qty) delete cart[key];
-    else cart[key] = { ...(cart[key] || base), qty, by: myName() };
+    else cart[key] = { ...(cart[key] || base), qty, by: (editing && cart[key]?.by) || myName() };
     queueSave(key);
     if (key.startsWith('custom:') && (wasNew || !qty)) buildCatalog(); else updateTile(key, true);
     updateBar(true); updateCats(); renderCart();
@@ -358,7 +361,8 @@
   function updateBar(animate) {
     const n = Object.keys(cart).length;
     $('cartN').textContent = n;
-    $('count').textContent = n ? `${n} item${n > 1 ? 's' : ''} on the board` : 'Tap items as they run low';
+    $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} on the board` : 'Tap items as they run low';
+    $('reviewBtn').textContent = editing ? 'Review & save →' : 'Review & send →';
     if (animate) bump($('cartIco'));
   }
 
@@ -377,15 +381,21 @@
   function renderCart() {
     const keys = Object.keys(cart);
     const before = shownKeys; shownKeys = new Set(keys);
-    $('sheetTitle').textContent = keys.length ? `Board · ${keys.length} item${keys.length > 1 ? 's' : ''}` : 'Board';
-    const sentNote = board.sentAt ? (unsent()
-      ? el('div', { className: 'sent-note warn', textContent: `Sent by ${board.sentBy} ${fmtWhen(board.sentAt)}, but changed since. Send again so the owner gets the changes.` })
-      : el('div', { className: 'sent-note', textContent: `✓ Sent to the owner by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anyone can still add things and send again.` })) : '';
-    $('sheetWeek').replaceChildren('📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board', sentNote);
-    $('submitBtn').textContent = !board.sentAt ? 'Send board to the owner' : unsent() ? 'Send the changes to the owner' : 'Send again';
+    const n = keys.length ? ` · ${keys.length} item${keys.length > 1 ? 's' : ''}` : '';
+    if (editing) {
+      $('sheetTitle').textContent = 'Editing sent list' + n;
+      $('sheetWeek').replaceChildren(el('div', { className: 'sent-note warn' }, `✏️ List sent by ${editing.employee}, ${fmtWhen(editing.submittedAt)}. Add or change items, then save. `,
+        el('button', { className: 'ghost', textContent: 'Cancel', style: 'padding:2px 8px', onclick: cancelEdit })));
+      $('submitBtn').textContent = 'Save changes to this list';
+    } else {
+      $('sheetTitle').textContent = 'Board' + n;
+      $('sheetWeek').replaceChildren('📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board',
+        board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
+      $('submitBtn').textContent = 'Send board to the owner';
+    }
     const body = $('sheetBody');
     if (!keys.length) {
-      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: 'The board is empty. When something is running low, tap it to add it here.' })));
+      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: editing ? 'This list is empty. Tap items to add them.' : 'The board is empty. When something is running low, tap it to add it here.' })));
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
@@ -420,7 +430,7 @@
     document.body.dataset.view = v;
     $('status').classList.toggle('hidden', v === 'history'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-    if (v === 'history') renderHistory();
+    if (v === 'history') { renderHistory(); loadMyLists(); }
     window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
   }
 
@@ -440,18 +450,28 @@
     const od = board.orderDay;
     if (od) kids.push(el('div', { className: 'banner order-day' }, el('b', { textContent: `🗓 Order day: ${DAYS[od.day]} at ${fmtTime(od.time)}` }),
       el('div', { className: 'muted', textContent: 'Add things to the board as they run low. It goes to the owner automatically then, or tap "Send" any time.' })));
-    if (board.sentAt) kids.push(el('div', { className: 'banner sent-banner ' + (unsent() ? 'warn' : 'ok') },
-      el('div', {}, el('b', { textContent: unsent() ? '✏️ Changed since it was sent' : `✓ Sent to the owner` }),
-        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}` })),
-      el('button', { className: 'chip', textContent: unsent() ? 'Send changes' : '👁 Review', onclick: openSheet })));
+    if (editing) {
+      $('status').replaceChildren(el('div', { className: 'banner sent-banner warn' },
+        el('div', {}, el('b', { textContent: '✏️ Editing a sent list' }),
+          el('div', { className: 'muted', textContent: `Sent by ${editing.employee}, ${fmtWhen(editing.submittedAt)}. Tap items to add more, then save.` })),
+        el('div', { className: 'row shrink', style: 'gap:6px' },
+          el('button', { className: 'chip', textContent: 'Cancel', onclick: cancelEdit }),
+          el('button', { className: 'primary', textContent: 'Save', style: 'border-radius:999px;padding:6px 14px', onclick: openSheetOrSave }))));
+      return;
+    }
+    if (board.sentAt && !Object.keys(cart).length) kids.push(el('div', { className: 'banner sent-banner ok' },
+      el('div', {}, el('b', { textContent: '✓ Sent to the owner' }),
+        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The board is clear for what's needed next.` })),
+      el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } })));
     $('status').replaceChildren(...kids);
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
   function copyList(sub) {
+    if (editing) return toast('Save or cancel the list you are editing first');
     if (!myName()) return askName();
     const add = sub.items.filter(l => !(l.itemId && !catalog.some(i => i.id === l.itemId)) && !cart[keyOf(l)]);
     if (!add.length) return toast('Everything from that list is already on the board');
-    if (!confirm(`Add ${add.length} item${add.length > 1 ? 's' : ''} from the week of ${fmtWeek(sub.week)} to the board?`)) return;
+    if (!confirm(`Add ${add.length} item${add.length > 1 ? 's' : ''} from the list sent ${fmtWhen(sub.submittedAt)} to the board?`)) return;
     for (const l of add) {
       const k = keyOf(l);
       cart[k] = l.itemId ? { itemId: l.itemId, qty: l.qty, note: '', by: myName() } : { name: l.name, unit: l.unit, qty: l.qty, note: '', by: myName() };
@@ -460,26 +480,74 @@
     flush(); resetAll(); showView('order'); bump($('cartIco'));
     toast(`Added ${add.length} item${add.length > 1 ? 's' : ''} to the board`);
   }
+  // ---------- changing a list that was already sent ----------
+  function startEdit(l) {
+    if (!myName()) return askName();
+    flush();
+    editing = { id: l.id, employee: l.employee, submittedAt: l.submittedAt, week: l.week };
+    cart = {};
+    for (const it of l.items) {
+      if (it.itemId && !catalog.some(i => i.id === it.itemId)) continue;
+      cart[keyOf(it)] = it.itemId ? { itemId: it.itemId, qty: it.qty, note: it.note || '', by: it.by || '' } : { name: it.name, unit: it.unit, qty: it.qty, note: it.note || '', by: it.by || '' };
+    }
+    $('note').value = l.note || '';
+    document.body.classList.add('editing');
+    resetAll(); showView('order'); renderStatus();
+    toast('Tap items to add more, then press Save');
+  }
+  function endEdit() {
+    editing = null; document.body.classList.remove('editing');
+    cart = {}; resetAll(); renderStatus(); refreshBoard(true);
+  }
+  function cancelEdit() { closeSheet(); endEdit(); toast('Changes not saved'); }
+  const openSheetOrSave = () => (wide.matches ? saveEdit() : openSheet());
+  async function saveEdit() {
+    const items = Object.keys(cart).map(lineFor);
+    if (!items.length && !$('note').value.trim()) return toast('The list is empty. Add something, or press Cancel.');
+    $('submitBtn').disabled = true;
+    try {
+      await api('/api/sent/update', { method: 'POST', body: JSON.stringify({ restaurant: RID, id: editing.id, items, note: $('note').value, employee: myName(), code: $('code').value.trim() }) });
+      const id = editing.id;
+      closeSheet(); endEdit();
+      await loadMyLists();
+      openList = id; showView('history');
+      toast('List updated. The owner sees the changes.');
+    } catch (e) { toast(e.message); }
+    finally { $('submitBtn').disabled = false; }
+  }
+
+  /** Sent lists: one row per list, newest first; tap a row to open it. */
   function renderHistory() {
     const box = $('history');
     const back = el('button', { className: 'chip', textContent: '← Back to the board', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
     const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 Sent lists' }),
-      el('p', { className: 'muted', textContent: 'What was sent to the owner for this restaurant.' }));
+      el('p', { className: 'muted', textContent: 'Everything sent to the owner for this restaurant, newest first. Tap a list to open it.' }));
     if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: 'Nothing has been sent yet.' }))); return; }
-    box.replaceChildren(head, ...myLists.map((l, i) => {
+    const rows = myLists.map((l) => {
       const editable = l.week >= config.firstWeek;
-      const tag = l.week === config.nextWeek ? 'Next week' : l.week === config.firstWeek ? 'This week' : l.week > config.nextWeek ? 'Upcoming' : 'Past';
-      const changed = l.updatedAt !== l.submittedAt ? ` · changed ${fmtWhen(l.updatedAt)}` : '';
-      return el('div', { className: 'card hist' + (editable ? '' : ' past'), style: `animation-delay:${i * 50}ms` },
-        el('div', { className: 'row', style: 'align-items:flex-start' },
-          el('div', {}, el('b', { textContent: 'Week of ' + fmtWeek(l.week) + ' ' }), el('span', { className: 'tag ' + tag.toLowerCase().replace(' ', '-'), textContent: tag }),
-            el('div', { className: 'muted', textContent: `Sent ${fmtWhen(l.submittedAt)}${changed} · ${l.items.length} item${l.items.length === 1 ? '' : 's'}` })),
-          el('div', { className: 'row shrink', style: 'gap:6px;flex-wrap:wrap;justify-content:flex-end' },
-            editable && l.week !== week ? el('button', { className: 'primary', textContent: '📝 Open board', onclick: () => { setWeek(l.week); showView('order'); } }) : null,
-            l.week < week ? el('button', { textContent: '↻ Add to board', onclick: () => copyList(l) }) : null)),
-        el('ul', { className: 'hist-items' }, ...l.items.map(it => el('li', {}, el('span', { textContent: it.name }), el('b', { textContent: `${fmtQty(it.qty)} ${it.unit}` }), it.note ? el('i', { textContent: it.note }) : null))),
-        l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null);
-    }));
+      const open = openList === l.id;
+      const n = l.items.length;
+      const head = el('button', { className: 'sl-head', ariaExpanded: String(open), onclick: () => { openList = open ? null : l.id; renderHistory(); } },
+        el('span', { className: 'sl-date' }, el('b', { textContent: fmtWhen(l.submittedAt) }), el('small', { textContent: 'For the week of ' + fmtWeek(l.week) })),
+        el('span', { className: 'sl-who' }, el('span', { className: 'sl-av', textContent: (l.employee || '?').trim()[0].toUpperCase() }), el('span', { textContent: l.employee })),
+        el('span', { className: 'sl-n', textContent: `${n} item${n === 1 ? '' : 's'}` }),
+        el('span', { className: 'sl-chev', ariaHidden: 'true', textContent: '›' }));
+      const row = el('div', { className: 'sl' + (open ? ' open' : '') + (editable ? '' : ' past') }, head);
+      if (open) {
+        row.append(el('div', { className: 'sl-body' },
+          l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px', textContent: `Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
+          el('table', { className: 'sl-items' }, el('tbody', {}, ...l.items.map(it => el('tr', {},
+            el('td', {}, it.name, (it.note || (it.by && it.by !== l.employee)) ? el('small', { textContent: [it.note, it.by && it.by !== l.employee ? 'added by ' + it.by : ''].filter(Boolean).join(' · ') }) : null),
+            el('td', { className: 'q', textContent: `${fmtQty(it.qty)} ${it.unit}` }))))),
+          l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
+          el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
+            editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: 'This week is over, so it can’t be changed.' }),
+            el('button', { className: 'shrink', textContent: '↻ Add these to the board', onclick: () => copyList(l) }))));
+      }
+      return row;
+    });
+    box.replaceChildren(head, el('div', { className: 'card sl-list' }, ...rows));
+    if (openList) box.querySelector('.sl.open')?.scrollIntoView({ block: 'nearest' });
   }
 
   // ---------- which week the list is for ----------
@@ -497,6 +565,7 @@
     w = mondayOf(w);
     if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
     if (w === week) return;
+    if (editing) endEdit();
     flush();
     applyWeek(w);
     localStorage.setItem(WEEK_KEY, week);
@@ -516,15 +585,16 @@
     const see = el('button', { textContent: '📋 Sent lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
     const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
     overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: 'Board sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') + ' for' : 'The note for'} the week of ${fmtWeek(week)} went to the owner. Anyone can still add to the board and send again.` }), ok, see));
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the board is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }), ok, see));
     ok.addEventListener('click', () => overlay.remove());
-    see.addEventListener('click', () => { overlay.remove(); showView('history'); });
+    see.addEventListener('click', () => { overlay.remove(); openList = board.sentId || null; showView('history'); });
     document.body.append(overlay); ok.focus();
   }
 
   async function submit() {
     const employee = myName();
     if (!employee) return askName();
+    if (editing) return saveEdit();
     const n = Object.keys(cart).length;
     if (!n && !$('note').value.trim()) return toast('The board is empty');
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';
@@ -596,8 +666,17 @@
     await refreshBoard(true);
     await loadMyLists();
     // Keep the board up to date with what others add.
-    setInterval(() => { if (document.visibilityState === 'visible') refreshBoard(); }, 15000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBoard(); else flush(); });
+    const sync = async () => {
+      // The app was updated: load the new version (unless something here isn't saved yet).
+      try {
+        const c = await api('/api/config?r=' + encodeURIComponent(RID));
+        if (c.version !== config.version && !editing && !pending.size && !noteDirty) { await flush(); location.reload(); return; }
+      } catch {}
+      refreshBoard();
+      if (view === 'history' && !editing) loadMyLists();
+    };
+    setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 15000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else flush(); });
     window.addEventListener('pagehide', flush);
 
     let searchTimer;
@@ -624,6 +703,7 @@
     });
     $('clearBtn').addEventListener('click', async () => {
       closeSide();
+      if (editing) return toast('Save or cancel the list you are editing first');
       if (!Object.keys(cart).length) return toast('The board is already empty');
       if (!myName()) return askName();
       if (!confirm('Clear the whole board? This removes it for everyone at this restaurant.')) return;
