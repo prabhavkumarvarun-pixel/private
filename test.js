@@ -163,6 +163,25 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
     assert.strictEqual((await fetch(base + '/xyz')).status, 404);
     assert.notStrictEqual((await fetch(base + '/..%2fserver.js')).status, 200);
 
+    // ---- an open page with an old item id still saves (found by name); About can be changed ----
+    {
+      const wk = cfg.nextWeek;
+      const it = (await call('/api/catalog?r=kce')).body.items[5];
+      const v1 = (await call('/api/config?r=kce')).body.catalogVersion;
+      assert.ok(v1, 'config has a catalog version');
+      let r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ itemId: 'oldid0000000', name: it.name, qty: 3 }] });
+      assert.strictEqual(r.status, 200);
+      assert.strictEqual(r.body.lines.find((l) => l.itemId === it.id)?.qty, 3, 'stale id saved by name');
+      assert.strictEqual(r.body.catalogVersion, v1);
+      r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ itemId: it.id, qty: 0 }] });
+      assert.ok(!r.body.lines.some((l) => l.itemId === it.id));
+      assert.strictEqual((await call('/api/admin/about', { method: 'PUT', body: JSON.stringify({ founder: 'Test Founder' }) })).status, 401);
+      r = await call('/api/admin/about', { method: 'PUT', headers: admin, body: JSON.stringify({ founder: 'Test Founder', contact: 'a@b.c' }) });
+      assert.strictEqual(r.body.about.founder, 'Test Founder');
+      assert.ok(r.body.about.app.length > 20, 'default app text kept');
+      assert.strictEqual((await call('/api/config')).body.about.contact, 'a@b.c');
+      assert.strictEqual((await call('/api/admin/check', { headers: admin })).body.storageBroken, false);
+    }
     // Restarting keeps everything and doesn't add the starter list twice
     // ---- the board: one shared list per restaurant and week ----
     {

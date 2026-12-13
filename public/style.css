@@ -409,3 +409,12 @@ td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-n
 td.num.over { color: #b3261e; }
 td.num.under { color: var(--ok); }
 tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums; }
+
+/* About */
+.view-tabs button[data-view="about"] { flex: 0 0 auto; padding-inline: 12px; }
+.about h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.about p { margin: 0 0 8px; line-height: 1.5; }
+.about-list { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.founder { display: flex; gap: 12px; align-items: flex-start; }
+.founder-pic { flex: 0 0 48px; height: 48px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 1.05rem; }
+.founder b { display: block; margin: 2px 0 4px; }

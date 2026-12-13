@@ -48,7 +48,9 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | `PORT`       | Port to listen on                                             | `3000`   |
 | `DATA_DIR`   | Folder where everything is saved (`data.json`)                | `./data` |
 
-All data lives in one file, `data.json`: in the Railway volume when one is attached, otherwise in `data/`. **Without a volume, Railway erases it on every restart or update**; the owner page shows a red warning when that's the case. Back up that file and you've backed up everything.
+All data lives in one file, `data.json`: in the Railway volume when one is attached, otherwise in `data/`. **Without a volume, Railway erases it on every restart or update**; the owner page shows a red warning when that's the case. Back up that file and you've backed up everything. If the file can't be written (for example a volume that isn't writable), the owner page shows a second red warning and staff see "Not saved yet"; their changes stay on their phone and are retried.
+
+An **About** page (ℹ️ in the staff menu) describes the app and its founder. The owner changes the text under **About** on the owner page.
 
 ## Single sign-on with Okta (optional)
 

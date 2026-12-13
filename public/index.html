@@ -41,6 +41,9 @@
       <h3>Categories</h3>
       <div id="sideCats"></div>
     </div>
+    <nav class="side-sec side-nav" aria-label="About">
+      <button data-view="about">ℹ️ <span>About</span></button>
+    </nav>
   </aside>
 
   <!-- Middle: items, or your sent lists -->
@@ -51,6 +54,7 @@
       <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
       <button data-view="order" class="active">📝 Board</button>
       <button data-view="history">📋 Sent lists <span class="n hist-n hidden"></span></button>
+      <button data-view="about" class="shrink" aria-label="About">ℹ️ About</button>
     </div>
     <div id="status"></div>
 
@@ -66,6 +70,7 @@
     </div>
 
     <div id="history" class="hidden"></div>
+    <div id="about" class="hidden"></div>
   </main>
 
   <!-- Right: your list (a slide-up panel on phones) -->
@@ -188,25 +193,58 @@
   }
   const lineFor = (k) => {
     const l = cart[k];
-    return k.startsWith('custom:') ? { name: l?.name || k.slice(7), unit: l?.unit, qty: l?.qty || 0, note: l?.note, by: l?.by } : { itemId: k, qty: l?.qty || 0, note: l?.note, by: l?.by };
+    // The name goes along too, so the server still finds the item if its id changed.
+    return k.startsWith('custom:') ? { name: l?.name || k.slice(7), unit: l?.unit, qty: l?.qty || 0, note: l?.note, by: l?.by } : { itemId: k, name: catalog.find(i => i.id === k)?.name, qty: l?.qty || 0, note: l?.note, by: l?.by };
   };
   async function flush() {
     clearTimeout(syncTimer); syncTimer = null;
     if (!pending.size && !noteDirty) return;
-    const lines = [...pending].map(lineFor); pending.clear();
-    const body = { restaurant: RID, week, employee: myName(), code: $('code').value.trim(), lines };
-    if (noteDirty) { body.note = $('note').value; noteDirty = false; }
-    saving++;
-    try { applyBoard(await api('/api/board', { method: 'POST', body: JSON.stringify(body) })); }
-    catch (e) { toast('Not saved: ' + e.message); }
+    const keys = [...pending], hadNote = noteDirty;
+    const body = { restaurant: RID, week, employee: myName(), code: $('code').value.trim(), lines: keys.map(lineFor) };
+    if (noteDirty) body.note = $('note').value;
+    pending.clear(); noteDirty = false;
+    saving++; rev++;
+    let b = null;
+    try { b = await api('/api/board', { method: 'POST', body: JSON.stringify(body) }); }
+    catch (e) {
+      // Keep what was added here and try again shortly: nothing disappears because of a bad connection.
+      keys.forEach(k => pending.add(k)); noteDirty ||= hadNote;
+      toast('Not saved yet (' + (e instanceof TypeError ? 'no connection' : e.message.replace(/\.$/, '')) + '). Trying again…');
+      clearTimeout(syncTimer); syncTimer = setTimeout(flush, 5000);
+    }
     finally { saving--; }
+    if (b) { await checkCatalog(b.catalogVersion); applyBoard(b); }
   }
+  let rev = 0; // goes up with every change saved from here, so older answers from the server are ignored
   async function refreshBoard(replace = false) {
     if (editing || (!replace && (pending.size || noteDirty || saving))) return;
+    const started = rev;
     try {
       const b = await api('/api/board?' + new URLSearchParams({ r: RID, week, code: $('code').value.trim() }));
+      if (!replace && (rev !== started || pending.size || noteDirty || saving)) return; // something changed meanwhile
+      await checkCatalog(b.catalogVersion);
       applyBoard(b, replace);
     } catch (e) { if (replace) toast(e.message); }
+  }
+  /** The owner changed the item list (or the server started again): load it again before showing the board. */
+  let catalogVer = null;
+  async function checkCatalog(v) {
+    if (!v || v === catalogVer) return;
+    const first = catalogVer === null; catalogVer = v;
+    if (first) return;
+    try {
+      const oldName = new Map(catalog.map(i => [i.id, i.name.toLowerCase()]));
+      catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
+      const names = new Map(catalog.map(i => [i.name.toLowerCase(), i.id]));
+      // Lines still using an old id move to the item's current id.
+      for (const k of Object.keys(cart)) {
+        if (k.startsWith('custom:') || catalog.some(i => i.id === k)) continue;
+        const old = cart[k]; delete cart[k];
+        const nk = names.get(oldName.get(k) || '');
+        if (nk) cart[nk] = { ...old, itemId: nk };
+      }
+      buildCatalog();
+    } catch {}
   }
   /** Show what's on the server, keeping changes made here that aren't saved yet. */
   function applyBoard(b, replace = false) {
@@ -452,11 +490,35 @@
     view = v;
     $('order').classList.toggle('hidden', v !== 'order');
     $('history').classList.toggle('hidden', v !== 'history');
+    $('about').classList.toggle('hidden', v !== 'about');
     document.body.dataset.view = v;
-    $('status').classList.toggle('hidden', v === 'history'); // the sent-lists page already shows it
+    $('status').classList.toggle('hidden', v !== 'order'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
     if (v === 'history') { renderHistory(); loadMyLists(); }
+    if (v === 'about') renderAbout();
     window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
+  }
+
+  // ---------- about the app and its founder (the owner can change the text) ----------
+  function renderAbout() {
+    const a = config?.about || {};
+    const paras = (t) => String(t || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p }));
+    const initials = (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+    $('about').replaceChildren(
+      el('div', { className: 'card about' },
+        el('h2', { textContent: 'About this app' }),
+        ...paras(a.app),
+        el('ul', { className: 'about-list' },
+          el('li', { textContent: '📝 One shared board per restaurant, instead of the kitchen whiteboard' }),
+          el('li', { textContent: '📅 Sent to the owner automatically on order day' }),
+          el('li', { textContent: '📋 Every sent list kept, and can be edited or sent on WhatsApp' }),
+          el('li', { textContent: '📱 Made for phones first' }))),
+      a.founder || a.founderBio ? el('div', { className: 'card about' },
+        el('h2', { textContent: 'Founder' }),
+        el('div', { className: 'founder' },
+          initials ? el('span', { className: 'founder-pic', textContent: initials, 'aria-hidden': 'true' }) : null,
+          el('div', {}, el('b', { textContent: a.founder || '' }), ...paras(a.founderBio))),
+        a.contact ? el('p', { className: 'muted' }, 'Contact: ', /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null) : null);
   }
 
   // ---------- lists already sent ----------
@@ -727,6 +789,7 @@
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: loginUrl(), textContent: 'Sign in with Okta' })));
     }
     config = await api('/api/config?r=' + encodeURIComponent(RID));
+    catalogVer = config.catalogVersion || null;
     // Next week's board, unless they picked another week that hasn't passed yet.
     const picked = localStorage.getItem(WEEK_KEY);
     week = picked && picked > config.nextWeek && picked <= config.lastWeek ? picked : config.nextWeek;

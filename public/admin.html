@@ -34,6 +34,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
 
@@ -55,6 +56,7 @@
       <button data-tab="spend">Weekly spend</button>
       <button data-tab="items">Manage items</button>
       <button data-tab="share">Order day &amp; links</button>
+      <button data-tab="about">About</button>
     </div>
 
     <!-- Shopping list -->
@@ -119,6 +121,19 @@
       <div class="card" id="orderDayBox"></div>
       <div class="card" id="shareBox"></div>
     </section>
+
+    <!-- About -->
+    <section id="tab-about" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0">About the app</h2>
+        <p class="muted">Staff see this under ℹ️ About on their page.</p>
+        <label>About this app<textarea id="abApp" rows="4"></textarea></label>
+        <label>Founder name<input id="abFounder" maxlength="80"></label>
+        <label>About the founder<textarea id="abBio" rows="4"></textarea></label>
+        <label>Contact (optional, e.g. an email)<input id="abContact" maxlength="120"></label>
+        <div class="row" style="margin-top:10px"><span></span><button class="primary shrink" id="abSave">Save</button></div>
+      </div>
+    </section>
   </div>
 </main>
 
@@ -175,6 +190,7 @@
       $('login').classList.add('hidden'); $('app').classList.remove('hidden');
       $('pinWarn').classList.toggle('hidden', !r.defaultPin);
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
+      $('storageBroken').classList.toggle('hidden', !r.storageBroken);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadWeeks(); await loadItems();
     } catch (e) { $('loginErr').textContent = e.message; }
@@ -478,9 +494,20 @@
   document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
-    for (const t of ['list', 'people', 'spend', 'items', 'share']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    for (const t of ['list', 'people', 'spend', 'items', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
+    if (tab === 'about') loadAbout().catch(e => toast(e.message));
   }));
+  async function loadAbout() {
+    const { about: a = {} } = await (await fetch('/api/config')).json();
+    $('abApp').value = a.app || ''; $('abFounder').value = a.founder || ''; $('abBio').value = a.founderBio || ''; $('abContact').value = a.contact || '';
+  }
+  $('abSave').addEventListener('click', async () => {
+    try {
+      await api('/api/admin/about', { method: 'PUT', body: JSON.stringify({ app: $('abApp').value, founder: $('abFounder').value, founderBio: $('abBio').value, contact: $('abContact').value }) });
+      toast('Saved. Staff see it under ℹ️ About.');
+    } catch (e) { toast(e.message); }
+  });
   $('printBtn').addEventListener('click', () => window.print());
   $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });
   $('waBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(listText()), '_blank', 'noopener'));

@@ -61,6 +61,20 @@ const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 /** Who a list belongs to: the Okta email when signed in, otherwise the typed name. */
 const ownerKey = (s) => s.employeeKey || s.employee.toLowerCase();
 function newId() { return crypto.randomBytes(6).toString('hex'); }
+/** Built-in items get an id from their name, so it stays the same if the data file is ever started again. */
+const seedId = (name) => crypto.createHash('sha1').update('item:' + name.toLowerCase()).digest('hex').slice(0, 12);
+/** Changes whenever the item list changes, so open pages know to load it again. */
+function catalogVersion() {
+  const h = crypto.createHash('sha1');
+  for (const i of db.items) if (i.active) h.update(`${i.id}|${i.name}|${i.unit}|${i.category}|${i.restaurants.join(',')}\n`);
+  return h.digest('hex').slice(0, 12);
+}
+const DEFAULT_ABOUT = {
+  app: 'Supply List replaces the kitchen whiteboard. Everyone adds what is running low to one shared board from their phone, and on order day the list goes to the owner automatically, sorted and ready for shopping. No more photos of the whiteboard, lost messages or forgotten items.',
+  founder: 'Prabhav Kumar Varun',
+  founderBio: 'Restaurant owner (CB and KCE). Built this app to take the weekly supply list off paper and save the team time every week.',
+  contact: '',
+};
 
 function safeEqual(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -77,13 +91,26 @@ function load() {
     if (e.code !== 'ENOENT') throw e;
     db = {};
   }
-  if (migrate()) save();
+  if (migrate()) { try { save(); } catch {} }
+}
+/** True when the data file can be written (checked at start and on the owner page). */
+function storageWritable() {
+  try { save(); return true; } catch { return false; }
 }
 function save() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DATA_FILE); // atomic replace, so a crash never leaves half a file
+  const text = JSON.stringify(db, null, 2);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = DATA_FILE + '.tmp';
+    fs.writeFileSync(tmp, text);
+    // Atomic replace, so a crash never leaves half a file. Some disks refuse renames: then write directly.
+    try { fs.renameSync(tmp, DATA_FILE); } catch { fs.writeFileSync(DATA_FILE, text); fs.rmSync(tmp, { force: true }); }
+  } catch (e) {
+    console.error(`Could not save ${DATA_FILE}:`, e.message);
+    const err = new Error('The server could not save. Ask the owner to check the storage (volume) on Railway.');
+    err.status = 500;
+    throw err;
+  }
 }
 
 /**
@@ -93,7 +120,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {};
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.about ||= { ...DEFAULT_ABOUT };
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -130,7 +157,7 @@ function migrate() {
       for (const [name, unit] of list) {
         const same = db.items.find((i) => i.active && sameName(i.name, name));
         if (same) same.restaurants = [...new Set([...same.restaurants, ...ids])];
-        else db.items.push({ id: newId(), name, category, unit, restaurants: ids, active: true });
+        else db.items.push({ id: db.items.some((i) => i.id === seedId(name)) ? newId() : seedId(name), name, category, unit, restaurants: ids, active: true });
       }
     }
     db.starterAdded = true;
@@ -143,7 +170,7 @@ function migrate() {
       for (const [name, unit] of list) {
         const same = db.items.find((i) => i.active && sameName(i.name, name));
         if (same) same.restaurants = [...new Set([...same.restaurants, ...ids])];
-        else db.items.push({ id: newId(), name, category, unit, restaurants: ids, active: true });
+        else db.items.push({ id: db.items.some((i) => i.id === seedId(name)) ? newId() : seedId(name), name, category, unit, restaurants: ids, active: true });
       }
     }
     db.extraItemsAdded = true;
@@ -186,6 +213,12 @@ function readBody(req) {
 
 // ---------- lists ----------
 /** Turn what a staff member sent into clean lines, trusting the item list for names and units. */
+/** The item a line is for. An old page may still use an earlier id: then find it by its name. */
+function findItem(raw, rid, activeOnly = true) {
+  const ok = (i) => i.restaurants.includes(rid) && (!activeOnly || i.active);
+  const name = cleanStr(raw?.name, 80);
+  return db.items.find((i) => i.id === raw.itemId && ok(i)) || (name && db.items.find((i) => i.active && ok(i) && sameName(i.name, name))) || null;
+}
 function normaliseLines(lines, restaurantId, defaultBy = '') {
   if (!Array.isArray(lines)) return [];
   const out = new Map();
@@ -195,7 +228,7 @@ function normaliseLines(lines, restaurantId, defaultBy = '') {
     const note = cleanStr(raw?.note, 200);
     const by = cleanStr(raw?.by, 60) || defaultBy;
     if (raw?.itemId) {
-      const item = db.items.find((i) => i.id === raw.itemId && i.restaurants.includes(restaurantId));
+      const item = findItem(raw, restaurantId, false);
       if (!item) continue;
       out.set(item.id, { itemId: item.id, name: item.name, category: item.category, unit: item.unit, qty, note, ...(by && { by }) });
     } else {
@@ -307,6 +340,7 @@ function boardOut(rid, week) {
     note: b?.note || '', noteBy: b?.noteBy || '', updatedAt: b?.updatedAt || null,
     sentAt: b?.sentAt || null, sentBy: b?.sentBy || null, sentId: b?.sentId || null,
     orderDay: db.orderDays[rid] || null,
+    catalogVersion: catalogVersion(),
     whatsapp: db.whatsapp[rid] || null, // the owner's WhatsApp number for this restaurant's lists
   };
 }
@@ -322,7 +356,7 @@ function changeBoard(rid, week, by, { lines, note, clear }) {
     if (!(qty >= 0) || qty > 100000) continue;
     let key, line;
     if (raw?.itemId) {
-      const item = db.items.find((i) => i.id === raw.itemId && i.active && i.restaurants.includes(rid));
+      const item = findItem(raw, rid);
       if (!item) continue;
       key = item.id; line = { itemId: item.id, name: item.name, category: item.category, unit: item.unit };
     } else {
@@ -411,7 +445,7 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/config') {
     // With an order day set, staff start on the board for the next order still to be made.
     const rid = findRestaurant(url.searchParams.get('r'))?.id;
-    return send(res, 200, { version: VERSION, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
+    return send(res, 200, { version: VERSION, catalogVersion: catalogVersion(), about: db.about, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
     return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
@@ -550,7 +584,7 @@ async function api(req, res, url) {
   /** Which restaurants an item is for, from the owner's ticks. */
   const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter(Boolean))] : null);
 
-  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT });
+  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable() });
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
     const rids = restaurantsIn(view);
@@ -600,6 +634,13 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/admin/spend') {
     if (!needView()) return;
     return send(res, 200, { restaurants: restaurantsIn(view).map((r) => ({ id: r, name: restaurantName(r) })), weeks: weeklySpend(restaurantsIn(view)) });
+  }
+  if (m === 'PUT' && p === '/api/admin/about') {
+    for (const [k, max] of [['app', 1500], ['founder', 80], ['founderBio', 1500], ['contact', 120]]) {
+      if (k in body) db.about[k] = String(body[k] ?? '').trim().slice(0, max);
+    }
+    save();
+    return send(res, 200, { about: db.about });
   }
   if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays, whatsapp: db.whatsapp });
   if (m === 'PUT' && p === '/api/admin/whatsapp') {
@@ -748,6 +789,7 @@ if (require.main === module) {
     }
     if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
     console.log(`  Data file: ${DATA_FILE}`);
+    if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
   });
 }
