@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js"
+    "test": "node test.js && node test-sso.js"
   },
   "engines": { "node": ">=18" },
   "license": "UNLICENSED",

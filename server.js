@@ -10,11 +10,13 @@
  *   ADMIN_PIN   PIN for the owner page (default 1234; change it!)
  *   STAFF_CODE  optional code staff must enter to submit (blank = none)
  *   DATA_DIR    where data.json is kept (default ./data)
+ * Okta single sign-on settings are described in auth.js.
  */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const auth = require('./auth');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
@@ -78,6 +80,8 @@ function nextWeekStart(now = new Date()) {
 const isWeek = (w) => typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w);
 const cleanStr = (s, max = 100) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+/** Who a list belongs to: the Okta email when signed in, otherwise the typed name. */
+const ownerKey = (s) => s.employeeKey || s.employee.toLowerCase();
 
 function safeEqual(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -175,27 +179,48 @@ async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
 
+  const user = auth.getUser(req);
+
+  // Requests that change data must be JSON. Browsers can't send that from another
+  // site without permission, so sign-in cookies can't be misused (CSRF).
+  if (m !== 'GET' && m !== 'HEAD' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+    return fail(res, 415, 'Expected JSON');
+  }
+
   // Public (staff) endpoints
   if (m === 'GET' && p === '/api/config') {
-    return send(res, 200, { nextWeek: nextWeekStart(), needsStaffCode: !!STAFF_CODE });
+    return send(res, 200, { nextWeek: nextWeekStart(), needsStaffCode: !!STAFF_CODE && !user });
   }
+  if (m === 'GET' && p === '/api/me') {
+    return send(res, 200, {
+      sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin(), adminUsesOkta: auth.usesOktaForAdmin(),
+      user, isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
+    });
+  }
+  if (!p.startsWith('/api/admin/') && auth.staffNeedsLogin() && !user) {
+    return send(res, 401, { error: 'Please sign in', login: true });
+  }
+  // With Okta, the staff code isn't needed: the sign-in already proves who they are.
+  const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
   if (m === 'GET' && p === '/api/catalog') {
     return send(res, 200, { items: db.items.filter((i) => i.active).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
   }
   if (m === 'GET' && p === '/api/my-list') {
-    const employee = cleanStr(url.searchParams.get('employee'), 60);
+    const employee = user ? user.name : cleanStr(url.searchParams.get('employee'), 60);
     const week = url.searchParams.get('week');
-    if (STAFF_CODE && !safeEqual(url.searchParams.get('code') || '', STAFF_CODE)) return fail(res, 403, 'Wrong staff code');
+    if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
     if (!employee || !isWeek(week)) return fail(res, 400, 'Name and week are required');
-    const mine = db.submissions.filter((s) => sameName(s.employee, employee));
+    const key = user ? user.email : employee.toLowerCase();
+    const mine = db.submissions.filter((s) => ownerKey(s) === key);
     const current = mine.find((s) => s.week === week) || null;
     const previous = mine.filter((s) => s.week < week).sort((a, b) => b.week.localeCompare(a.week))[0] || null;
     return send(res, 200, { current, previous });
   }
   if (m === 'POST' && p === '/api/submit') {
     const body = await readBody(req);
-    if (STAFF_CODE && !safeEqual(body.code || '', STAFF_CODE)) return fail(res, 403, 'Wrong staff code');
-    const employee = cleanStr(body.employee, 60);
+    if (!staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code');
+    const employee = user ? user.name : cleanStr(body.employee, 60);
+    const employeeKey = user ? user.email : employee.toLowerCase();
     const week = body.week;
     if (!employee) return fail(res, 400, 'Please enter your name');
     if (!isWeek(week)) return fail(res, 400, 'Invalid week');
@@ -203,18 +228,21 @@ async function api(req, res, url) {
     const note = cleanStr(body.note, 500);
     if (!items.length && !note) return fail(res, 400, 'Pick at least one item');
     const now = new Date().toISOString();
-    let sub = db.submissions.find((s) => s.week === week && sameName(s.employee, employee));
-    if (sub) Object.assign(sub, { employee, items, note, updatedAt: now });
-    else db.submissions.push((sub = { id: newId(), week, employee, items, note, submittedAt: now, updatedAt: now }));
+    let sub = db.submissions.find((s) => s.week === week && ownerKey(s) === employeeKey);
+    if (sub) Object.assign(sub, { employee, employeeKey, items, note, updatedAt: now });
+    else db.submissions.push((sub = { id: newId(), week, employee, employeeKey, items, note, submittedAt: now, updatedAt: now }));
     save();
     return send(res, 200, { ok: true, submission: sub });
   }
 
   // Owner endpoints
   if (p.startsWith('/api/admin/')) {
-    if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) return fail(res, 401, 'Wrong PIN');
+    if (auth.adminNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    if (auth.usesOktaForAdmin()) {
+      if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed on the owner page`);
+    } else if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) return fail(res, 401, 'Wrong PIN');
 
-    if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: ADMIN_PIN === '1234' });
+    if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234' });
     if (m === 'GET' && p === '/api/admin/weeks') {
       const counts = {};
       for (const s of db.submissions) counts[s.week] = (counts[s.week] || 0) + 1;
@@ -283,6 +311,12 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/') rel = '/index.html';
   if (rel === '/admin') rel = '/admin.html';
+  // Send people to Okta before showing a page that needs sign-in.
+  const needsLogin = (rel === '/index.html' && auth.staffNeedsLogin()) || (rel === '/admin.html' && auth.adminNeedsLogin());
+  if (needsLogin && !auth.getUser(req)) {
+    res.writeHead(302, { Location: '/auth/login?returnTo=' + encodeURIComponent(url.pathname), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, 'Forbidden');
   fs.readFile(file, (err, buf) => {
@@ -297,6 +331,7 @@ function createServer() {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (url.pathname.startsWith('/api/')) await api(req, res, url);
+      else if (url.pathname.startsWith('/auth/') && req.method === 'GET') await auth.handle(req, res, url);
       else if (req.method === 'GET' || req.method === 'HEAD') serveStatic(req, res, url);
       else fail(res, 405, 'Method not allowed');
     } catch (e) {
@@ -312,7 +347,11 @@ if (require.main === module) {
     console.log(`Supply list running on http://localhost:${PORT}`);
     console.log(`  Staff page: http://localhost:${PORT}/`);
     console.log(`  Owner page: http://localhost:${PORT}/admin`);
-    if (ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
+    if (auth.enabled) {
+      console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
+      if (!auth.ADMIN_EMAILS.length) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS to use Okta for it.');
+    }
+    if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
   });
 }
 module.exports = { createServer, nextWeekStart };

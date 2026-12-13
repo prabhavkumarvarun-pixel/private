@@ -17,12 +17,15 @@
 <main>
   <!-- Login -->
   <div class="card" id="login">
+    <div id="pinForm">
     <label for="pin">Owner PIN</label>
     <div class="row">
       <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
       <button class="primary shrink" id="loginBtn">Open</button>
     </div>
+    </div>
     <p class="muted" id="loginErr"></p>
+    <p class="muted hidden" id="ssoLine"></p>
   </div>
 
   <div id="app" class="hidden">
@@ -111,6 +114,7 @@
   async function api(path, opts = {}) {
     const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin } });
     const data = await r.json().catch(() => ({}));
+    if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/admin'; throw new Error('Signing you in…'); }
     if (r.status === 401) { logout(); throw new Error('Wrong PIN'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
@@ -274,7 +278,22 @@
   // Keep the list fresh while the page is open.
   setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary().catch(() => {}); }, 60000);
 
-  if (pin) login();
+  // Okta single sign-on: owners on the ADMIN_EMAILS list skip the PIN.
+  (async () => {
+    const me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
+    if (me.user) {
+      $('ssoLine').classList.remove('hidden');
+      $('ssoLine').replaceChildren(`Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' }));
+      document.querySelector('header.top p').replaceChildren(`Owner page · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
+    }
+    if (me.adminUsesOkta) {
+      $('pinForm').classList.add('hidden');
+      if (me.isAdmin) return login();
+      $('loginErr').textContent = me.user ? `${me.user.email} is not on the owner list (ADMIN_EMAILS).` : 'Please sign in with Okta.';
+      return;
+    }
+    if (pin) login();
+  })();
 })();
 </script>
 </body>

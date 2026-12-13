@@ -79,6 +79,7 @@
   async function api(path, opts = {}) {
     const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const data = await r.json().catch(() => ({}));
+    if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/'; throw new Error('Signing you in…'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
@@ -177,13 +178,23 @@
   }
 
   async function init() {
+    const me = await api('/api/me');
+    if (me.user) {
+      // Signed in with Okta: the name comes from Okta and can't be changed here.
+      $('employee').value = me.user.name;
+      $('employee').readOnly = true;
+      $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' },
+        `Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' })));
+    } else if (me.sso) {
+      $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: '/auth/login?returnTo=/', textContent: 'Sign in with Okta' })));
+    }
     config = await api('/api/config');
     week = config.nextWeek;
     $('weekLabel').textContent = 'List for the week starting ' + fmtWeek(week);
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
     catalog = (await api('/api/catalog')).items;
 
-    $('employee').value = localStorage.getItem('supply-name') || '';
+    if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';
     const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (draft && draft.week === week) {

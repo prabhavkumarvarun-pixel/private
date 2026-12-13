@@ -39,6 +39,36 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 
 All data lives in one file, `data/data.json`. Back up that file and you've backed up everything.
 
+## Single sign-on with Okta (optional)
+
+With Okta turned on, staff sign in with their Okta account instead of typing their name, and you open the owner page with your Okta account instead of a PIN. Until the three `OKTA_` settings below are set, the app works as before.
+
+**1. Create the app in Okta** (in your Okta Integrator org, e.g. `https://integrator-1234567.okta.com`)
+
+1. Open the **Admin Console**, then go to **Applications → Applications → Create App Integration**.
+2. Choose **OIDC - OpenID Connect** and **Web Application**, then click **Next**.
+3. Fill in:
+   - **App integration name:** Restaurant Supply List
+   - **Grant type:** Authorization Code (already ticked)
+   - **Sign-in redirect URIs:** `https://<your-app-domain>/auth/callback`
+   - **Sign-out redirect URIs:** `https://<your-app-domain>/signed-out.html`
+   - **Assignments:** pick who may use it (everyone, or certain groups)
+4. Click **Save**. Copy the **Client ID** and **Client secret** from the app's **General** tab.
+5. Your **issuer** is your Okta address, e.g. `https://integrator-1234567.okta.com` (top-right menu in the Admin Console, without `-admin`).
+
+**2. Add these settings to the app** (on Railway: the service's **Variables** tab)
+
+| Setting              | Value                                                                  |
+|----------------------|------------------------------------------------------------------------|
+| `OKTA_ISSUER`        | your Okta address, e.g. `https://integrator-1234567.okta.com`          |
+| `OKTA_CLIENT_ID`     | Client ID from Okta                                                    |
+| `OKTA_CLIENT_SECRET` | Client secret from Okta                                                |
+| `ADMIN_EMAILS`       | Okta emails allowed on the owner page, comma-separated                 |
+| `OKTA_PROTECT`       | `all` (default): staff and owner sign in. `admin`: only the owner page |
+| `APP_URL`            | the app's public address. On Railway this is filled in automatically   |
+
+If `ADMIN_EMAILS` is empty, the owner page still asks for the PIN, after Okta sign-in. If you use the `default` authorization server instead, set the issuer to `https://<okta-domain>/oauth2/default`.
+
 ## Putting it online so staff can reach it
 
 Staff need to reach it from their phones, so it must run somewhere with a web address:
