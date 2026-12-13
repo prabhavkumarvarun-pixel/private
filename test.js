@@ -17,7 +17,8 @@ fs.writeFileSync(path.join(DATA_DIR, 'data.json'), JSON.stringify({
     { id: 'cccccc', name: 'Owner special', category: 'Other', unit: 'packs', active: true },
     { id: 'dddddd', name: 'Milk', category: 'Dairy & Eggs', unit: 'litres', active: true },
   ],
-  submissions: [{ id: 'eeeeee', week: '2026-11-30', employee: 'Old', items: [{ itemId: 'aaaaaa', name: 'Onions', category: 'Produce', unit: 'kg', qty: 3, note: '' }], note: '', submittedAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z' }],
+  submissions: [{ id: 'ffffff', restaurantId: 'kce', week: '2026-11-30', employee: 'Board (sent by Prabhav)', employeeKey: 'board', items: [{ itemId: null, name: 'Foil', category: 'Other', unit: 'rolls', qty: 1, note: 'big · added by Ravi' }, { itemId: null, name: 'Wrap', category: 'Other', unit: 'rolls', qty: 1, note: 'added by Prabhav' }], note: '', submittedAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z' },
+    { id: 'eeeeee', week: '2026-11-30', employee: 'Old', items: [{ itemId: 'aaaaaa', name: 'Onions', category: 'Produce', unit: 'kg', qty: 3, note: '' }], note: '', submittedAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z' }],
   purchased: { '2026-11-30': { aaaaaa: true } },
 }));
 
@@ -57,6 +58,13 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
     assert.deepStrictEqual(byName('Milk').restaurants, ['cb', 'kce'], 'same name as a KCE item: shared, not duplicated');
     assert.strictEqual(allItems.items.filter((i) => i.name === 'Milk').length, 1);
     assert.ok(allItems.items.filter((i) => i.restaurants.includes('kce')).length >= 74);
+
+    // ---- lists from the first board version: sender's name, no "added by" in notes ----
+    {
+      const old = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'))).submissions.find((x) => x.id === 'ffffff');
+      assert.strictEqual(old.employee, 'Prabhav');
+      assert.deepStrictEqual(old.items.map((l) => [l.note, l.by]), [['big', 'Ravi'], ['', 'Prabhav']]);
+    }
 
     // ---- each restaurant sees its own items ----
     const { body: cfg } = await call('/api/config');

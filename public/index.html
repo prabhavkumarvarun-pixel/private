@@ -529,15 +529,15 @@
       const n = l.items.length;
       const head = el('button', { className: 'sl-head', ariaExpanded: String(open), onclick: () => { openList = open ? null : l.id; renderHistory(); } },
         el('span', { className: 'sl-date' }, el('b', { textContent: fmtWhen(l.submittedAt) }), el('small', { textContent: 'For the week of ' + fmtWeek(l.week) })),
-        el('span', { className: 'sl-who' }, el('span', { className: 'sl-av', textContent: (l.employee || '?').trim()[0].toUpperCase() }), el('span', { textContent: l.employee })),
+        el('span', { className: 'sl-who' }, el('span', { className: 'sl-av', textContent: (l.employee || '?').trim()[0].toUpperCase() }), el('span', {}, el('small', { textContent: 'Sent by' }), l.employee)),
         el('span', { className: 'sl-n', textContent: `${n} item${n === 1 ? '' : 's'}` }),
         el('span', { className: 'sl-chev', ariaHidden: 'true', textContent: '›' }));
       const row = el('div', { className: 'sl' + (open ? ' open' : '') + (editable ? '' : ' past') }, head);
       if (open) {
         row.append(el('div', { className: 'sl-body' },
-          l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px', textContent: `Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
+          l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px;font-size:.85rem', textContent: `✏️ Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
           el('table', { className: 'sl-items' }, el('tbody', {}, ...l.items.map(it => el('tr', {},
-            el('td', {}, it.name, (it.note || (it.by && it.by !== l.employee)) ? el('small', { textContent: [it.note, it.by && it.by !== l.employee ? 'added by ' + it.by : ''].filter(Boolean).join(' · ') }) : null),
+            el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null),
             el('td', { className: 'q', textContent: `${fmtQty(it.qty)} ${it.unit}` }))))),
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },

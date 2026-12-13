@@ -318,3 +318,4 @@ tr.leaving { animation: leave .3s ease forwards; }
 }
 body.editing .top { background: linear-gradient(120deg, #8a4b00, #c2571a); }
 body.editing #clearBtn, body.editing #repeatBtn { display: none !important; }
+.sl-who small { display: block; font-weight: 400; color: var(--muted, #7a6a5e); font-size: .75rem; line-height: 1.1; }

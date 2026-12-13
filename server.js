@@ -113,6 +113,17 @@ function migrate() {
   for (const r of RESTAURANTS) {
     if (!db.restaurants.some((x) => x.id === r.id)) { db.restaurants.push({ id: r.id, name: r.name }); changed = true; }
   }
+  // The first board version wrote "added by X" into each item's note and named the list
+  // "Board (sent by X)". Keep who added it separately and show the sender's name.
+  for (const sub of db.submissions) {
+    if (sub.employeeKey !== 'board') continue;
+    const m = /^Board \(sent by (.+)\)$/.exec(sub.employee || '');
+    if (m) { sub.employee = m[1]; changed = true; }
+    for (const l of sub.items) {
+      const n = /^(.*?)(?:\s*·\s*)?added by (.+)$/.exec(l.note || '');
+      if (n) { l.note = n[1].trim(); l.by ||= n[2].trim(); changed = true; }
+    }
+  }
   if (!db.starterAdded) {
     const ids = RESTAURANTS.map((r) => r.id);
     for (const [category, ...list] of STARTER) {
