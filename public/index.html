@@ -519,7 +519,8 @@
         el('h2', { textContent: 'Founder' }),
         el('div', { className: 'founder' },
           initials ? el('span', { className: 'founder-pic', textContent: initials, 'aria-hidden': 'true' }) : null,
-          el('div', {}, el('b', { textContent: a.founder || '' }), ...paras(a.founderBio))),
+          el('div', {}, el('b', { textContent: a.founder || '' }), a.founderTitle ? el('span', { className: 'founder-title', textContent: a.founderTitle }) : null, ...paras(a.founderBio),
+            el('div', { className: 'founder-tags' }, ...String(a.founderTags || '').split(',').map(t => t.trim()).filter(Boolean).map(t => el('span', { textContent: t }))))),
         a.contact ? el('p', { className: 'muted' }, 'Contact: ', /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null) : null);
   }
 

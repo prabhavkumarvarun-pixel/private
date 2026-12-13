@@ -425,3 +425,7 @@ tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums
 .side-logout { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; color: var(--danger); font-weight: 600; text-decoration: none; }
 .side-logout:hover { background: #fde2e0; }
 @media (max-width: 520px) { .logout-btn { padding: 6px 11px; font-size: .82rem; background: #fff; color: var(--brand); border-color: #fff; } }
+
+.founder-title { display: block; margin: -2px 0 8px; font: 600 .82rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--brand); }
+.founder-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.founder-tags span { padding: 4px 10px; border-radius: 999px; font: 600 .75rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #17100d; color: #ffd9a8; }

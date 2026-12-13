@@ -16,6 +16,7 @@
   <div class="hnav-links">
     <a href="#how" class="hide-sm">How it works</a>
     <a href="#about" class="hide-sm">About</a>
+    <a href="#founder" class="hide-sm">Founder</a>
     <span id="navUser"></span>
   </div>
 </nav>
@@ -132,7 +133,29 @@
   <div class="about-card reveal">
     <h2 class="sect-h left">About</h2>
     <div id="aboutApp"></div>
-    <div class="founder big-f" id="founderBox"></div>
+  </div>
+</section>
+
+<!-- The founder -->
+<section class="sect" id="founder">
+  <div class="fx reveal hidden" id="founderBox">
+    <div class="fx-glow" aria-hidden="true"></div>
+    <div class="fx-in">
+      <div class="fx-left">
+        <p class="fx-kicker"><span class="fx-dot"></span> Meet the founder</p>
+        <div class="fx-id">
+          <span class="fx-avatar"><span id="fxInit"></span></span>
+          <div><h2 class="fx-name" id="fxName"></h2><p class="fx-title" id="fxTitle"></p></div>
+        </div>
+        <div id="fxBio" class="fx-bio"></div>
+        <div class="fx-tags" id="fxTags"></div>
+        <p id="fxContact" class="fx-contact"></p>
+      </div>
+      <div class="term" aria-label="About the founder, as a terminal">
+        <div class="term-bar"><i></i><i></i><i></i><span>~/supply-list</span></div>
+        <pre class="term-body" id="term"></pre>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -353,6 +376,44 @@
   const navSolid = () => $('hnav').classList.toggle('solid', scrollY > 40);
   addEventListener('scroll', navSolid, { passive: true }); navSolid();
 
+  // ---------- the founder: card + a terminal that types itself ----------
+  function showFounder(a) {
+    $('founderBox').classList.remove('hidden');
+    $('fxInit').textContent = (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+    $('fxName').textContent = a.founder || '';
+    $('fxTitle').textContent = a.founderTitle || 'Founder';
+    $('fxBio').replaceChildren(...String(a.founderBio || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })));
+    const tags = String(a.founderTags || '').split(',').map(t => t.trim()).filter(Boolean);
+    $('fxTags').replaceChildren(...tags.map((t, i) => el('span', { className: 'fx-tag', textContent: t, style: `animation-delay:${i * 70}ms` })));
+    $('fxContact').replaceChildren(...(a.contact ? [/@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: '✉ ' + a.contact }) : a.contact] : []));
+    const handle = (a.founder || 'founder').split(/\s+/)[0].toLowerCase();
+    const lines = [
+      ['cmd', 'whoami'], ['out', `${a.founder || ''} · ${a.founderTitle || 'Founder'}`],
+      ['cmd', 'cat mission.txt'], ['out', 'Less paperwork. More cooking.'],
+      ['cmd', 'ls features/'], ['out', 'shared-boards  auto-send  whatsapp  spend-tracking  accounts'],
+      ['cmd', 'deploy supply-list --prod'], ['ok', '✓ live · synced across every phone'],
+    ];
+    let started = false;
+    const obs = new IntersectionObserver((es) => { if (es[0].isIntersecting && !started) { started = true; obs.disconnect(); typeTerm(lines, handle); } }, { threshold: .3 });
+    obs.observe($('term'));
+  }
+  async function typeTerm(lines, handle) {
+    const term = $('term');
+    const wait = (ms) => new Promise(r => setTimeout(r, reduce ? 0 : ms));
+    term.replaceChildren();
+    for (const [kind, text] of lines) {
+      const line = el('div', { className: 't-' + kind });
+      term.append(line);
+      if (kind === 'cmd') {
+        line.append(el('span', { className: 't-prompt', textContent: handle + '@supply ~ $ ' }));
+        const span = el('span'); line.append(span);
+        for (const ch of text) { span.textContent += ch; await wait(45); }
+        await wait(260);
+      } else { line.textContent = text; await wait(380); }
+    }
+    term.append(el('div', {}, el('span', { className: 't-prompt', textContent: handle + '@supply ~ $ ' }), el('span', { className: 't-cursor' })));
+  }
+
   // ---------- start ----------
   async function init() {
     renderNav();
@@ -361,13 +422,7 @@
     // About
     const a = config.about || {};
     $('aboutApp').replaceChildren(...String(a.app || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })));
-    if (a.founder || a.founderBio) {
-      $('founderBox').replaceChildren(
-        el('span', { className: 'founder-pic', textContent: (a.founder || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') }),
-        el('div', {}, el('span', { className: 'muted small', textContent: 'Founder' }), el('b', { textContent: a.founder || '' }),
-          ...String(a.founderBio || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })),
-          a.contact ? el('p', { className: 'muted' }, /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null));
-    }
+    if (a.founder || a.founderBio) showFounder(a);
     $('rCodeWrap').classList.toggle('hidden', !me.needsStaffCode);
     $('oktaBox').classList.toggle('hidden', !me.sso);
     if (params.has('signout')) { await signOut(); return; }
