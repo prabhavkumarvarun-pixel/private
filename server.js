@@ -93,7 +93,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= [];
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {};
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -233,6 +233,10 @@ function weekSummary(rid, week) {
   // A row counts as bought when every restaurant that asked for it has it ticked.
   for (const row of agg.values()) {
     row.purchased = Object.keys(row.byRestaurant).every((r) => db.purchased[`${r}:${week}`]?.[row.key]);
+    // Cost: quantity × price per unit (the price set for that week, else the item's price).
+    const prices = Object.keys(row.byRestaurant).map((r) => priceFor(r, week, row.key));
+    row.price = prices.every((x) => x === prices[0]) ? prices[0] : null;
+    row.cost = prices.every((x) => x != null) ? money(Object.keys(row.byRestaurant).reduce((t, r, i) => t + row.byRestaurant[r] * prices[i], 0)) : null;
   }
   const rows = [...agg.values()].sort((a, b) => {
     const ia = order.has(a.key) ? order.get(a.key) : 1e9;
@@ -244,10 +248,43 @@ function weekSummary(rid, week) {
     restaurants: rids.map((r) => ({ id: r, name: restaurantName(r) })),
     week,
     rows,
+    estimated: money(rows.reduce((t, r) => t + (r.cost || 0), 0)),
+    unpriced: rows.filter((r) => r.cost == null).length,
+    actual: Object.fromEntries(rids.map((r) => [r, db.spend[`${r}:${week}`]?.amount ?? null])),
     submissions: subs
       .map((s) => ({ id: s.id, restaurant: s.restaurantId, employee: s.employee, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, items: s.items }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   };
+}
+
+// ---------- spend ----------
+const money = (n) => Math.round(n * 100) / 100;
+/** Price per unit of an item (or a staff-added line) for one restaurant and week. */
+function priceFor(rid, week, key) {
+  const p = db.prices[`${rid}:${week}`]?.[key];
+  if (p != null) return p;
+  return db.items.find((i) => i.id === key)?.price ?? null;
+}
+const cleanMoney = (v) => {
+  if (v === null || v === '' || v === undefined) return null;
+  const n = Math.round(Number(String(v).replace(/[$,\s]/g, '')) * 100) / 100;
+  return Number.isFinite(n) && n >= 0 && n <= 1e7 ? n : undefined;
+};
+/** Estimated and actual spend per week, newest first. */
+function weeklySpend(rids) {
+  const weeks = new Set();
+  for (const s of db.submissions) if (rids.includes(s.restaurantId)) weeks.add(s.week);
+  for (const k of Object.keys(db.spend)) { const [r, w] = k.split(':'); if (rids.includes(r)) weeks.add(w); }
+  return [...weeks].sort().reverse().slice(0, 104).map((week) => {
+    const row = { week, estimated: {}, actual: {}, unpriced: 0 };
+    for (const r of rids) {
+      const sum = weekSummary(r, week);
+      row.estimated[r] = sum.rows.length ? sum.estimated : null;
+      row.unpriced += sum.unpriced;
+      row.actual[r] = db.spend[`${r}:${week}`]?.amount ?? null;
+    }
+    return row;
+  });
 }
 
 /** Restaurants this person may send lists for. null = any (no Okta groups to go by). */
@@ -534,6 +571,36 @@ async function api(req, res, url) {
     });
     return send(res, 200, { ...weekSummary(view, week), boards });
   }
+  if (m === 'POST' && p === '/api/admin/price') {
+    // Price per unit for one line of a week's list; also becomes the item's usual price.
+    const { week, key } = body;
+    const price = cleanMoney(body.price);
+    if (!needView()) return;
+    if (!isWeek(week) || typeof key !== 'string' || key.length > 200 || price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
+    for (const r of restaurantsIn(view)) {
+      const pk = `${r}:${week}`;
+      db.prices[pk] ||= {};
+      if (price == null) delete db.prices[pk][key]; else db.prices[pk][key] = price;
+    }
+    const item = db.items.find((i) => i.id === key);
+    if (item && price != null) item.price = price;
+    save();
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'POST' && p === '/api/admin/spend') {
+    // What was actually paid for one restaurant's week (e.g. from the receipts).
+    const rid = findRestaurant(body.restaurant)?.id;
+    const amount = cleanMoney(body.amount);
+    if (!rid || !isWeek(body.week) || amount === undefined) return fail(res, 400, 'Enter an amount, e.g. 450.75');
+    const k = `${rid}:${body.week}`;
+    if (amount == null) delete db.spend[k]; else db.spend[k] = { amount, updatedAt: new Date().toISOString() };
+    save();
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'GET' && p === '/api/admin/spend') {
+    if (!needView()) return;
+    return send(res, 200, { restaurants: restaurantsIn(view).map((r) => ({ id: r, name: restaurantName(r) })), weeks: weeklySpend(restaurantsIn(view)) });
+  }
   if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays, whatsapp: db.whatsapp });
   if (m === 'PUT' && p === '/api/admin/whatsapp') {
     // { cb: "+1 555 123 4567" } → digits with country code; "" or null removes it
@@ -592,7 +659,9 @@ async function api(req, res, url) {
     if (!name) return fail(res, 400, 'Item name is required');
     if (!restaurants.length) return fail(res, 400, 'Pick at least one restaurant');
     if (db.items.some((i) => sameName(i.name, name) && i.active)) return fail(res, 409, 'That item already exists');
-    const item = { id: newId(), name, category, unit, restaurants, active: true };
+    const price = cleanMoney(body.price);
+    if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
+    const item = { id: newId(), name, category, unit, restaurants, active: true, ...(price != null && { price }) };
     db.items.push(item);
     save();
     return send(res, 200, { ok: true, item });
@@ -604,6 +673,11 @@ async function api(req, res, url) {
       if (body.name !== undefined) item.name = cleanStr(body.name, 80) || item.name;
       if (body.category !== undefined) item.category = cleanStr(body.category, 60) || item.category;
       if (body.unit !== undefined) item.unit = cleanStr(body.unit, 20) || item.unit;
+      if (body.price !== undefined) {
+        const price = cleanMoney(body.price);
+        if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
+        if (price == null) delete item.price; else item.price = price;
+      }
       if (body.restaurants !== undefined) {
         const rs = cleanRestaurants(body.restaurants);
         if (!rs || !rs.length) return fail(res, 400, 'Pick at least one restaurant, or remove the item');

@@ -401,3 +401,11 @@ body.editing #clearBtn, body.editing #repeatBtn { display: none !important; }
 .wa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 18px; border-radius: 999px; background: #25d366; color: #fff !important; font-weight: 700; text-decoration: none; white-space: nowrap; box-shadow: 0 3px 10px rgba(37, 211, 102, .3); }
 .wa-btn:hover { background: #1ebe5b; }
 .toast-undo { margin-left: 10px; padding: 4px 12px; border-radius: 999px; background: #fff; color: var(--ink); border: 0; font-weight: 700; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+input.money { width: 84px; padding: 6px 8px; text-align: right; }
+.price-cell { white-space: nowrap; }
+.price-cell small { margin-left: 3px; }
+td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.num.over { color: #b3261e; }
+td.num.under { color: var(--ok); }
+tfoot td { border-top: 2px solid var(--line); font-variant-numeric: tabular-nums; }

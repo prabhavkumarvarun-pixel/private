@@ -52,6 +52,7 @@
     <div class="tabs" id="mainTabs">
       <button data-tab="list" class="active">Shopping list</button>
       <button data-tab="people">Who sent lists</button>
+      <button data-tab="spend">Weekly spend</button>
       <button data-tab="items">Manage items</button>
       <button data-tab="share">Order day &amp; links</button>
     </div>
@@ -63,6 +64,7 @@
         <div class="stat"><b id="stItems">0</b><span>items to buy</span></div>
         <div class="stat"><b id="stPeople">0</b><span>staff sent a list</span></div>
         <div class="stat"><b id="stBought">0</b><span>already bought</span><div class="progress"><i id="boughtBar"></i></div></div>
+        <div class="stat"><b id="stSpend">$0</b><span id="stSpendLbl">estimated spend</span></div>
       </div>
       <div class="actions">
         <button id="printBtn">🖨 Print</button>
@@ -73,6 +75,12 @@
       </div>
       <div class="board-status" id="boardStatus"></div>
       <div class="card"><div id="listBox"></div></div>
+      <div class="card no-print" id="paidBox"></div>
+    </section>
+
+    <!-- Weekly spend -->
+    <section id="tab-spend" class="hidden">
+      <div class="card" id="spendBox"></div>
     </section>
 
     <!-- People -->
@@ -130,6 +138,17 @@
   }
   const fmtWeek = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const fmtQty = (n) => String(Math.round(n * 100) / 100);
+  const fmtMoney = (n) => n == null ? '–' : '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /** A money box that saves when changed. */
+  function moneyInput(value, label, onSave) {
+    const inp = el('input', { type: 'text', inputMode: 'decimal', className: 'money', value: value == null ? '' : Number(value).toFixed(2), placeholder: '$', ariaLabel: label });
+    inp.addEventListener('change', async () => {
+      const v = inp.value.replace(/[$,\s]/g, '');
+      if (v !== '' && !(Number(v) >= 0)) { toast('Enter an amount, e.g. 12.50'); return; }
+      try { await onSave(v === '' ? null : Number(v)); } catch (e) { toast(e.message); }
+    });
+    return inp;
+  }
   let pin = sessionStorage.getItem('supply-pin') || '';
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
   let summary = null, items = [], tab = 'list', me = {};
@@ -167,7 +186,7 @@
     const opts = [...restaurants.map(r => [r.id, r.name]), ['all', 'Both combined']];
     $('viewBtns').replaceChildren(...opts.map(([id, name]) => {
       const b = el('button', { textContent: name, className: 'r-' + id + (id === view ? ' active' : '') });
-      b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().catch(e => toast(e.message)); });
+      b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().then(() => tab === 'spend' && loadSpend()).catch(e => toast(e.message)); });
       return b;
     }));
     document.querySelector('header.top h1').textContent = 'Weekly shopping list · ' + viewName();
@@ -203,10 +222,13 @@
     countTo($('stPeople'), submissions.length);
     $('stBought').textContent = bought + ' / ' + rows.length;
     $('boughtBar').style.width = rows.length ? (100 * bought / rows.length) + '%' : '0';
+    $('stSpend').textContent = fmtMoney(summary.estimated);
+    $('stSpendLbl').textContent = summary.unpriced ? `estimated spend (${summary.unpriced} without a price)` : 'estimated spend';
+    renderPaid();
     const box = $('listBox');
     if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Order day & links").` })); return; }
     const hide = $('hideBought').checked;
-    const cols = 4 + (split ? summary.restaurants.length : 0);
+    const cols = 6 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
     let cat = null;
     for (const r of rows) {
@@ -231,16 +253,72 @@
         el('td', { className: 'itemname', textContent: r.name }),
         el('td', { className: 'qty', textContent: `${fmtQty(r.total)} ${r.unit}` }),
         ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
+        el('td', { className: 'price-cell' }, moneyInput(r.price, `Price per ${r.unit} of ${r.name}`, async (price) => {
+          await api('/api/admin/price', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, price }) });
+          toast(price == null ? 'Price removed' : `${r.name}: ${fmtMoney(price)} per ${r.unit}`); await loadSummary();
+        }), el('small', { className: 'muted', textContent: '/' + r.unit })),
+        el('td', { className: 'qty', textContent: fmtMoney(r.cost) }),
         el('td', {}, who)));
     }
-    const head = ['✓', 'Item', split ? 'Total' : 'Quantity', ...(split ? summary.restaurants.map(x => x.name) : []), 'Asked by'];
-    box.replaceChildren(el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => {
+    const head = ['✓', 'Item', split ? 'Total' : 'Quantity', ...(split ? summary.restaurants.map(x => x.name) : []), 'Price', 'Cost', 'Asked by'];
+    const foot = el('tfoot', {}, el('tr', {}, el('td', { colSpan: cols - 2, style: 'text-align:right;font-weight:700', textContent: 'Estimated total' }),
+      el('td', { className: 'qty', textContent: fmtMoney(summary.estimated) }), el('td', { className: 'muted', textContent: summary.unpriced ? `${summary.unpriced} item${summary.unpriced === 1 ? '' : 's'} without a price yet` : '' })));
+    box.replaceChildren(el('div', { className: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => {
       const x = summary.restaurants.find(rr => rr.name === h && split);
       return el('th', {}, x ? badge(x.id) : h);
-    }))), tbody));
+    }))), tbody, foot)));
     const notes = submissions.filter(s => s.note);
     if (notes.length) box.append(el('h3', { textContent: 'Notes from staff', style: 'font-size:1rem;margin:16px 0 6px' }),
       el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: `${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ` }), s.note))));
+  }
+
+  /** What was actually paid this week (from the receipts), per restaurant. */
+  function renderPaid() {
+    const rs = summary.restaurants;
+    $('paidBox').replaceChildren(el('h3', { textContent: '💵 Actually paid this week', style: 'margin:0 0 4px;font-size:1rem' }),
+      el('p', { className: 'muted', style: 'margin:0 0 10px', textContent: 'Optional: enter the total from the receipts, to compare with the estimate in "Weekly spend".' }),
+      ...rs.map(x => el('div', { className: 'row', style: 'max-width:420px;margin-bottom:6px;align-items:center' }, el('span', { className: 'shrink', style: 'width:60px' }, badge(x.id)),
+        moneyInput(summary.actual?.[x.id], `${x.name} paid this week`, async (amount) => {
+          await api('/api/admin/spend', { method: 'POST', body: JSON.stringify({ restaurant: x.id, week: summary.week, amount }) });
+          summary.actual[x.id] = amount; toast(amount == null ? 'Removed' : `${x.name}: ${fmtMoney(amount)} paid`);
+        }))));
+  }
+
+  // ---- Weekly spend ----
+  async function loadSpend() {
+    const { restaurants: rs, weeks } = await api('/api/admin/spend?r=' + view);
+    const box = $('spendBox');
+    if (!weeks.length) { box.replaceChildren(el('p', { className: 'muted', textContent: 'No lists yet.' })); return; }
+    const sum = (o) => { const v = Object.values(o).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+    const split = rs.length > 1;
+    const head = ['Week of', ...(split ? rs.map(r => r.name + ' est.') : []), 'Estimated', 'Paid', 'Difference'];
+    const rows = weeks.map(w => {
+      const est = sum(w.estimated), act = sum(w.actual), diff = est != null && act != null ? act - est : null;
+      return el('tr', {},
+        el('td', { style: 'white-space:nowrap' }, el('a', { href: '#', textContent: new Date(w.week + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), title: 'Week of ' + fmtWeek(w.week), onclick: (e) => { e.preventDefault(); $('weekSel').value = w.week; document.querySelector('#mainTabs [data-tab=list]').click(); loadSummary(); } }),
+          w.unpriced ? el('small', { className: 'muted', style: 'display:block', textContent: `${w.unpriced} item${w.unpriced === 1 ? '' : 's'} without a price` }) : null),
+        ...(split ? rs.map(r => el('td', { className: 'num', textContent: fmtMoney(w.estimated[r.id]) })) : []),
+        el('td', { className: 'num', style: 'font-weight:700', textContent: fmtMoney(est) }),
+        el('td', { className: 'num', textContent: fmtMoney(act) }),
+        el('td', { className: 'num ' + (diff > 0 ? 'over' : diff < 0 ? 'under' : ''), textContent: diff == null ? '–' : (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmtMoney(Math.abs(diff)) }));
+    });
+    const totEst = weeks.reduce((t, w) => t + (sum(w.estimated) || 0), 0), totAct = weeks.reduce((t, w) => t + (sum(w.actual) || 0), 0);
+    const last4 = weeks.slice(0, 4).map(w => sum(w.actual) ?? sum(w.estimated)).filter(x => x != null);
+    box.replaceChildren(
+      el('h3', { textContent: `Weekly spend · ${viewName()}`, style: 'margin:0 0 4px' }),
+      el('p', { className: 'muted', style: 'margin:0 0 10px', textContent: 'Estimated = quantity × price for each item on that week\'s list. Actually paid = what you entered from the receipts. Set prices on the shopping list or under "Manage items".' }),
+      el('div', { className: 'stats' },
+        el('div', { className: 'stat' }, el('b', { textContent: last4.length ? fmtMoney(last4.reduce((a, b) => a + b, 0) / last4.length) : '–' }), el('span', { textContent: 'average per week (last 4)' })),
+        el('div', { className: 'stat' }, el('b', { textContent: fmtMoney(totAct || null) }), el('span', { textContent: 'paid in total (weeks shown)' }))),
+      el('div', { className: 'table-scroll' }, el('table', { className: 'spend' }, el('thead', {}, el('tr', {}, ...head.map(h => el('th', { textContent: h })))), el('tbody', {}, ...rows),
+        el('tfoot', {}, el('tr', {}, el('td', { style: 'font-weight:700', textContent: 'Total' }), ...(split ? rs.map(r => el('td', { className: 'num', textContent: fmtMoney(weeks.reduce((t, w) => t + (w.estimated[r.id] || 0), 0)) })) : []),
+          el('td', { className: 'num', style: 'font-weight:700', textContent: fmtMoney(totEst) }), el('td', { className: 'num', textContent: fmtMoney(totAct || null) }), el('td'))))),
+      el('button', { textContent: '⬇ Download Excel/CSV', style: 'margin-top:10px', onclick: () => {
+        const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+        const out = [head.map(q).join(','), ...weeks.map(w => { const est = sum(w.estimated), act = sum(w.actual); return [w.week, ...(split ? rs.map(r => w.estimated[r.id] ?? '') : []), est ?? '', act ?? '', est != null && act != null ? (act - est).toFixed(2) : ''].map(q).join(','); })];
+        const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: `weekly-spend-${view}.csv` });
+        document.body.append(a); a.click(); a.remove();
+      } }));
   }
 
   function listText() {
@@ -261,9 +339,10 @@
   function csv() {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const rs = summary.restaurants;
-    const out = [['Category', 'Item', 'Total quantity', 'Unit', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
+    const out = [['Category', 'Item', 'Total quantity', 'Unit', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Price per unit', 'Cost', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
     for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total), r.unit,
       ...(rs.length > 1 ? rs.map(x => r.byRestaurant[x.id] ? fmtQty(r.byRestaurant[x.id]) : '') : []),
+      r.price ?? '', r.cost ?? '',
       r.requests.map(x => `${x.employee}${rs.length > 1 ? ' · ' + rName(x.restaurant) : ''} (${fmtQty(x.qty)})`).join('; '),
       r.requests.filter(x => x.note).map(x => `${x.employee}: ${x.note}`).join('; '), r.purchased ? 'yes' : ''].map(q).join(','));
     return '﻿' + out.join('\r\n');
@@ -325,11 +404,12 @@
         if (!confirm(`Remove "${it.name}" for every restaurant?`)) return;
         try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
       });
-      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:110px' }, field('unit')), ...ticks, el('td', { style: 'width:90px' }, rm)));
+      const price = moneyInput(it.price, 'Price per unit of ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
+      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:110px' }, field('unit')), el('td', { style: 'width:100px' }, price), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
     const counts = restaurants.map(r => `${r.name}: ${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }), el('th', { textContent: 'Price/unit' }),
         ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
   }
 
@@ -398,7 +478,8 @@
   document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
-    for (const t of ['list', 'people', 'items', 'share']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    for (const t of ['list', 'people', 'spend', 'items', 'share']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    if (tab === 'spend') loadSpend().catch(e => toast(e.message));
   }));
   $('printBtn').addEventListener('click', () => window.print());
   $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });

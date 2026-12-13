@@ -280,6 +280,40 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       assert.strictEqual(orderWeekFor('cb', at('08:00')), orderWeek, 'before the time: this order');
       assert.strictEqual(orderWeekFor('cb', at('10:00')), weekStartOf1(orderWeek), 'after it was sent: the next one');
       assert.strictEqual(orderWeekFor('cb', new Date(at('10:00').getTime() - 864e5)), orderWeek, 'the day before: this order');
+      // ---- prices and weekly spend ----
+      {
+        const adm = (m, p, b) => call(p, { method: m, headers: admin, body: b && JSON.stringify(b) });
+        let sm = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+        const row = sm.rows.find((x) => x.key === i1.id);
+        assert.strictEqual(row.cost, null, 'no price yet');
+        assert.strictEqual((await adm('POST', '/api/admin/price', { restaurant: 'kce', week: wk, key: i1.id, price: 'abc' })).status, 400);
+        await adm('POST', '/api/admin/price', { restaurant: 'kce', week: wk, key: i1.id, price: '$2.50' });
+        sm = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+        const r2 = sm.rows.find((x) => x.key === i1.id);
+        assert.strictEqual(r2.price, 2.5);
+        assert.strictEqual(r2.cost, Math.round(r2.total * 2.5 * 100) / 100);
+        assert.strictEqual(sm.estimated, sm.rows.reduce((t, x) => t + (x.cost || 0), 0));
+        // The price also becomes the item's usual price, used for other weeks
+        assert.strictEqual((await adm('GET', '/api/admin/items')).body.items.find((x) => x.id === i1.id).price, 2.5);
+        // Setting a price in Manage items
+        assert.strictEqual((await adm('PUT', '/api/admin/items/' + i2.id, { price: 4 })).body.item.price, 4);
+        sm = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+        assert.strictEqual(sm.rows.find((x) => x.key === i2.id).price, 4);
+        // Actually paid
+        assert.strictEqual((await adm('POST', '/api/admin/spend', { restaurant: 'kce', week: wk, amount: '-5' })).status, 400);
+        await adm('POST', '/api/admin/spend', { restaurant: 'kce', week: wk, amount: '1,234.50' });
+        sm = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;
+        assert.strictEqual(sm.actual.kce, 1234.5);
+        const sp = (await adm('GET', '/api/admin/spend?r=all')).body;
+        const wrow = sp.weeks.find((w) => w.week === wk);
+        assert.strictEqual(wrow.actual.kce, 1234.5);
+        assert.strictEqual(wrow.estimated.kce, sm.estimated);
+        assert.ok(sp.weeks.every((w, i) => i === 0 || sp.weeks[i - 1].week > w.week), 'newest first');
+        assert.strictEqual((await call('/api/admin/spend?r=all')).status, 401, 'owner only');
+        await adm('POST', '/api/admin/spend', { restaurant: 'kce', week: wk, amount: '' });
+        assert.strictEqual((await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body.actual.kce, null);
+      }
+
       // WhatsApp number for staff lists
       assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '12' }) })).status, 400);
       assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: { 'X-Admin-Pin': 'nope' }, body: JSON.stringify({ kce: '+1 555 123 4567' }) })).status, 401);

@@ -24,6 +24,7 @@ Staff pick what the restaurant needs for next week on their phone. The owner get
 - Tick items off as you buy them. **Print** it, **copy** it as text, **send it on WhatsApp** to your supplier, or **download** it for Excel.
 - **Who sent lists:** see who has and hasn't sent a list; delete a wrong one.
 - **Manage items:** add, rename, re-categorise or remove the items staff can choose from. It comes with ~60 common restaurant items to start.
+- **Prices and weekly spend:** set a price per unit on the shopping list (it's remembered for next time) or under *Manage items*. The shopping list shows the cost of each item and the estimated total, and you can enter what was actually paid from the receipts. The **Weekly spend** tab shows every week: estimated spend per restaurant, what was paid, the difference, and the average of the last 4 weeks; it can be downloaded for Excel.
 - **Board status:** above the shopping list you can see whether each restaurant's board was sent, or has items not sent yet.
 - **Order day & links:** set the day and time each board is sent automatically. Copy or WhatsApp the staff link to your team.
 - Pick any past week to see what was ordered.
