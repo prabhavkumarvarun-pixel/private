@@ -29,7 +29,7 @@
     <div id="sideWho"></div>
     <nav class="side-sec side-nav" aria-label="Views">
       <button data-view="order" class="active">🛒 <span>New list</span></button>
-      <button data-view="history">📋 <span>My sent lists</span> <span class="n hidden" id="histN"></span></button>
+      <button data-view="history">📋 <span>My sent lists</span> <span class="n hist-n hidden"></span></button>
     </nav>
     <div class="side-sec">
       <h3>Quick actions</h3>
@@ -47,12 +47,17 @@
   <main id="mainCol">
     <div id="picker" class="hidden"></div>
     <div id="mainWho"></div>
+    <div class="view-tabs" id="viewTabs">
+      <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
+      <button data-view="order" class="active">🛒 New list</button>
+      <button data-view="history">📋 My sent lists <span class="n hist-n hidden"></span></button>
+    </div>
     <div id="status"></div>
 
     <div id="order">
       <div class="sticky" id="sticky">
         <div class="row">
-          <button class="menu-btn shrink" id="menuBtn" aria-label="Open menu">☰</button>
+          <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
           <div class="search-wrap"><input id="search" type="search" placeholder="Search items…" autocomplete="off" aria-label="Search items"></div>
         </div>
         <div class="chips" id="chips" aria-label="Categories"></div>
@@ -129,6 +134,7 @@
   // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
   const PICK = new URLSearchParams(location.search).has('pick');
+  const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
   let RID = '', DRAFT_KEY = '';
   const loginUrl = () => '/auth/login?returnTo=' + encodeURIComponent(location.pathname);
 
@@ -350,13 +356,16 @@
   /** Name box: in the left panel on big screens, at the top of the page on phones. */
   const placeWho = () => (wide.matches ? $('sideWho') : $('mainWho')).append($('whoCard'));
 
-  function showView(v) {
+  /** Switch between "New list" and "My sent lists". Each switch is a step the browser's Back button can undo. */
+  function showView(v, { push = true } = {}) {
+    if (push && v !== view) history.pushState({ view: v }, '', location.pathname + (v === 'history' ? '#sent' : ''));
     view = v;
     $('order').classList.toggle('hidden', v !== 'order');
     $('history').classList.toggle('hidden', v !== 'history');
-    document.querySelectorAll('.side-nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    $('status').classList.toggle('hidden', v === 'history'); // the sent-lists page already shows it
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
     if (v === 'history') renderHistory();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
   }
 
   // ---------- lists already sent ----------
@@ -368,7 +377,7 @@
         myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
       } catch (e) { if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
     }
-    $('histN').textContent = myLists.length; $('histN').classList.toggle('hidden', !myLists.length);
+    document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
     const previous = myLists.find(l => l.week < week);
     $('repeatBtn').classList.toggle('hidden', !previous);
     // Nothing picked yet but this week's list was already sent: show it, ready to change.
@@ -407,7 +416,8 @@
   }
   function renderHistory() {
     const box = $('history');
-    const head = el('div', { className: 'hist-head' }, el('h2', { textContent: '📋 My sent lists' }),
+    const back = el('button', { className: 'chip', textContent: '← Back to my list', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
+    const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 My sent lists' }),
       el('p', { className: 'muted', textContent: 'Lists you sent for this restaurant. You can change a list until its week is over.' }));
     if (!$('employee').value.trim()) { box.replaceChildren(head, el('div', { className: 'card muted', textContent: 'Enter your name to see the lists you sent.' })); return; }
     if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: "You haven't sent any lists yet." }))); return; }
@@ -493,7 +503,8 @@
     $('weekLabel').textContent = 'Weekly order';
     const box = $('picker'); box.classList.remove('hidden');
     if (message) box.append(el('div', { className: 'banner', textContent: message }));
-    box.append(el('div', { className: 'pick-grid' }, ...restaurants.map((r, i) => el('a', { href: '/' + r.id, className: 'pick r-' + r.id, style: `animation-delay:${i * 80}ms` },
+    box.append(el('div', { className: 'pick-grid' }, ...restaurants.map((r, i) => el('a', { href: '/' + r.id, className: 'pick r-' + r.id, style: `animation-delay:${i * 80}ms`,
+      onclick: (e) => { e.preventDefault(); localStorage.setItem('supply-restaurant', r.id); location.replace('/' + r.id); } },
       el('div', { className: 'monogram', textContent: r.name }),
       el('div', {}, el('b', { textContent: r.name }), el('span', { className: 'muted', textContent: 'Send what we need for next week →' }))))));
   }
@@ -510,7 +521,7 @@
     if (!rest) return showPicker(allowed);
     RID = rest.id; DRAFT_KEY = 'supply-draft-v1-' + RID;
     localStorage.setItem('supply-restaurant', RID);
-    if (PATH_RID !== RID) history.replaceState(null, '', '/' + RID);
+    history.replaceState({ view: 'order' }, '', '/' + RID);
     $('mono').textContent = rest.name;
     $('title').textContent = `${rest.name}: what do we need?`;
     document.title = rest.name + ' – order for next week';
@@ -556,12 +567,15 @@
     $('reviewBtn').addEventListener('click', openSheet);
     $('cartIco').parentElement.addEventListener('click', openSheet);
     $('closeSheet').addEventListener('click', closeSheet);
-    $('menuBtn').addEventListener('click', openSide);
+    document.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', openSide));
     $('closeSide').addEventListener('click', closeSide);
     $('scrim').addEventListener('click', () => { closeSheet(); closeSide(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); closeSide(); } });
     window.addEventListener('scroll', () => $('sticky').classList.toggle('scrolled', $('sticky').getBoundingClientRect().top <= 0), { passive: true });
-    document.querySelectorAll('.side-nav button').forEach(b => b.addEventListener('click', () => { showView(b.dataset.view); closeSide(); }));
+    document.querySelectorAll('button[data-view]').forEach(b => b.addEventListener('click', () => { showView(b.dataset.view); closeSide(); }));
+    // Browser Back/Forward between the two views; also closes an open menu or list panel.
+    window.addEventListener('popstate', (e) => { closeSheet(); closeSide(); showView(e.state?.view || 'order', { push: false }); });
+    if (START_HASH === '#sent') { history.replaceState({ view: 'order' }, '', '/' + RID); showView('history'); }
     $('addCustomBtn').addEventListener('click', () => {
       showView('order'); closeSide();
       setTimeout(() => { $('customTile').scrollIntoView({ behavior: 'smooth', block: 'center' }); bump($('customTile')); $('customName').focus({ preventScroll: true }); }, 250);
