@@ -281,7 +281,8 @@
     t.querySelector('.badge').textContent = line ? fmtQty(line.qty) : '';
     const ctl = t.querySelector('.ctl');
     if (line) ctl.replaceChildren(stepper(key, title, base));
-    else ctl.replaceChildren(el('button', { className: 'add', textContent: '+ Add', ariaLabel: 'More ' + title, onclick: (e) => { e.stopPropagation(); setQty(key, 1, base); } }));
+    else ctl.replaceChildren(el('button', { className: 'add', ariaLabel: 'Add ' + title, onclick: (e) => { e.stopPropagation(); setQty(key, 1, base); } },
+      el('span', { className: 'plus-ico', textContent: '+' }), el('span', { className: 'add-txt', textContent: ' Add' })));
     if (animate) bump(t);
   }
   function customTile() {
@@ -314,8 +315,12 @@
       if (k.startsWith('custom:') && (!q || l.name.toLowerCase().includes(q))) push('Added by staff', tile(k, l.name, l.unit, { name: l.name, unit: l.unit, note: '' }));
     }
     const box = $('catalog');
-    box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat', id: slug(cat), dataset: { cat } },
-      el('h2', {}, el('span', { className: 'emoji', textContent: emojiFor(cat) }), cat, el('small', { textContent: `· ${nodes.length}` })),
+    // On phones each category folds open and shut (one at a time), so the page stays short.
+    // While searching, every match is shown.
+    box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat' + (q || openCats.has(cat) ? '' : ' collapsed'), id: slug(cat), dataset: { cat } },
+      el('h2', {}, el('button', { className: 'cat-head', ariaExpanded: String(!!(q || openCats.has(cat))), onclick: () => toggleCat(cat) },
+        el('span', { className: 'emoji', textContent: emojiFor(cat) }), el('span', { className: 'cat-name', textContent: cat }),
+        el('small', { textContent: `${nodes.length}` }), el('span', { className: 'n hidden' }), el('span', { className: 'chev', ariaHidden: 'true', textContent: '›' }))),
       el('div', { className: 'grid' }, ...nodes))));
     if (!groups.size) box.append(el('div', { className: 'card muted', textContent: `No items match "${$('search').value}". Add it below 👇` }));
     box.append(el('section', { className: 'cat' }, el('div', { className: 'grid' }, customTile())));
@@ -330,7 +335,7 @@
   function updateCats() {
     const counts = {};
     for (const k of Object.keys(cart)) { const c = infoOf(k).category; counts[c] = (counts[c] || 0) + 1; }
-    for (const b of [...$('chips').children, ...$('sideCats').children]) {
+    for (const b of [...$('chips').children, ...$('sideCats').children, ...document.querySelectorAll('section.cat[data-cat]')]) {
       const n = b.querySelector('.n'), c = counts[b.dataset.cat] || 0;
       n.textContent = c; n.classList.toggle('hidden', !c);
     }
@@ -343,8 +348,24 @@
       if (on && b.parentElement === $('chips')) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     }
   }
+  const openCats = new Set();
+  function setCatOpen(cat, open) {
+    const sec = document.getElementById(slug(cat));
+    if (open) openCats.add(cat); else openCats.delete(cat);
+    sec?.classList.toggle('collapsed', !open);
+    sec?.querySelector('.cat-head')?.setAttribute('aria-expanded', String(open));
+  }
+  /** Tap a category heading on a phone: open it (closing the others), or close it. */
+  function toggleCat(cat) {
+    if (wide.matches || $('search').value.trim()) return;
+    const open = !openCats.has(cat);
+    for (const c of [...openCats]) setCatOpen(c, false);
+    setCatOpen(cat, open);
+    if (open) { spyPausedUntil = Date.now() + 800; setActiveCat(cat); document.getElementById(slug(cat))?.scrollIntoView({ behavior: 'smooth' }); }
+  }
   function jumpTo(cat) {
     if (view !== 'order') showView('order');
+    if (!wide.matches && !$('search').value.trim()) { for (const c of [...openCats]) if (c !== cat) setCatOpen(c, false); setCatOpen(cat, true); }
     spyPausedUntil = Date.now() + 1000;
     setActiveCat(cat);
     document.getElementById(slug(cat))?.scrollIntoView({ behavior: 'smooth' });
@@ -362,7 +383,7 @@
   function updateBar(animate) {
     const n = Object.keys(cart).length;
     $('cartN').textContent = n;
-    $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} on the board` : 'Tap items as they run low';
+    $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} on board` : 'Tap + to add';
     $('reviewBtn').textContent = editing ? 'Review & save →' : 'Review & send →';
     if (animate) bump($('cartIco'));
   }
@@ -402,11 +423,14 @@
     const focusKey = document.activeElement?.dataset?.key;
     body.replaceChildren(...keys.map(k => {
       const info = infoOf(k), base = cart[k];
-      const note = el('input', { className: 'note', placeholder: 'Note (brand, size…) — optional', value: cart[k].note || '', dataset: { key: k } });
+      // The note box only shows when there is a note, or after tapping "Add note" (keeps the list short on phones).
+      const note = el('input', { className: 'note' + (cart[k].note ? '' : ' hidden'), placeholder: 'Note (brand, size…)', value: cart[k].note || '', dataset: { key: k } });
       note.addEventListener('input', () => { cart[k].note = note.value; queueSave(k); });
-      const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem;grid-column:2;justify-self:end' });
+      const addNote = el('button', { className: 'ghost' + (cart[k].note ? ' hidden' : ''), textContent: '📝 Add note', style: 'padding:4px 8px;font-size:.85rem' });
+      addNote.addEventListener('click', () => { if (!myName()) return askName(); note.classList.remove('hidden'); addNote.classList.add('hidden'); note.focus(); });
+      const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem' });
       const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.unit}${base.by ? ' · added by ' + base.by : ''}` })),
-        stepper(k, info.name, base), note, remove);
+        stepper(k, info.name, base), note, el('div', { className: 'l-actions' }, addNote, remove));
       remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
       return line;
     }));

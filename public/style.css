@@ -319,3 +319,83 @@ tr.leaving { animation: leave .3s ease forwards; }
 body.editing .top { background: linear-gradient(120deg, #8a4b00, #c2571a); }
 body.editing #clearBtn, body.editing #repeatBtn { display: none !important; }
 .sl-who small { display: block; font-weight: 400; color: var(--muted, #7a6a5e); font-size: .75rem; line-height: 1.1; }
+
+/* ---------- phones and tablets: compact list (the app is mostly used on phones) ---------- */
+.cat-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; }
+.cat-head .cat-name { flex: 0 1 auto; }
+.cat-head .n { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--brand); color: #fff; font-size: .75rem; font-weight: 700; text-align: center; }
+.cat-head .chev { display: none; }
+.tile .plus-ico { font-weight: 800; }
+@media (max-width: 999px) {
+  header.top { padding: 12px 14px 14px; }
+  header.top .monogram { width: 40px; height: 40px; font-size: .8rem; }
+  header.top h1 { font-size: 1.1rem; }
+  header.top p { margin-top: 3px; display: inline-block; vertical-align: middle; }
+  #changeLink { margin-left: 8px; font-size: .8rem !important; }
+  .week-pick { padding: 3px 10px; font-size: .82rem; }
+  main { padding: 10px 10px 110px; }
+
+  /* name: one short line */
+  .who-card { padding: 8px 12px; margin-bottom: 8px; }
+  .who-card .row { gap: 8px; }
+  .who-card .row > div { display: flex; align-items: center; gap: 8px; }
+  .who-card label { margin: 0; white-space: nowrap; font-size: .85rem; }
+  .who-card input { padding: 7px 10px; }
+  .view-tabs { margin-bottom: 8px; }
+  .view-tabs button[data-view] { padding: 8px 6px; }
+  .banner { padding: 8px 12px; font-size: .88rem; margin-bottom: 8px; }
+  .banner.order-day .muted { display: none; }
+
+  /* categories fold open like a menu */
+  .cat { scroll-margin-top: 112px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
+  .cat h2 { margin: 0; font-size: 1rem; }
+  .cat-head { padding: 13px 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .cat-head:active { background: #fdf3ea; }
+  .cat-head .cat-name { flex: 1; }
+  .cat-head .chev { display: inline-block; font-size: 1.4rem; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .2s; }
+  .cat.collapsed .cat-head .chev { transform: none; }
+  .cat.collapsed .grid { display: none; }
+  .cat:not(.collapsed) h2 { border-bottom: 1px solid var(--line); background: #fffaf4; }
+  .cat:last-child { background: none; border: 0; overflow: visible; }
+
+  /* one row per item */
+  .grid { display: block; }
+  .tile { flex-direction: row; align-items: center; gap: 10px; min-height: 54px; padding: 7px 10px 7px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .tile:first-child { border-top: 0; }
+  .tile:hover { transform: none; box-shadow: none; }
+  .tile > div:not(.ctl) { flex: 1; min-width: 0; }
+  .tile .t-name { font-size: .98rem; }
+  .tile .t-unit { font-size: .78rem; }
+  .tile .badge { display: none; }
+  .tile.on { background: var(--brand-soft); box-shadow: inset 4px 0 0 var(--brand); }
+  .tile .ctl { flex: 0 0 auto; }
+  .tile .add { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 1.35rem; line-height: 1; }
+  .tile .add-txt { display: none; }
+  .tile .stepper { width: 126px; }
+  .tile .stepper button { width: 36px; height: 36px; }
+  .tile .stepper input { padding: 6px 2px; }
+  .tile.custom { flex-direction: column; align-items: stretch; border: 1.5px dashed var(--line); border-radius: 14px; background: var(--card); }
+}
+@media (min-width: 1000px) { .cat h2 small::before { content: "· "; } .cat-head { cursor: default; } }
+@media (max-width: 999px) {
+  /* the folding categories are the menu, so no category chips on phones */
+  .chips { display: none; }
+  .sticky { padding-bottom: 8px; }
+  /* name and unit on one line: shorter rows */
+  .tile > div:not(.ctl) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+  .tile .t-unit::before { content: "· "; }
+  .tile { min-height: 50px; }
+  .bar .count { font-size: .9rem; }
+}
+@media (max-width: 999px) {
+  .cat { margin-bottom: 6px; border-radius: 12px; }
+  .cat-head { padding: 11px 14px; }
+  .cat h2 .emoji { font-size: 1.15rem; }
+}
+.line .l-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+@media (max-width: 999px) { .line { padding-top: 8px; padding-bottom: 6px; } }
+@media (max-width: 999px) {
+  #note { height: 44px; min-height: 44px; transition: height .2s; }
+  #note:focus, #note:not(:placeholder-shown) { height: 84px; }
+  .sheet .foot label { font-size: .82rem; }
+}
