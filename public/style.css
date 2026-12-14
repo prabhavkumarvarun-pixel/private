@@ -562,3 +562,28 @@ body[data-view="saved"] main { padding-bottom: 20px; }
 .bitem:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .bgrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .edit-left { margin: 8px 0 0; font-size: .85rem; }
+
+/* ---------- admin: suppliers, unusual amounts, delivery check ---------- */
+.pick { display: inline-flex; background: #f3ece3; border-radius: 999px; padding: 3px; gap: 2px; }
+.pick button { border: 0; background: none; border-radius: 999px; padding: 6px 12px; font-size: .88rem; font-weight: 600; color: var(--muted); min-height: 0; }
+.pick button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.pick button.ok.on { background: #e5f6ea; color: #17643a; }
+.pick button.short.on { background: #fff1d6; color: #8a5a00; }
+.pick button.missing.on { background: #fde4e4; color: #a32020; }
+tr.sup td { background: #f7f1ea; }
+.sup-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sup-head button { padding: 4px 10px; font-size: .85rem; font-weight: 600; }
+.warn-chip { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #fff1d6; color: #8a5a00; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.card.soon { background: linear-gradient(135deg, #fff8ec, #fff); border-style: dashed; }
+.dl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.dl-list { display: grid; gap: 6px; }
+.dl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.dl-row.ok { background: #f4fbf6; }
+.dl-row.short { background: #fffaf0; }
+.dl-row.missing { background: #fff6f6; }
+.dl-name { flex: 1 1 160px; display: flex; flex-direction: column; }
+.bi-qty.odd b { color: #b26b00; }
+.line .l-name .warn-chip, .b-main .warn-chip { margin-left: 0; }
+tr.sup td { text-transform: none; letter-spacing: 0; font-size: .95rem; color: var(--ink); }
+.pick { flex: 0 0 auto; flex-wrap: nowrap; }
+.pick button { white-space: nowrap; width: auto; }

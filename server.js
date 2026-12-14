@@ -128,7 +128,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.about ||= { ...DEFAULT_ABOUT };
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.about ||= { ...DEFAULT_ABOUT };
   // The founder section was removed from the app: drop its stored details too.
   for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
   if (!Array.isArray(db.restaurants)) {
@@ -267,7 +267,7 @@ const lineKey = (l) => l.itemId || 'custom:' + l.name.toLowerCase() + '|' + Stri
 const restaurantsIn = (rid) => (rid === ALL ? db.restaurants.map((r) => r.id) : [rid]);
 
 /** The shopping list for one restaurant, or for all of them (rid = "all"). */
-function weekSummary(rid, week) {
+function weekSummary(rid, week, { lite = false } = {}) {
   const rids = restaurantsIn(rid);
   const subs = db.submissions.filter((s) => rids.includes(s.restaurantId) && s.week === week);
   const order = new Map(db.items.map((i, idx) => [i.id, idx]));
@@ -278,7 +278,7 @@ function weekSummary(rid, week) {
       let row = agg.get(key);
       if (!row) {
         const cat = l.itemId ? db.items.find((i) => i.id === l.itemId) : null;
-        row = { key, name: cat?.name || l.name, category: cat?.category || l.category, unit: cat?.unit || l.unit, total: 0, byRestaurant: {}, requests: [] };
+        row = { key, itemId: l.itemId || null, supplierId: cat?.supplierId || null, name: cat?.name || l.name, category: cat?.category || l.category, unit: cat?.unit || l.unit, total: 0, byRestaurant: {}, requests: [] };
         agg.set(key, row);
       }
       row.total = Math.round((row.total + l.qty) * 100) / 100;
@@ -286,8 +286,11 @@ function weekSummary(rid, week) {
       row.requests.push({ employee: l.by || s.employee, restaurant: s.restaurantId, qty: l.qty, note: l.note });
     }
   }
+  // Much more than usual? (Left out for the spend report, which only needs totals.)
+  const usual = lite ? {} : Object.fromEntries(rids.map((r) => [r, usualAmounts(r, week)]));
   // A row counts as bought when every restaurant that asked for it has it ticked.
   for (const row of agg.values()) {
+    if (!lite) row.unusual = rids.filter((r) => isUnusual(row.byRestaurant[r] || 0, usual[r][row.key])).map((r) => ({ restaurant: r, qty: row.byRestaurant[r], usual: usual[r][row.key] }));
     row.purchased = Object.keys(row.byRestaurant).every((r) => db.purchased[`${r}:${week}`]?.[row.key]);
     // Cost: quantity × price per unit (the price set for that week, else the item's price).
     const prices = Object.keys(row.byRestaurant).map((r) => priceFor(r, week, row.key));
@@ -307,11 +310,59 @@ function weekSummary(rid, week) {
     estimated: money(rows.reduce((t, r) => t + (r.cost || 0), 0)),
     unpriced: rows.filter((r) => r.cost == null).length,
     actual: Object.fromEntries(rids.map((r) => [r, db.spend[`${r}:${week}`]?.amount ?? null])),
+    delivery: Object.fromEntries(rids.map((r) => [r, db.deliveries[`${r}:${week}`] || {}])),
     submissions: subs
       .map((s) => ({ id: s.id, restaurant: s.restaurantId, employee: s.employee, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, items: s.items }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   };
 }
+
+// ---------- unusual amounts ----------
+/**
+ * The usual weekly amount of each item for one restaurant: the middle value (median)
+ * of its weekly totals over the last 12 weeks it was ordered, leaving out `skipWeek`.
+ * Needs at least 2 weeks of history.
+ */
+function usualAmounts(rid, skipWeek) {
+  const perWeek = new Map(); // line key -> Map(week -> total)
+  for (const s of db.submissions) {
+    if (s.restaurantId !== rid || s.week === skipWeek) continue;
+    for (const l of s.items) {
+      const k = lineKey(l);
+      const m = perWeek.get(k) || perWeek.set(k, new Map()).get(k);
+      m.set(s.week, (m.get(s.week) || 0) + l.qty);
+    }
+  }
+  const out = {};
+  for (const [k, m] of perWeek) {
+    const vals = [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12).map((e) => e[1]).sort((a, b) => a - b);
+    if (vals.length < 2) continue;
+    const mid = vals.length >> 1;
+    out[k] = vals.length % 2 ? vals[mid] : money((vals[mid - 1] + vals[mid]) / 2);
+  }
+  return out;
+}
+/** At least 3 times the usual amount, and at least 3 more. */
+const isUnusual = (qty, usual) => usual > 0 && qty >= usual * 3 && qty - usual >= 3;
+
+// ---------- delivery check ----------
+/**
+ * Add (or take back) an amount of one item on a restaurant's board, for items that
+ * were missing or short in a delivery.
+ */
+function adjustBoard(rid, wk, row, delta, why) {
+  const id = boardId(rid, wk);
+  const key = row.itemId || 'custom:' + row.name.toLowerCase();
+  const b = (db.boards[id] ||= { lines: {}, note: '', updatedAt: null });
+  const old = b.lines[key];
+  const qty = money((old?.qty || 0) + delta);
+  const now = new Date().toISOString();
+  if (qty <= 0) delete b.lines[key];
+  else b.lines[key] = { ...(old || { itemId: row.itemId, name: row.name, category: row.itemId ? row.category : 'Other (added by staff)', unit: '' }), qty, note: old?.note || why, by: old?.by || 'Delivery check', at: now };
+  b.updatedAt = now;
+  if (!Object.keys(b.lines).length && !b.note && !b.sentAt) delete db.boards[id];
+}
+const cleanPhone = (v) => String(v || '').replace(/\D/g, '').slice(0, 15);
 
 // ---------- spend ----------
 const money = (n) => Math.round(n * 100) / 100;
@@ -334,7 +385,7 @@ function weeklySpend(rids) {
   return [...weeks].sort().reverse().slice(0, 104).map((week) => {
     const row = { week, estimated: {}, actual: {}, unpriced: 0 };
     for (const r of rids) {
-      const sum = weekSummary(r, week);
+      const sum = weekSummary(r, week, { lite: true });
       row.estimated[r] = sum.rows.length ? sum.estimated : null;
       row.unpriced += sum.unpriced;
       row.actual[r] = db.spend[`${r}:${week}`]?.amount ?? null;
@@ -524,7 +575,8 @@ async function api(req, res, url) {
     const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
 
     if (m === 'GET' && p === '/api/catalog') {
-      return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit })) });
+      const usual = usualAmounts(rid, orderWeekFor(rid) || nextWeekStart());
+      return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit, ...(usual[id] && { usual: usual[id] }) })) });
     }
     if (m === 'GET' && p === '/api/my-lists') {
       // Every list sent for this restaurant, newest first: everyone sees the same.
@@ -774,6 +826,79 @@ async function api(req, res, url) {
     save();
     return send(res, 200, { ok: true });
   }
+  // Suppliers: who each item is bought from.
+  if (p === '/api/admin/suppliers') {
+    const out = (x) => ({ ...x, items: db.items.filter((i) => i.active && i.supplierId === x.id).length });
+    if (m === 'GET') return send(res, 200, { suppliers: db.suppliers.map(out) });
+    if (m === 'POST') {
+      const name = cleanStr(body.name, 80);
+      if (!name) return fail(res, 400, 'Supplier name is required');
+      if (db.suppliers.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
+      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200) };
+      db.suppliers.push(sup);
+      save();
+      return send(res, 200, { supplier: out(sup) });
+    }
+  }
+  const sm = p.match(/^\/api\/admin\/suppliers\/([a-f0-9]+)$/);
+  if (sm) {
+    const sup = db.suppliers.find((x) => x.id === sm[1]);
+    if (!sup) return fail(res, 404, 'Not found');
+    if (m === 'PUT') {
+      if (body.name !== undefined) {
+        const name = cleanStr(body.name, 80);
+        if (!name) return fail(res, 400, 'Supplier name is required');
+        if (db.suppliers.some((x) => x !== sup && sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
+        sup.name = name;
+      }
+      if (body.whatsapp !== undefined) sup.whatsapp = cleanPhone(body.whatsapp);
+      if (body.note !== undefined) sup.note = cleanStr(body.note, 200);
+      save();
+      return send(res, 200, { supplier: sup });
+    }
+    if (m === 'DELETE') {
+      db.suppliers = db.suppliers.filter((x) => x !== sup);
+      for (const i of db.items) if (i.supplierId === sup.id) delete i.supplierId;
+      save();
+      return send(res, 200, { ok: true });
+    }
+  }
+  // Delivery check: what arrived. Missing and short amounts go on the next order's board.
+  if (m === 'POST' && p === '/api/admin/delivery') {
+    const rid = findRestaurant(body.restaurant)?.id;
+    const { week, key, status } = body;
+    if (!rid) return fail(res, 400, 'Pick one restaurant');
+    if (!isWeek(week) || typeof key !== 'string' || key.length > 200) return fail(res, 400, 'Invalid request');
+    if (![null, 'ok', 'short', 'missing'].includes(status ?? null)) return fail(res, 400, 'Invalid status');
+    const row = weekSummary(rid, week, { lite: true }).rows.find((r) => r.key === key);
+    if (!row) return fail(res, 404, 'That item is not on this week’s list');
+    const ordered = row.byRestaurant[rid] || 0;
+    let got = null;
+    if (status === 'short') {
+      got = Math.round(Number(body.got) * 100) / 100;
+      if (!(got >= 0 && got < ordered)) return fail(res, 400, `Enter how many arrived (less than the ${ordered} ordered)`);
+    }
+    const shortBy = status === 'missing' ? ordered : status === 'short' ? money(ordered - got) : 0;
+    const dk = `${rid}:${week}`;
+    const d = (db.deliveries[dk] ||= {});
+    const prev = d[key];
+    const now = new Date().toISOString();
+    // Take back what an earlier mark put on a board, unless that board was sent since.
+    if (prev?.carried && prev.carriedTo) {
+      const b = getBoard(rid, prev.carriedTo);
+      if (b && !(b.sentAt && b.sentAt > prev.at)) adjustBoard(rid, prev.carriedTo, row, -prev.carried);
+    }
+    let carriedTo = null;
+    if (shortBy > 0) {
+      carriedTo = orderWeekFor(rid) || nextWeekStart();
+      adjustBoard(rid, carriedTo, row, shortBy, status === 'missing' ? 'Missing from the last delivery' : `Short in the last delivery (${got} of ${ordered} came)`);
+    }
+    if (status) d[key] = { status, got, ordered, carried: shortBy, carriedTo, at: now };
+    else delete d[key];
+    if (!Object.keys(d).length) delete db.deliveries[dk];
+    save();
+    return send(res, 200, { delivery: db.deliveries[dk] || {}, carried: shortBy, carriedTo });
+  }
   if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active) });
   if (m === 'POST' && p === '/api/admin/items') {
     const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = '';
@@ -805,6 +930,11 @@ async function api(req, res, url) {
         item.restaurants = rs;
       }
       if (body.active !== undefined) item.active = !!body.active;
+      if (body.supplierId !== undefined) {
+        if (!body.supplierId) delete item.supplierId;
+        else if (db.suppliers.some((x) => x.id === body.supplierId)) item.supplierId = body.supplierId;
+        else return fail(res, 400, 'Unknown supplier');
+      }
       save();
       return send(res, 200, { ok: true, item });
     }

@@ -291,9 +291,13 @@
   const keyOf = (line) => line.itemId || 'custom:' + line.name.toLowerCase();
   const infoOf = (key) => {
     const it = catalog.find(i => i.id === key);
-    return it ? { name: it.name, unit: it.unit, category: it.category } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by staff' };
+    return it ? { name: it.name, unit: it.unit, category: it.category, usual: it.usual || 0 } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by staff' };
   };
   const sentListOf = (id) => myLists.find(l => l.id === id);
+  // Far more than this restaurant usually orders? (3 times the usual amount, and at least 3 more.) Probably a typo.
+  const isUnusual = (qty, usual) => usual > 0 && qty >= usual * 3 && qty - usual >= 3;
+  const unusualIn = () => Object.keys(cart).map(k => ({ k, info: infoOf(k), qty: cart[k].qty })).filter(x => isUnusual(x.qty, x.info.usual));
+  const warnTag = (k) => { const u = infoOf(k).usual; return isUnusual(cart[k]?.qty || 0, u) ? el('span', { className: 'warn-chip', title: 'Much more than usual: check the number', textContent: `⚠️ usually ${fmtQty(u)}` }) : null; };
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const fmtTime = (t) => new Date('2000-01-01T' + t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
@@ -528,7 +532,7 @@
         const addNote = el('button', { className: 'ghost' + (cart[k].note ? ' hidden' : ''), textContent: '📝 Add note', style: 'padding:4px 8px;font-size:.85rem' });
         addNote.addEventListener('click', () => { if (!myName()) return askName(); note.classList.remove('hidden'); addNote.classList.add('hidden'); note.focus(); });
         const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem' });
-        const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${base.by ? 'added by ' + base.by : info.category}` })),
+        const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, warnTag(k), el('small', { textContent: `${emojiFor(info.category)} ${base.by ? 'added by ' + base.by : info.category}` })),
           stepper(k, info.name, base), note, el('div', { className: 'l-actions' }, addNote, remove));
         remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
         return line;
@@ -558,7 +562,7 @@
       const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 10px;font-size:.85rem' });
       const sub = base.note ? '📝 ' + base.note : '';
       const main = el('button', { className: 'b-main', ariaExpanded: String(openLine === k), title: 'Note, who added it, remove' },
-        el('span', { className: 'b-name', textContent: info.name }),
+        el('span', { className: 'b-name', textContent: info.name }), warnTag(k),
         sub ? el('span', { className: 'b-note', textContent: sub }) : '');
       const line = el('div', { className: 'bline' + (openLine === k ? ' open' : '') + (before.has(k) ? '' : ' new'), dataset: { line: k } },
         main, stepper(k, info.name, base),
@@ -574,7 +578,7 @@
       const info = infoOf(k), base = cart[k];
       return el('button', { className: 'bitem' + (before.has(k) ? '' : ' new'), title: base.note ? 'Note: ' + base.note : 'Tap to change', onclick: () => setBoardMode('edit', k) },
         el('span', { className: 'bi-name' }, info.name, base.note ? el('span', { className: 'bi-dot', textContent: ' 📝' }) : ''),
-        el('span', { className: 'bi-qty' }, el('b', { textContent: fmtQty(base.qty) })));
+        el('span', { className: 'bi-qty' + (isUnusual(base.qty, info.usual) ? ' odd' : ''), title: isUnusual(base.qty, info.usual) ? `Usually ${fmtQty(info.usual)}: check the number` : '' }, isUnusual(base.qty, info.usual) ? '⚠️ ' : '', el('b', { textContent: fmtQty(base.qty) })));
     };
     body.replaceChildren(summary, ...cats.map(c => el('section', { className: 'bgroup' + (boardMode === 'review' ? ' review' : ''), dataset: { cat: c }, style: `--hue:${hueFor(c)}` },
       el('div', { className: 'bg-head' }, el('span', { className: 'bg-emoji', textContent: emojiFor(c) }), el('span', { className: 'bg-name', textContent: c }), el('span', { className: 'bg-count', textContent: groups.get(c).length })),
@@ -901,6 +905,8 @@
     if (editing) return saveEdit();
     const n = Object.keys(cart).length;
     if (!n && !$('note').value.trim()) return toast('The board is empty');
+    const odd = unusualIn();
+    if (odd.length && !confirm(`These are much more than usual:\n\n${odd.map(x => `• ${x.info.name}: ${fmtQty(x.qty)} (usually ${fmtQty(x.info.usual)})`).join('\n')}\n\nSend anyway? Tap Cancel to fix the numbers first.`)) return;
     // What's being sent, for the WhatsApp message
     const snapshot = { week, employee, note: $('note').value.trim(), items: Object.keys(cart).map(k => ({ ...infoOf(k), itemId: cart[k].itemId || null, qty: cart[k].qty, note: cart[k].note || '' })) };
     $('submitBtn').disabled = true; $('submitBtn').textContent = 'Sending…';

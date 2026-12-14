@@ -93,9 +93,11 @@
 
     <div class="tabs" id="mainTabs">
       <button data-tab="list" class="active">Shopping list</button>
+      <button data-tab="delivery">Delivery check</button>
       <button data-tab="people">Who sent lists</button>
       <button data-tab="spend">Weekly spend</button>
       <button data-tab="items">Manage items</button>
+      <button data-tab="suppliers">Suppliers</button>
       <button data-tab="share">Order day &amp; links</button>
       <button data-tab="about">About</button>
     </div>
@@ -115,10 +117,20 @@
         <button id="waBtn">💬 Send on WhatsApp</button>
         <button id="csvBtn">⬇ Download Excel/CSV</button>
         <label class="row shrink" style="margin:0;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="hideBought" class="check" style="width:auto"> Hide bought</label>
+        <span class="pick shrink" role="group" aria-label="Group the list by"><button data-group="category">By category</button><button data-group="supplier">By supplier</button></span>
       </div>
       <div class="board-status" id="boardStatus"></div>
       <div class="card"><div id="listBox"></div></div>
       <div class="card no-print" id="paidBox"></div>
+    </section>
+
+    <!-- Delivery check -->
+    <section id="tab-delivery" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 4px">📦 Delivery check</h2>
+        <p class="muted" style="margin:0">When the order arrives, mark each item. Anything <b>missing</b> or <b>short</b> is added to that restaurant's next order board automatically, so nobody has to remember it.</p>
+      </div>
+      <div id="deliveryBox"></div>
     </section>
 
     <!-- Weekly spend -->
@@ -155,6 +167,23 @@
         </div>
         <div id="itemsBox"></div>
       </div>
+    </section>
+
+    <!-- Suppliers -->
+    <section id="tab-suppliers" class="hidden">
+      <div class="card soon">
+        <h3 style="margin:0 0 4px">📸 Sort items by receipt <span class="tag">Coming soon</span></h3>
+        <p class="muted" style="margin:0">Upload a photo of a supplier's receipt and the items on it will be matched to that supplier for you. Until then, add your suppliers here and pick a supplier for each item under <b>Manage items</b>.</p>
+      </div>
+      <div class="card">
+        <label>Add a supplier</label>
+        <div class="row" style="flex-wrap:wrap">
+          <input id="supName" placeholder="Name, e.g. Fresh Veg Co." style="min-width:180px" maxlength="80">
+          <input id="supWa" placeholder="WhatsApp number (optional)" inputmode="tel" style="min-width:170px" maxlength="20">
+          <button class="primary shrink" id="supAdd">Add</button>
+        </div>
+      </div>
+      <div class="card" id="suppliersBox"></div>
     </section>
 
     <!-- Share -->
@@ -210,12 +239,13 @@
   sessionStorage.removeItem('supply-pin'); // older versions kept the PIN itself
   let pin = '', token = sessionStorage.getItem('supply-admin-token') || '', idle = null;
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
-  let summary = null, items = [], tab = 'list', me = {};
+  let summary = null, items = [], suppliers = [], tab = 'list', me = {};
+  let groupBy = localStorage.getItem('owner-group') === 'supplier' ? 'supplier' : 'category';
   const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
   const isAll = () => view === 'all';
   const viewName = () => isAll() ? 'Both restaurants' : rName(view);
 
-  function toast(msg) { const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+  function toast(msg) { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(token && !pin ? { 'X-Admin-Token': token } : pin ? { 'X-Admin-Pin': pin } : {}), ...(opts.background && { 'X-Background': '1' }) };
     const r = await fetch(path, { ...opts, headers });
@@ -295,7 +325,7 @@
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
-      await loadWeeks(); await loadItems();
+      await loadSuppliers(); await loadWeeks(); await loadItems();
     } catch (e) {
       $('loginErr').textContent = e.message;
       $('pin').value = ''; renderDots(true);
@@ -325,7 +355,7 @@
   }
   async function loadSummary(background = false) {
     summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`, { background });
-    renderList(); renderPeople(); renderBoards();
+    renderList(); renderPeople(); renderBoards(); renderDelivery();
   }
   /** Each restaurant's board: things staff added that may not be sent yet. */
   function renderBoards() {
@@ -335,6 +365,8 @@
         el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & links".` })))));
   }
   async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
+  async function loadSuppliers() { suppliers = (await api('/api/admin/suppliers')).suppliers; renderSuppliers(); }
+  const supName = (id) => suppliers.find(x => x.id === id)?.name || null;
 
   // ---- Shopping list ----
   function renderList() {
@@ -355,9 +387,13 @@
     const cols = 6 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
     let cat = null;
-    for (const r of rows) {
+    document.querySelectorAll('[data-group]').forEach(b => b.classList.toggle('on', b.dataset.group === groupBy));
+    for (const r of groupBy === 'supplier' ? bySupplier(rows) : rows) {
       if (hide && r.purchased) continue;
-      if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: cols, textContent: cat }))); }
+      if (groupBy === 'supplier') {
+        const sid = supName(r.supplierId) ? r.supplierId : '';
+        if (sid !== cat) { cat = sid; tbody.append(supplierHead(sid, cols)); }
+      } else if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: cols, textContent: cat }))); }
       const cb = el('input', { type: 'checkbox', className: 'check', checked: r.purchased, ariaLabel: 'Bought ' + r.name });
       cb.addEventListener('change', async () => {
         r.purchased = cb.checked;
@@ -375,7 +411,7 @@
       tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
         el('td', { style: 'width:34px' }, cb),
         el('td', { className: 'itemname', textContent: r.name }),
-        el('td', { className: 'qty', textContent: fmtQty(r.total) }),
+        el('td', { className: 'qty' }, fmtQty(r.total), unusualChip(r)),
         ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
         el('td', { className: 'price-cell' }, moneyInput(r.price, `Price of one ${r.name}`, async (price) => {
           await api('/api/admin/price', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, price }) });
@@ -394,6 +430,107 @@
     const notes = submissions.filter(s => s.note);
     if (notes.length) box.append(el('h3', { textContent: 'Notes from staff', style: 'font-size:1rem;margin:16px 0 6px' }),
       el('ul', {}, ...notes.map(s => el('li', {}, el('b', { textContent: `${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ` }), s.note))));
+  }
+
+  /** Rows sorted by supplier (items with no supplier last), then as before. */
+  function bySupplier(rows) {
+    const rank = (r) => { const i = suppliers.findIndex(x => x.id === r.supplierId); return i < 0 ? 1e9 : i; };
+    return [...rows].sort((a, b) => rank(a) - rank(b));
+  }
+  /** One supplier's part of the list, as text to send them. */
+  function supplierText(sid) {
+    const lines = [`Order from ${viewName()}, week of ${fmtWeek(summary.week)}`, ''];
+    for (const r of summary.rows) if (!r.purchased && (supName(r.supplierId) ? r.supplierId : '') === sid) lines.push(`- ${r.name}: ${fmtQty(r.total)}`);
+    return lines.join('\n');
+  }
+  function supplierHead(sid, cols) {
+    const sup = suppliers.find(x => x.id === sid);
+    const n = summary.rows.filter(r => !r.purchased && (supName(r.supplierId) ? r.supplierId : '') === sid).length;
+    const wa = sup && n ? el('button', { className: 'shrink sup-wa', textContent: sup.whatsapp ? `💬 Send to ${sup.name}` : '💬 WhatsApp', title: sup.whatsapp ? '' : 'Add their WhatsApp number under Suppliers to send it straight to them',
+      onclick: () => window.open(`https://wa.me/${sup.whatsapp || ''}?text=` + encodeURIComponent(supplierText(sid)), '_blank', 'noopener') }) : null;
+    const copy = n ? el('button', { className: 'shrink', textContent: '📋 Copy', onclick: async () => { try { await navigator.clipboard.writeText(supplierText(sid)); toast('Copied'); } catch { toast('Could not copy'); } } }) : null;
+    return el('tr', { className: 'cat sup' }, el('td', { colSpan: cols }, el('div', { className: 'sup-head' },
+      el('span', { textContent: sup ? '🚚 ' + sup.name : '❔ No supplier yet' }), el('span', { className: 'muted', style: 'font-weight:400', textContent: `${n} to buy` }),
+      el('span', { style: 'flex:1' }), copy, wa)));
+  }
+  /** "⚠️ usually 2" when a restaurant asked for far more than usual. */
+  function unusualChip(r) {
+    if (!r.unusual?.length) return null;
+    const txt = r.unusual.map(u => `${isAll() ? rName(u.restaurant) + ': ' : ''}${fmtQty(u.qty)}, usually ${fmtQty(u.usual)}`).join(' · ');
+    return el('span', { className: 'warn-chip', title: 'Much more than usual: ' + txt, textContent: `⚠️ usually ${r.unusual.map(u => fmtQty(u.usual)).join('/')}` });
+  }
+
+  // ---- Delivery check ----
+  const D_LABEL = { ok: '✓ Arrived', short: 'Short', missing: '✗ Missing' };
+  async function markDelivery(rid, r, status) {
+    let got;
+    const ordered = r.byRestaurant[rid];
+    if (status === 'short') {
+      const v = prompt(`How many ${r.name} arrived? (${fmtQty(ordered)} ordered)`, '');
+      if (v == null) return;
+      got = Number(v);
+      if (!(got >= 0 && got < ordered)) return toast(`Enter a number less than ${fmtQty(ordered)}`);
+    }
+    const cur = summary.delivery[rid]?.[r.key]?.status;
+    if (cur === status && status !== 'short') status = null; // tapping it again clears it
+    try {
+      const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: rid, week: summary.week, key: r.key, status, got }) });
+      summary.delivery[rid] = res.delivery;
+      renderDelivery();
+      if (res.carried) toast(`${fmtQty(res.carried)} × ${r.name} added to ${rName(rid)}'s next order`);
+      else if (status === 'ok') toast(`${r.name}: arrived`);
+      else if (!status) toast('Cleared');
+    } catch (e) { toast(e.message); }
+  }
+  function renderDelivery() {
+    if (!summary) return;
+    const boxes = summary.restaurants.map(x => {
+      const mine = summary.rows.filter(r => r.byRestaurant[x.id]);
+      const d = summary.delivery[x.id] || {};
+      const done = mine.filter(r => d[r.key]).length;
+      const missing = mine.filter(r => d[r.key]?.status === 'missing').length, short = mine.filter(r => d[r.key]?.status === 'short').length;
+      const head = el('div', { className: 'dl-head' }, badge(x.id), el('b', { textContent: `${done} of ${mine.length} checked` }),
+        missing || short ? el('span', { className: 'muted', textContent: [missing && `${missing} missing`, short && `${short} short`].filter(Boolean).join(' · ') + ' · added to the next order' }) : null,
+        el('span', { style: 'flex:1' }),
+        done < mine.length ? el('button', { className: 'shrink', textContent: '✓ Mark the rest arrived', onclick: async (e) => {
+          e.target.disabled = true;
+          for (const r of mine) if (!d[r.key]) { try { const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: x.id, week: summary.week, key: r.key, status: 'ok' }) }); summary.delivery[x.id] = res.delivery; } catch (err) { toast(err.message); break; } }
+          renderDelivery(); toast('Marked as arrived');
+        } }) : null);
+      if (!mine.length) return el('div', { className: 'card' }, el('div', { className: 'dl-head' }, badge(x.id), el('span', { className: 'muted', textContent: 'Nothing was sent for this week yet.' })));
+      const list = el('div', { className: 'dl-list' }, ...mine.map(r => {
+        const st = d[r.key];
+        return el('div', { className: 'dl-row' + (st ? ' ' + st.status : '') },
+          el('div', { className: 'dl-name' }, el('b', { textContent: r.name }),
+            el('small', { className: 'muted', textContent: st?.status === 'short' ? `Ordered ${fmtQty(r.byRestaurant[x.id])} · ${fmtQty(st.got)} came` : `Ordered ${fmtQty(r.byRestaurant[x.id])}` })),
+          el('div', { className: 'pick' }, ...['ok', 'short', 'missing'].map(k => el('button', { className: (st?.status === k ? 'on ' : '') + k, textContent: D_LABEL[k], ariaPressed: String(st?.status === k), onclick: () => markDelivery(x.id, r, k) }))));
+      }));
+      return el('div', { className: 'card' }, head, list);
+    });
+    $('deliveryBox').replaceChildren(el('p', { className: 'muted', style: 'margin:4px 2px 10px', textContent: `Week of ${fmtWeek(summary.week)} (change the week at the top).` }), ...boxes);
+  }
+
+  // ---- Suppliers ----
+  function renderSuppliers() {
+    const box = $('suppliersBox');
+    if (!suppliers.length) { box.replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'No suppliers yet. Add the people or shops you buy from, then pick one for each item under "Manage items". The shopping list can then be split by supplier, with one WhatsApp message each.' })); return; }
+    const tbody = el('tbody', {}, ...suppliers.map(sup => {
+      const save = async (change, undo) => {
+        try { const r = await api('/api/admin/suppliers/' + sup.id, { method: 'PUT', body: JSON.stringify(change) }); Object.assign(sup, r.supplier); toast('Saved'); renderList(); }
+        catch (e) { toast(e.message); undo(); }
+      };
+      const name = el('input', { value: sup.name, ariaLabel: 'Supplier name', maxLength: 80 });
+      name.addEventListener('change', () => save({ name: name.value }, () => { name.value = sup.name; }));
+      const wa = el('input', { value: sup.whatsapp || '', ariaLabel: sup.name + ' WhatsApp number', placeholder: 'e.g. 15551234567', inputMode: 'tel', maxLength: 20 });
+      wa.addEventListener('change', () => save({ whatsapp: wa.value }, () => { wa.value = sup.whatsapp || ''; }));
+      const rm = el('button', { className: 'danger', textContent: 'Remove', onclick: async () => {
+        if (!confirm(`Remove ${sup.name}? Its items will have no supplier.`)) return;
+        try { await api('/api/admin/suppliers/' + sup.id, { method: 'DELETE' }); await loadSuppliers(); await loadItems(); if (summary) renderList(); toast('Removed'); } catch (e) { toast(e.message); }
+      } });
+      return el('tr', {}, el('td', {}, name), el('td', {}, wa), el('td', { className: 'qty', textContent: sup.items }), el('td', { style: 'width:90px' }, rm));
+    }));
+    box.replaceChildren(el('p', { className: 'muted', textContent: 'WhatsApp numbers with the country code, digits only. Changes save automatically.' }),
+      el('div', { className: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Supplier', 'WhatsApp', 'Items', ''].map(h => el('th', { textContent: h })))), tbody)));
   }
 
   /** What was actually paid this week (from the receipts), per restaurant. */
@@ -529,11 +666,14 @@
         try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
       });
       const price = moneyInput(it.price, 'Price of one ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
-      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), ...ticks, el('td', { style: 'width:90px' }, rm)));
+      const sup = el('select', { ariaLabel: 'Supplier of ' + it.name }, el('option', { value: '', textContent: '–' }), ...suppliers.map(x => el('option', { value: x.id, textContent: x.name })));
+      sup.value = it.supplierId && supName(it.supplierId) ? it.supplierId : '';
+      sup.addEventListener('change', () => save({ supplierId: sup.value || null }, () => { sup.value = it.supplierId || ''; }).then(loadSuppliers));
+      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), el('td', { style: 'min-width:120px' }, sup), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
     const counts = restaurants.map(r => `${r.name}: ${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }), el('th', { textContent: 'Supplier' }),
         ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
   }
 
@@ -607,11 +747,22 @@
   document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
-    for (const t of ['list', 'people', 'spend', 'items', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    for (const t of ['list', 'delivery', 'people', 'spend', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
     if (tab === 'people') loadAccounts().catch(e => toast(e.message));
     if (tab === 'about') loadAbout().catch(e => toast(e.message));
+    if (tab === 'suppliers') loadSuppliers().catch(e => toast(e.message));
+    if (tab === 'delivery') renderDelivery();
   }));
+  document.querySelectorAll('[data-group]').forEach(b => b.addEventListener('click', () => { groupBy = b.dataset.group; localStorage.setItem('owner-group', groupBy); renderList(); }));
+  $('supAdd').addEventListener('click', async () => {
+    try {
+      await api('/api/admin/suppliers', { method: 'POST', body: JSON.stringify({ name: $('supName').value, whatsapp: $('supWa').value }) });
+      toast('Added ' + $('supName').value.trim()); $('supName').value = $('supWa').value = '';
+      await loadSuppliers(); renderItems();
+    } catch (e) { toast(e.message); }
+  });
+  $('supName').addEventListener('keydown', e => { if (e.key === 'Enter') $('supAdd').click(); });
   // ---- staff accounts ----
   async function loadAccounts() {
     const { accounts } = await api('/api/admin/accounts');
