@@ -518,6 +518,25 @@
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
+    // The compact board view is only for the Saved list tab on phones. The desktop board and
+    // editing a sent list keep the full cards.
+    if (wide.matches || editing) {
+      body.replaceChildren(...keys.map(k => {
+        const info = infoOf(k), base = cart[k];
+        // The note box only shows when there is a note, or after tapping "Add note" (keeps the list short on phones).
+        const note = el('input', { className: 'note' + (cart[k].note ? '' : ' hidden'), placeholder: 'Note (brand, size…)', value: cart[k].note || '', dataset: { key: k } });
+        note.addEventListener('input', () => { cart[k].note = note.value; queueSave(k); });
+        const addNote = el('button', { className: 'ghost' + (cart[k].note ? ' hidden' : ''), textContent: '📝 Add note', style: 'padding:4px 8px;font-size:.85rem' });
+        addNote.addEventListener('click', () => { if (!myName()) return askName(); note.classList.remove('hidden'); addNote.classList.add('hidden'); note.focus(); });
+        const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem' });
+        const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.unit}${base.by ? ' · added by ' + base.by : ''}` })),
+          stepper(k, info.name, base), note, el('div', { className: 'l-actions' }, addNote, remove));
+        remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
+        return line;
+      }));
+      if (focusKey) body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+      return;
+    }
     // Board view: grouped by category (in catalogue order), one slim row per item with
     // its quantity, so the whole list can be checked at a glance. Tap a row for its note,
     // who added it and Remove.
