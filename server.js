@@ -23,6 +23,11 @@ const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./cata
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
+// Staff can change or delete a sent list only for this long after sending it (default 60 minutes).
+const SENT_EDIT_MINUTES = (() => { const n = Number(process.env.SENT_EDIT_MINUTES); return Number.isFinite(n) && n > 0 ? n : 60; })();
+const editUntil = (sub) => new Date(Date.parse(sub.submittedAt) + SENT_EDIT_MINUTES * 60000).toISOString();
+const canStillEdit = (sub) => Date.now() < Date.parse(editUntil(sub)) && sub.week >= thisWeekStart();
+const tooLateMsg = (what) => `This list was sent more than ${SENT_EDIT_MINUTES === 60 ? 'an hour' : SENT_EDIT_MINUTES + ' minutes'} ago, so it can't be ${what} any more. Ask the owner if something needs fixing.`;
 // The admin portal locks itself after this long without use (default 15 minutes).
 const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 15; })();
 // Ties admin unlock tokens to the current PIN: changing ADMIN_PIN locks everyone out.
@@ -477,7 +482,7 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/config') {
     // With an order day set, staff start on the board for the next order still to be made.
     const rid = findRestaurant(url.searchParams.get('r'))?.id;
-    return send(res, 200, { version: VERSION, catalogVersion: catalogVersion(), about: db.about, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
+    return send(res, 200, { version: VERSION, catalogVersion: catalogVersion(), sentEditMinutes: SENT_EDIT_MINUTES, about: db.about, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
     return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
@@ -535,7 +540,7 @@ async function api(req, res, url) {
       if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
       const lists = db.submissions.filter((s) => s.restaurantId === rid)
         .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60)
-        .map(({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy }) => ({ id, week, employee: e, items, note, submittedAt, updatedAt, editedBy: editedBy || null }));
+        .map((s) => ({ id: s.id, week: s.week, employee: s.employee, items: s.items, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, editedBy: s.editedBy || null, editUntil: editUntil(s), canEdit: canStillEdit(s) }));
       return send(res, 200, { lists });
     }
     if (m === 'POST' && (p === '/api/sent/delete' || p === '/api/sent/restore')) {
@@ -547,6 +552,7 @@ async function api(req, res, url) {
         const sub = db.submissions.find((s) => s.id === body.id && s.restaurantId === rid);
         if (!sub) return fail(res, 404, 'That list was already removed');
         if (sub.week < thisWeekStart()) return fail(res, 400, "That week is over, so its list can't be deleted here. The owner can delete it.");
+        if (!canStillEdit(sub)) return fail(res, 403, tooLateMsg('deleted'));
         db.submissions = db.submissions.filter((s) => s !== sub);
         // Kept for a while so "Undo" works; only the last 50 are kept.
         db.deleted = [{ ...sub, deletedAt: new Date().toISOString(), deletedBy: by }, ...db.deleted].slice(0, 50);
@@ -568,6 +574,7 @@ async function api(req, res, url) {
       const sub = db.submissions.find((s) => s.id === body.id && s.restaurantId === rid);
       if (!sub) return fail(res, 404, 'That list was removed');
       if (sub.week < thisWeekStart()) return fail(res, 400, "That week is over, so its list can't be changed");
+      if (!canStillEdit(sub)) return fail(res, 403, tooLateMsg('changed'));
       const items = normaliseLines(body.items, rid, by);
       const note = cleanStr(body.note, 500);
       if (!items.length && !note) return fail(res, 400, 'The list is empty. Ask the owner to delete it instead.');

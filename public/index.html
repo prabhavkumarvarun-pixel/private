@@ -729,6 +729,9 @@
     toast(`Added ${add.length} item${add.length > 1 ? 's' : ''} to the board`);
   }
   // ---------- changing a list that was already sent ----------
+  const editWindowText = () => { const m = config?.sentEditMinutes || 60; return m === 60 ? 'an hour' : m + ' minutes'; };
+  // Keep the sent lists' "can be changed for…" up to date, and hide Edit when the hour is up.
+  setInterval(() => { if (view === 'history' && !editing) renderHistory(); }, 30000);
   function startEdit(l) {
     if (!myName()) return askName();
     flush();
@@ -760,7 +763,15 @@
       await loadMyLists();
       openList = id; showView('history');
       toast('List updated. The owner sees the changes.');
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      if (!/any more/.test(e.message)) return toast(e.message);
+      // The hour ran out while editing: show the list (now locked) instead.
+      const id = editing.id;
+      closeSheet(); endEdit();
+      await loadMyLists().catch(() => {});
+      openList = id; showView('history');
+      toast('Too late: lists can only be changed for ' + editWindowText());
+    }
     finally { $('submitBtn').disabled = false; }
   }
 
@@ -797,7 +808,11 @@
       el('p', { className: 'muted', textContent: 'Everything sent to the owner for this restaurant, newest first. Tap a list to open it.' }));
     if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: 'Nothing has been sent yet.' }))); return; }
     const rows = myLists.map((l) => {
-      const editable = l.week >= config.firstWeek;
+      // A sent list can be changed (or deleted) for an hour after sending, while its week is on.
+      const weekOn = l.week >= config.firstWeek;
+      const minsLeft = l.editUntil ? Math.ceil((Date.parse(l.editUntil) - Date.now()) / 60000) : 0;
+      const editable = weekOn && l.canEdit !== false && minsLeft > 0;
+      const lockText = !weekOn ? 'This week is over, so it can’t be changed.' : `🔒 Sent more than ${editWindowText()} ago, so it can’t be changed. Ask the owner if something needs fixing.`;
       const open = openList === l.id;
       const n = l.items.length;
       const head = el('button', { className: 'sl-head', ariaExpanded: String(open), onclick: () => { openList = open ? null : l.id; renderHistory(); } },
@@ -814,10 +829,11 @@
             el('td', { className: 'q', textContent: fmtQty(it.qty) }))))),
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
-            editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: 'This week is over, so it can’t be changed.' }),
+            editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: lockText }),
             waButton(l, '💬 WhatsApp'),
             el('button', { className: 'shrink', textContent: '↻ Add these to the board', onclick: () => copyList(l) }),
-            editable ? el('button', { className: 'shrink danger', textContent: '🗑 Delete', onclick: () => deleteList(l) }) : null)));
+            editable ? el('button', { className: 'shrink danger', textContent: '🗑 Delete', onclick: () => deleteList(l) }) : null),
+          editable ? el('p', { className: 'muted edit-left', textContent: `⏳ Can be changed for ${minsLeft} more minute${minsLeft === 1 ? '' : 's'}` }) : null));
       }
       return row;
     });
@@ -879,7 +895,7 @@
     const see = el('button', { textContent: '📋 Sent lists', style: 'margin:18px 6px 0;padding:12px 20px;border-radius:999px' });
     const check = el('div', { className: 'check-anim' }); check.innerHTML = '<svg viewBox="0 0 52 52"><path d="M14 27 l8 8 l16 -18"/></svg>';
     overlay.append(el('div', { className: 'done-box' }, check, el('h2', { textContent: wide.matches ? 'Board sent!' : 'List sent!' }),
-      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit.` }),
+      el('p', { className: 'muted', textContent: `${n ? n + ' item' + (n > 1 ? 's' : '') : 'The note'} went to the owner, and the ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next. To add something to this order, open it under "Sent lists" and tap Edit within ${editWindowText()}.` }),
       sentList ? el('div', {}, waButton(sentList, board.whatsapp ? '💬 Also send to the owner on WhatsApp' : '💬 Also send on WhatsApp', 'margin-top:16px')) : null, ok, see));
     ok.addEventListener('click', () => overlay.remove());
     see.addEventListener('click', () => { overlay.remove(); openList = board.sentId || null; showView('history'); });

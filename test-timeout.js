@@ -9,6 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-timeout-'))
 process.env.ADMIN_PIN = '9999';
 process.env.SESSION_IDLE_MINUTES = '0.05'; // 3 seconds
 process.env.ADMIN_IDLE_MINUTES = '0.05';
+process.env.SENT_EDIT_MINUTES = '0.05'; // sent lists can be changed for 3 seconds
 delete process.env.STAFF_CODE;
 delete process.env.REQUIRE_LOGIN;
 
@@ -87,6 +88,31 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     // Expired tokens are not counted as wrong PINs
     for (let i = 0; i < 12; i++) await req('/api/admin/check', { headers: { 'X-Admin-Token': token } });
     assert.strictEqual((await req('/api/admin/check', { headers: { 'X-Admin-Pin': '9999' } })).status, 200);
+
+    // ---- sent lists: changeable only for a while after sending ----
+    r = await req('/api/account/login', { method: 'POST', body: { username: 'asha', password: 'tamarind-22' } });
+    cookie = r.cookie;
+    const cfg = (await req('/api/config?r=kce')).body;
+    assert.strictEqual(cfg.sentEditMinutes, 0.05);
+    const items = (await req('/api/catalog?r=kce', { cookie })).body.items;
+    assert.strictEqual((await req('/api/board', { method: 'POST', cookie, body: { restaurant: 'kce', week: cfg.nextWeek, lines: [{ itemId: items[0].id, qty: 2 }] } })).status, 200);
+    assert.strictEqual((await req('/api/board/send', { method: 'POST', cookie, body: { restaurant: 'kce', week: cfg.nextWeek } })).status, 200);
+    let lists = (await req('/api/my-lists?r=kce', { cookie })).body.lists;
+    let sent = lists[0];
+    assert.strictEqual(sent.canEdit, true);
+    assert.ok(Date.parse(sent.editUntil) > Date.now());
+    r = await req('/api/sent/update', { method: 'POST', cookie, body: { restaurant: 'kce', id: sent.id, items: [{ itemId: items[0].id, qty: 5 }] } });
+    assert.strictEqual(r.status, 200, 'can change it straight after sending');
+    await wait(2000);
+    r = await req('/api/account/login', { method: 'POST', body: { username: 'asha', password: 'tamarind-22' } }); cookie = r.cookie; // staff session is 3 s here too
+    await wait(1200);
+    lists = (await req('/api/my-lists?r=kce', { cookie })).body.lists;
+    assert.strictEqual(lists.find((l) => l.id === sent.id).canEdit, false, 'locked once the time is up');
+    r = await req('/api/sent/update', { method: 'POST', cookie, body: { restaurant: 'kce', id: sent.id, items: [{ itemId: items[0].id, qty: 9 }] } });
+    assert.strictEqual(r.status, 403);
+    assert.match(r.body.error, /can't be changed any more/);
+    assert.strictEqual((await req('/api/sent/delete', { method: 'POST', cookie, body: { restaurant: 'kce', id: sent.id } })).status, 403, 'nor deleted');
+    assert.strictEqual((await req('/api/my-lists?r=kce', { cookie })).body.lists.find((l) => l.id === sent.id).items[0].qty, 5, 'the earlier change stays');
 
     console.log('All timeout tests passed');
   } finally {
