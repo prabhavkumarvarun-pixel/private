@@ -86,6 +86,22 @@ const { createServer, nextWeekStart, minutesToOrder, checkReminders, localNow } 
     assert.strictEqual((await A('/api/admin/reminders')).body.phones.cb, 0);
     assert.deepStrictEqual((await A('/api/admin/reminders', { method: 'PUT', body: { cb: null } })).body.reminders, {});
 
+    // ---- clear the week's list ----
+    await call('/api/submit', { method: 'POST', body: { restaurant: 'kce', employee: 'Ravi', week, items: [{ itemId: (await call('/api/catalog?r=kce')).body.items[0].id, qty: 2 }] } });
+    assert.strictEqual((await call('/api/admin/clear-week?r=cb', { method: 'POST', body: { week } })).status, 401, 'owner only');
+    let cl = await A('/api/admin/clear-week?r=cb', { method: 'POST', body: { week } });
+    assert.strictEqual(cl.body.cleared, 1, 'only CB');
+    assert.strictEqual((await A(`/api/admin/summary?r=cb&week=${week}`)).body.submissions.length, 0);
+    assert.strictEqual((await A(`/api/admin/summary?r=kce&week=${week}`)).body.submissions.length, 1, 'KCE untouched');
+    assert.strictEqual((await call('/api/my-lists?r=cb')).body.lists.length, 0, 'staff no longer see it');
+    assert.strictEqual((await A('/api/admin/activity?r=cb')).body.entries[0].type, 'clear-sent');
+    assert.strictEqual((await A('/api/admin/clear-week?r=cb', { method: 'POST', body: { week } })).status, 400, 'nothing left to clear');
+    assert.strictEqual((await A('/api/admin/restore-lists', { method: 'POST', body: { ids: cl.body.ids } })).body.restored, 1, 'undo');
+    assert.strictEqual((await A(`/api/admin/summary?r=cb&week=${week}`)).body.submissions.length, 1);
+    assert.strictEqual((await A('/api/admin/restore-lists', { method: 'POST', body: { ids: cl.body.ids } })).status, 404, 'only once');
+    cl = await A('/api/admin/clear-week?r=all', { method: 'POST', body: { week } });
+    assert.strictEqual(cl.body.cleared, 2, 'both restaurants');
+
     console.log('All activity, report and reminder tests passed');
   } finally {
     server.close();

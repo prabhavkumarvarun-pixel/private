@@ -994,6 +994,34 @@ async function api(req, res, url) {
     save();
     return send(res, 200, { ok: true });
   }
+  // Clear the week's list: every list staff sent for it, for the restaurant(s) in view.
+  // They are kept with the deleted lists so "Undo" can bring them back.
+  if (m === 'POST' && p === '/api/admin/clear-week') {
+    if (!needView()) return;
+    if (!isWeek(body.week)) return fail(res, 400, 'Invalid week');
+    const rids = restaurantsIn(view);
+    const gone = db.submissions.filter((s) => s.week === body.week && rids.includes(s.restaurantId));
+    if (!gone.length) return fail(res, 400, 'There is no list to clear for that week');
+    db.submissions = db.submissions.filter((s) => !gone.includes(s));
+    const at = new Date().toISOString();
+    db.deleted = [...gone.map((s) => ({ ...s, deletedAt: at, deletedBy: 'Owner' })), ...db.deleted].slice(0, 300);
+    for (const r of rids) {
+      const mine = gone.filter((s) => s.restaurantId === r);
+      if (mine.length) logActivity(r, 'Owner', 'clear-sent', { n: mine.length, week: body.week });
+    }
+    save();
+    return send(res, 200, { cleared: gone.length, ids: gone.map((s) => s.id) });
+  }
+  if (m === 'POST' && p === '/api/admin/restore-lists') {
+    const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    const back = db.deleted.filter((s) => ids.includes(s.id) && !db.submissions.some((x) => x.id === s.id));
+    if (!back.length) return fail(res, 404, "Those lists can't be brought back");
+    db.deleted = db.deleted.filter((s) => !back.includes(s));
+    for (const { deletedAt, deletedBy, ...sub } of back) db.submissions.push(sub);
+    for (const r of new Set(back.map((s) => s.restaurantId))) logActivity(r, 'Owner', 'restore-sent', { n: back.filter((s) => s.restaurantId === r).length, week: back[0].week, lists: true });
+    save();
+    return send(res, 200, { restored: back.length });
+  }
   let mm;
   if (m === 'DELETE' && (mm = p.match(/^\/api\/admin\/submissions\/([a-f0-9]+)$/))) {
     const before = db.submissions.length;

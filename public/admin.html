@@ -118,6 +118,7 @@
         <button id="copyBtn">📋 Copy as text</button>
         <button id="waBtn">💬 Send on WhatsApp</button>
         <button id="csvBtn">⬇ Download Excel/CSV</button>
+        <button id="clearBtn" class="danger-btn">🗑 Clear list</button>
         <label class="row shrink" style="margin:0;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="hideBought" class="check" style="width:auto"> Hide bought</label>
         <span class="pick shrink" role="group" aria-label="Group the list by"><button data-group="category">By category</button><button data-group="supplier">By supplier</button></span>
       </div>
@@ -741,6 +742,50 @@
     renderReminders(orderDays).catch(e => toast(e.message));
   }
 
+  // ---- Clear the week's list (asks first, can be undone) ----
+  function confirmBox({ title, body, ok }) {
+    return new Promise((done) => {
+      const close = (v) => { back.remove(); document.removeEventListener('keydown', onKey); done(v); };
+      const onKey = (e) => { if (e.key === 'Escape') close(false); };
+      const yes = el('button', { className: 'danger-btn solid', textContent: ok, onclick: () => close(true) });
+      const no = el('button', { textContent: 'Cancel', onclick: () => close(false) });
+      const back = el('div', { className: 'cbox-back', onclick: (e) => { if (e.target === back) close(false); } },
+        el('div', { className: 'cbox', role: 'alertdialog', ariaModal: 'true', ariaLabel: title },
+          el('h3', { textContent: title }), body, el('div', { className: 'cbox-btns' }, no, yes)));
+      document.body.append(back); document.addEventListener('keydown', onKey); no.focus();
+    });
+  }
+  async function clearList() {
+    const subs = summary?.submissions || [];
+    const week = $('weekSel').value;
+    if (!subs.length) return toast('There is no list to clear for this week');
+    const where = isAll() ? 'CB and KCE' : rName(view);
+    const people = [...new Set(subs.map(s => s.employee))];
+    const items = subs.reduce((t, s) => t + s.items.length, 0);
+    const ok = await confirmBox({
+      title: `Clear the ${where} list?`,
+      body: el('div', {},
+        el('p', { textContent: `This removes ${subs.length} list${subs.length === 1 ? '' : 's'} sent for the week of ${fmtWeek(week)} (${items} item line${items === 1 ? '' : 's'}):` }),
+        el('ul', {}, ...people.map(p => el('li', { textContent: p }))),
+        el('p', { className: 'muted', textContent: 'Staff will no longer see them under Sent. Prices and receipts you entered are kept.' })),
+      ok: `Yes, clear ${subs.length} list${subs.length === 1 ? '' : 's'}`,
+    });
+    if (!ok) return;
+    try {
+      const r = await api('/api/admin/clear-week?r=' + view, { method: 'POST', body: JSON.stringify({ week }) });
+      await loadWeeks();
+      undoToast(`Cleared ${r.cleared} list${r.cleared === 1 ? '' : 's'}`, async () => {
+        await api('/api/admin/restore-lists', { method: 'POST', body: JSON.stringify({ ids: r.ids }) });
+        $('weekSel').value = week; await loadSummary(); toast('The lists are back');
+      });
+    } catch (e) { toast(e.message); }
+  }
+  function undoToast(msg, undo) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = el('div', { className: 'toast' }, msg + ' ', el('button', { className: 'toast-undo', textContent: 'Undo', onclick: () => { t.remove(); undo().catch(e => toast(e.message)); } }));
+    document.body.append(t); setTimeout(() => t.remove(), 10000);
+  }
+
   // ---- Order-day reminders ----
   async function renderReminders(orderDays) {
     const { reminders, phones } = await api('/api/admin/reminders');
@@ -854,7 +899,8 @@
       case 'send': return ['📤', `sent the list, ${items(e.n)}${wk}`];
       case 'edit-sent': return ['✏️', `changed a sent list${e.sentBy ? ` from ${e.sentBy}` : ''}, now ${items(e.n)}${wk}`];
       case 'delete-sent': return ['🗑', `deleted a sent list${e.sentBy ? ` from ${e.sentBy}` : ''} (${items(e.n)})${wk}`];
-      case 'restore-sent': return ['↩️', `brought back a deleted list (${items(e.n)})${wk}`];
+      case 'restore-sent': return ['↩️', e.lists ? `brought back ${e.n} cleared list${e.n === 1 ? '' : 's'}${wk}` : `brought back a deleted list (${items(e.n)})${wk}`];
+      case 'clear-sent': return ['🗑', `cleared the list: ${e.n} sent list${e.n === 1 ? '' : 's'} removed${wk}`];
       case 'delivery': return [e.status === 'ok' ? '✅' : e.status === 'missing' ? '❌' : e.status === 'short' ? '⚠️' : '↩️',
         e.status === 'ok' ? `${e.item} arrived` : e.status === 'missing' ? `${e.item} missing from the delivery, added to the next order` : e.status === 'short' ? `${e.item} short: ${fmtQty(e.got)} of ${fmtQty(e.ordered)} came` : `cleared the delivery mark on ${e.item}`];
       case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
@@ -908,6 +954,7 @@
     t.addEventListener('pointerleave', () => { t.style.removeProperty('--rx'); t.style.removeProperty('--ry'); });
   });
   $('weekSel').addEventListener('change', () => loadSummary().catch(e => toast(e.message)));
+  $('clearBtn').addEventListener('click', clearList);
   $('refreshBtn').addEventListener('click', () => loadWeeks().then(() => toast('Updated')).catch(e => toast(e.message)));
   $('hideBought').addEventListener('change', renderList);
   $('itemSearch').addEventListener('input', renderItems);
