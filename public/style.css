@@ -517,3 +517,47 @@ body[data-view="saved"] main { padding-bottom: 20px; }
 .idle-stay:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 @keyframes idle-in { from { opacity: 0; transform: translate(-50%, -16px); } }
 @media (prefers-reduced-motion: reduce) { .idle-warn { animation: none; } }
+
+/* ---------- Saved list / board: compact board view ---------- */
+.b-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; }
+.b-total { font-size: .95rem; color: var(--muted); }
+.b-total b { color: var(--ink); font-size: 1.15rem; }
+.b-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.b-chip { border: 0; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: .85rem; background: hsl(var(--hue) 80% 94%); color: hsl(var(--hue) 45% 25%); cursor: pointer; }
+.bgroup { background: #fff; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; overflow: hidden; scroll-margin-top: 80px; }
+.bg-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: hsl(var(--hue) 80% 96%); border-bottom: 1px solid var(--line); font-weight: 700; font-size: .9rem; }
+.bg-emoji { font-size: 1rem; }
+.bg-name { flex: 1; }
+.bg-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-grid; place-items: center; background: hsl(var(--hue) 45% 35%); color: #fff; font-size: .78rem; }
+.bline { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; padding: 4px 8px 4px 10px; border-top: 1px solid var(--line); }
+.bg-head + .bline { border-top: 0; }
+.bline.new { animation: rise .25s ease both; }
+.bline.leaving { animation: leave .25s ease forwards; }
+.b-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; min-width: 0; text-align: left; background: none; border: 0; padding: 6px 0; font: inherit; color: inherit; cursor: pointer; }
+.b-name { font-weight: 600; line-height: 1.25; }
+.b-unit { color: var(--muted); font-size: .82rem; }
+.b-note { flex-basis: 100%; color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bline .stepper { gap: 4px; }
+.bline .stepper button { width: 32px; height: 32px; min-width: 32px; font-size: 1.05rem; padding: 0; }
+.bline .stepper input { flex: 0 0 auto; width: 46px; height: 32px; padding: 0 4px; font-weight: 700; font-size: 1rem; text-align: center; }
+.b-more { grid-column: 1 / -1; display: none; gap: 6px; padding: 2px 0 8px; }
+.bline.open { background: #fffaf3; }
+.bline.open .b-more { display: grid; }
+.b-by { color: var(--muted); font-size: .82rem; }
+.b-more .note { padding: 6px 10px; font-size: .88rem; }
+.b-more .l-actions { display: flex; justify-content: flex-end; }
+.b-mode { display: inline-flex; margin-left: auto; background: var(--soft, #f6efe6); border-radius: 999px; padding: 3px; }
+.b-mode button { border: 0; background: none; font: inherit; font-size: .85rem; font-weight: 600; padding: 5px 11px; border-radius: 999px; color: var(--muted); cursor: pointer; }
+.b-mode button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.b-chips { flex-basis: 100%; }
+.bgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.bitem { display: flex; align-items: center; border-radius: 0; box-shadow: none; min-height: 0; line-height: 1.2; justify-content: space-between; gap: 6px; min-width: 0; padding: 7px 10px; border: 0; border-top: 1px solid var(--line); border-right: 1px solid var(--line); background: #fff; font: inherit; font-size: .9rem; text-align: left; color: inherit; cursor: pointer; margin: 0 -1px -1px 0; }
+.bitem:hover { background: hsl(var(--hue) 80% 97%); }
+.bitem.new { animation: rise .25s ease both; }
+.bi-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.bi-qty { flex: 0 0 auto; color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.bi-qty b { color: hsl(var(--hue) 45% 28%); font-size: 1rem; }
+.bgroup.review .bg-head { border-bottom: 0; }
+.bgroup.review { overflow: hidden; }
+.bitem:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.bgrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

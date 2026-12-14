@@ -489,6 +489,10 @@
     if (!$('side').classList.contains('open')) { $('scrim').classList.remove('open'); document.body.style.overflow = ''; }
   }
   let shownKeys = new Set();
+  let openLine = null; // the board row showing its note and Remove
+  // 'review': dense two-column board with counts (default) · 'edit': rows with − / + steppers
+  let boardMode = localStorage.getItem('board-mode') === 'edit' ? 'edit' : 'review';
+  const setBoardMode = (m, open = null) => { boardMode = m; localStorage.setItem('board-mode', m); openLine = open; renderCart(); };
   function renderCart() {
     const keys = Object.keys(cart);
     const before = shownKeys; shownKeys = new Set(keys);
@@ -514,19 +518,52 @@
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
-    body.replaceChildren(...keys.map(k => {
+    // Board view: grouped by category (in catalogue order), one slim row per item with
+    // its quantity, so the whole list can be checked at a glance. Tap a row for its note,
+    // who added it and Remove.
+    const order = new Map(); catalog.forEach((it, i) => { if (!order.has(it.category)) order.set(it.category, i); });
+    const groups = new Map();
+    for (const k of keys) { const c = infoOf(k).category || 'Other'; (groups.get(c) || groups.set(c, []).get(c)).push(k); }
+    const cats = [...groups.keys()].sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+    const summary = el('div', { className: 'b-summary' },
+      el('div', { className: 'b-total' }, el('b', { textContent: keys.length }), ` item${keys.length > 1 ? 's' : ''}`),
+      el('div', { className: 'b-mode', role: 'group', ariaLabel: 'How to show the list' },
+        el('button', { textContent: '👀 Review', className: boardMode === 'review' ? 'on' : '', ariaPressed: String(boardMode === 'review'), onclick: () => setBoardMode('review') }),
+        el('button', { textContent: '✏️ Edit', className: boardMode === 'edit' ? 'on' : '', ariaPressed: String(boardMode === 'edit'), onclick: () => setBoardMode('edit') })),
+      el('div', { className: 'b-chips' }, ...cats.map(c => el('button', { className: 'b-chip', style: `--hue:${hueFor(c)}`, onclick: () => body.querySelector(`[data-cat="${CSS.escape(c)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+        emojiFor(c) + ' ', el('b', { textContent: groups.get(c).length })))));
+    const row = (k) => {
       const info = infoOf(k), base = cart[k];
-      // The note box only shows when there is a note, or after tapping "Add note" (keeps the list short on phones).
-      const note = el('input', { className: 'note' + (cart[k].note ? '' : ' hidden'), placeholder: 'Note (brand, size…)', value: cart[k].note || '', dataset: { key: k } });
+      const note = el('input', { className: 'note', placeholder: 'Note (brand, size…)', value: base.note || '', dataset: { key: k } });
       note.addEventListener('input', () => { cart[k].note = note.value; queueSave(k); });
-      const addNote = el('button', { className: 'ghost' + (cart[k].note ? ' hidden' : ''), textContent: '📝 Add note', style: 'padding:4px 8px;font-size:.85rem' });
-      addNote.addEventListener('click', () => { if (!myName()) return askName(); note.classList.remove('hidden'); addNote.classList.add('hidden'); note.focus(); });
-      const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem' });
-      const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.unit}${base.by ? ' · added by ' + base.by : ''}` })),
-        stepper(k, info.name, base), note, el('div', { className: 'l-actions' }, addNote, remove));
+      note.addEventListener('focus', () => { if (!myName()) { note.blur(); askName(); } });
+      const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 10px;font-size:.85rem' });
+      const sub = base.note ? '📝 ' + base.note : '';
+      const main = el('button', { className: 'b-main', ariaExpanded: String(openLine === k), title: 'Note, who added it, remove' },
+        el('span', { className: 'b-name', textContent: info.name }),
+        el('span', { className: 'b-unit', textContent: info.unit }),
+        sub ? el('span', { className: 'b-note', textContent: sub }) : '');
+      const line = el('div', { className: 'bline' + (openLine === k ? ' open' : '') + (before.has(k) ? '' : ' new'), dataset: { line: k } },
+        main, stepper(k, info.name, base),
+        el('div', { className: 'b-more' },
+          el('div', { className: 'b-by', textContent: base.by ? 'Added by ' + base.by : '' }), note,
+          el('div', { className: 'l-actions' }, remove)));
+      main.addEventListener('click', () => { openLine = openLine === k ? null : k; body.querySelectorAll('.bline').forEach(x => { const on = x.dataset.line === openLine; x.classList.toggle('open', on); x.querySelector('.b-main').setAttribute('aria-expanded', String(on)); }); });
       remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
       return line;
-    }));
+    };
+    // Review: every item and its count, two to a row. Tapping one opens it in Edit.
+    const cell = (k) => {
+      const info = infoOf(k), base = cart[k];
+      return el('button', { className: 'bitem' + (before.has(k) ? '' : ' new'), title: base.note ? 'Note: ' + base.note : 'Tap to change', onclick: () => setBoardMode('edit', k) },
+        el('span', { className: 'bi-name' }, info.name, base.note ? el('span', { className: 'bi-dot', textContent: ' 📝' }) : ''),
+        el('span', { className: 'bi-qty' }, el('b', { textContent: fmtQty(base.qty) }), ' ' + info.unit));
+    };
+    body.replaceChildren(summary, ...cats.map(c => el('section', { className: 'bgroup' + (boardMode === 'review' ? ' review' : ''), dataset: { cat: c }, style: `--hue:${hueFor(c)}` },
+      el('div', { className: 'bg-head' }, el('span', { className: 'bg-emoji', textContent: emojiFor(c) }), el('span', { className: 'bg-name', textContent: c }), el('span', { className: 'bg-count', textContent: groups.get(c).length })),
+      boardMode === 'review' ? el('div', { className: 'bgrid' }, ...groups.get(c).map(cell)) : '',
+      ...(boardMode === 'edit' ? groups.get(c).map(row) : []))));
+    if (boardMode === 'edit' && openLine) requestAnimationFrame(() => body.querySelector(`[data-line="${CSS.escape(openLine)}"]`)?.scrollIntoView({ block: 'nearest' }));
     if (focusKey) body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
   }
 
