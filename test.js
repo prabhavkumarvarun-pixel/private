@@ -92,6 +92,7 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
     const week = cfg.nextWeek;
     const { body: kceCat } = await call('/api/catalog?r=kce');
     const { body: cbCat } = await call('/api/catalog?r=cb');
+    assert.ok(kceCat.items.every((i) => i.unit === "") && cbCat.items.every((i) => i.unit === ""), "items have no units (kg, litres...)");
     assert.ok(kceCat.items.some((i) => i.name === 'Momos sheets (Shanghai style)'));
     assert.ok(!kceCat.items.some((i) => i.name === 'Owner special'));
     assert.ok(cbCat.items.some((i) => i.name === 'Owner special'));
@@ -135,7 +136,7 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
     const row = both.rows.find((x) => x.name === 'Chicken breast');
     assert.strictEqual(row.total, 18);
     assert.deepStrictEqual(row.byRestaurant, { cb: 9, kce: 9 });
-    assert.ok(both.rows.find((x) => x.name === 'Saffron' && x.unit === 'g' && x.byRestaurant.kce === 20));
+    assert.ok(both.rows.find((x) => x.name === 'Saffron' && x.unit === '' && x.byRestaurant.kce === 20), 'no units: just a number');
     const { body: weeks } = await call('/api/admin/weeks?r=all', { headers: admin });
     assert.strictEqual(weeks.weeks.find((w) => w.week === week).submissions, 3);
     assert.strictEqual((await call('/api/admin/summary?r=xyz&week=' + week, { headers: admin })).status, 400);
@@ -210,7 +211,7 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       const line = (b, k) => b.lines.find((l) => l.key === k);
       assert.strictEqual(line(r.body, i1.id).by, 'Ravi');
       assert.strictEqual(line(r.body, i2.id).by, 'Sam');
-      assert.strictEqual(line(r.body, 'custom:banana leaves').unit, 'packs');
+      assert.strictEqual(line(r.body, 'custom:banana leaves').unit, '', 'staff-added items have no unit either');
       // Not visible to the other restaurant; the owner sees nothing sent yet but knows the board has items.
       assert.strictEqual((await call(`/api/board?r=cb&week=${wk}`)).body.lines.length, 0);
       let sum = (await call(`/api/admin/summary?r=kce&week=${wk}`, { headers: admin })).body;

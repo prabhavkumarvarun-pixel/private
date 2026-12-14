@@ -190,6 +190,13 @@ function migrate() {
     db.extraItemsAdded = true;
     changed = true;
   }
+  // Everything is ordered by the box or bag, so items have no units (kg, litres…): just a number.
+  if (!db.unitsRemoved) {
+    for (const i of db.items) i.unit = '';
+    for (const b of Object.values(db.boards)) for (const l of Object.values(b.lines || {})) l.unit = '';
+    db.unitsRemoved = true;
+    changed = true;
+  }
   return changed;
 }
 const findRestaurant = (id) => db.restaurants.find((r) => r.id === String(id || '').toLowerCase()) || null;
@@ -254,13 +261,13 @@ function normaliseLines(lines, restaurantId, defaultBy = '') {
     } else {
       const name = cleanStr(raw?.name, 80);
       if (!name) continue;
-      out.set('custom:' + name.toLowerCase(), { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || 'units', qty, note, ...(by && { by }) });
+      out.set('custom:' + name.toLowerCase(), { itemId: null, name, category: 'Other (added by staff)', unit: '', qty, note, ...(by && { by }) });
     }
   }
   return [...out.values()];
 }
 
-const lineKey = (l) => l.itemId || 'custom:' + l.name.toLowerCase() + '|' + l.unit.toLowerCase();
+const lineKey = (l) => l.itemId || 'custom:' + l.name.toLowerCase() + '|' + String(l.unit || '').toLowerCase();
 const restaurantsIn = (rid) => (rid === ALL ? db.restaurants.map((r) => r.id) : [rid]);
 
 /** The shopping list for one restaurant, or for all of them (rid = "all"). */
@@ -383,7 +390,7 @@ function changeBoard(rid, week, by, { lines, note, clear }) {
       const name = cleanStr(raw?.name, 80);
       if (!name) continue;
       key = 'custom:' + name.toLowerCase();
-      line = { itemId: null, name, category: 'Other (added by staff)', unit: cleanStr(raw?.unit, 20) || b.lines[key]?.unit || 'units' };
+      line = { itemId: null, name, category: 'Other (added by staff)', unit: '' };
     }
     if (!qty) { if (b.lines[key]) { delete b.lines[key]; changed = true; } continue; }
     const old = b.lines[key];
@@ -771,7 +778,7 @@ async function api(req, res, url) {
   }
   if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active) });
   if (m === 'POST' && p === '/api/admin/items') {
-    const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = cleanStr(body.unit, 20) || 'units';
+    const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = '';
     const restaurants = cleanRestaurants(body.restaurants) ?? db.restaurants.map((r) => r.id);
     if (!name) return fail(res, 400, 'Item name is required');
     if (!restaurants.length) return fail(res, 400, 'Pick at least one restaurant');
@@ -789,7 +796,6 @@ async function api(req, res, url) {
     if (m === 'PUT') {
       if (body.name !== undefined) item.name = cleanStr(body.name, 80) || item.name;
       if (body.category !== undefined) item.category = cleanStr(body.category, 60) || item.category;
-      if (body.unit !== undefined) item.unit = cleanStr(body.unit, 20) || item.unit;
       if (body.price !== undefined) {
         const price = cleanMoney(body.price);
         if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');

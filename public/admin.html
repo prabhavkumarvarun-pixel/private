@@ -38,7 +38,7 @@
         <div class="peek">
           <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Both restaurants, combined and tickable</small></div>
           <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
-          <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, price per unit</small></div>
+          <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, set prices</small></div>
           <div class="peek-tile"><span>📅</span><b>Order day</b><small>Auto-send time &amp; WhatsApp</small></div>
           <div class="peek-tile"><span>👥</span><b>Staff accounts</b><small>Reset passwords, remove people</small></div>
           <div class="peek-tile"><span>ℹ️</span><b>About</b><small>App &amp; founder details</small></div>
@@ -139,7 +139,6 @@
         <div class="row" style="flex-wrap:wrap">
           <input id="newName" placeholder="Item name" style="min-width:160px">
           <input id="newCat" placeholder="Category" list="catList" style="min-width:140px">
-          <input id="newUnit" placeholder="Unit (kg, packs…)" style="min-width:110px">
         </div>
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
           <span class="shrink muted">For:</span>
@@ -381,12 +380,12 @@
       tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
         el('td', { style: 'width:34px' }, cb),
         el('td', { className: 'itemname', textContent: r.name }),
-        el('td', { className: 'qty', textContent: `${fmtQty(r.total)} ${r.unit}` }),
+        el('td', { className: 'qty', textContent: fmtQty(r.total) }),
         ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
-        el('td', { className: 'price-cell' }, moneyInput(r.price, `Price per ${r.unit} of ${r.name}`, async (price) => {
+        el('td', { className: 'price-cell' }, moneyInput(r.price, `Price of one ${r.name}`, async (price) => {
           await api('/api/admin/price', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, price }) });
-          toast(price == null ? 'Price removed' : `${r.name}: ${fmtMoney(price)} per ${r.unit}`); await loadSummary();
-        }), el('small', { className: 'muted', textContent: '/' + r.unit })),
+          toast(price == null ? 'Price removed' : `${r.name}: ${fmtMoney(price)} each`); await loadSummary();
+        }), el('small', { className: 'muted', textContent: 'each' })),
         el('td', { className: 'qty', textContent: fmtMoney(r.cost) }),
         el('td', {}, who)));
     }
@@ -460,7 +459,7 @@
       if (r.category !== cat) { cat = r.category; lines.push('', `*${cat}*`); }
       const parts = split ? ' (' + summary.restaurants.filter(x => r.byRestaurant[x.id]).map(x => `${x.name} ${fmtQty(r.byRestaurant[x.id])}`).join(', ') + ')' : '';
       const notes = r.requests.filter(q => q.note).map(q => q.note).join('; ');
-      lines.push(`- ${r.name}: ${fmtQty(r.total)} ${r.unit}${parts}${notes ? ` – ${notes}` : ''}`);
+      lines.push(`- ${r.name}: ${fmtQty(r.total)}${parts}${notes ? ` – ${notes}` : ''}`);
     }
     const notes = summary.submissions.filter(s => s.note);
     if (notes.length) lines.push('', '*Notes*', ...notes.map(s => `- ${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ${s.note}`));
@@ -469,8 +468,8 @@
   function csv() {
     const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const rs = summary.restaurants;
-    const out = [['Category', 'Item', 'Total quantity', 'Unit', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Price per unit', 'Cost', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
-    for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total), r.unit,
+    const out = [['Category', 'Item', 'Total quantity', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Price each', 'Cost', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
+    for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total),
       ...(rs.length > 1 ? rs.map(x => r.byRestaurant[x.id] ? fmtQty(r.byRestaurant[x.id]) : '') : []),
       r.price ?? '', r.cost ?? '',
       r.requests.map(x => `${x.employee}${rs.length > 1 ? ' · ' + rName(x.restaurant) : ''} (${fmtQty(x.qty)})`).join('; '),
@@ -491,7 +490,7 @@
       return el('div', { className: 'card' },
         el('div', { className: 'row' }, el('div', {}, el('b', { textContent: s.employee + ' ' }), badge(s.restaurant),
           el('div', { className: 'muted', textContent: `Sent ${new Date(s.updatedAt).toLocaleString()} · ${s.items.length} item${s.items.length === 1 ? '' : 's'}` })), del),
-        el('ul', {}, ...s.items.map(i => el('li', { textContent: `${i.name}: ${fmtQty(i.qty)} ${i.unit}${i.note ? ` — ${i.note}` : ''}` }))),
+        el('ul', {}, ...s.items.map(i => el('li', { textContent: `${i.name}: ${fmtQty(i.qty)}${i.note ? ` — ${i.note}` : ''}` }))),
         s.note ? el('p', { className: 'muted', textContent: 'Note: ' + s.note }) : null);
     }));
   }
@@ -534,12 +533,12 @@
         if (!confirm(`Remove "${it.name}" for every restaurant?`)) return;
         try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
       });
-      const price = moneyInput(it.price, 'Price per unit of ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
-      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:110px' }, field('unit')), el('td', { style: 'width:100px' }, price), ...ticks, el('td', { style: 'width:90px' }, rm)));
+      const price = moneyInput(it.price, 'Price of one ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
+      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
     const counts = restaurants.map(r => `${r.name}: ${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Unit' }), el('th', { textContent: 'Price/unit' }),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }),
         ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
   }
 
@@ -659,11 +658,11 @@
     document.body.append(a); a.click(); a.remove();
   });
   $('addItemBtn').addEventListener('click', async () => {
-    const body = { name: $('newName').value, category: $('newCat').value, unit: $('newUnit').value,
+    const body = { name: $('newName').value, category: $('newCat').value,
       restaurants: [...document.querySelectorAll('.newFor:checked')].map(c => c.value) };
     if (!body.name.trim()) return $('newName').focus();
     if (!body.restaurants.length) return toast('Tick at least one restaurant');
-    try { await api('/api/admin/items', { method: 'POST', body: JSON.stringify(body) }); $('newName').value = $('newUnit').value = ''; await loadItems(); toast('Added'); }
+    try { await api('/api/admin/items', { method: 'POST', body: JSON.stringify(body) }); $('newName').value = ''; await loadItems(); toast('Added'); }
     catch (e) { toast(e.message); }
   });
   // Keep the list fresh while the page is open.

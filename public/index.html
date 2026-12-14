@@ -337,7 +337,7 @@
   function tile(key, title, unit, base) {
     const t = el('div', { className: 'tile', tabIndex: 0, role: 'group', ariaLabel: title },
       el('span', { className: 'badge', ariaHidden: 'true' }),
-      el('div', {}, el('div', { className: 't-name', textContent: title }), el('div', { className: 't-unit', textContent: unit })),
+      el('div', {}, el('div', { className: 't-name', textContent: title })),
       el('div', { className: 'ctl' }));
     t._info = { key, title, base };
     // Tapping anywhere on the card adds one more.
@@ -361,18 +361,17 @@
   function customTile() {
     const name = el('input', { placeholder: 'Item name', ariaLabel: 'New item name', id: 'customName' });
     const qty = el('input', { type: 'number', min: '0', step: 'any', placeholder: 'Qty', ariaLabel: 'New item quantity' });
-    const unit = el('input', { placeholder: 'Unit', ariaLabel: 'New item unit' });
     const add = el('button', { className: 'add', textContent: '+ Add to the board' });
     add.addEventListener('click', () => {
       const n = name.value.trim(), q = Number(qty.value) || 1;
       if (!n) return name.focus();
       const match = catalog.find(i => i.name.toLowerCase() === n.toLowerCase());
       if (match) setQty(match.id, (cart[match.id]?.qty || 0) + q, { itemId: match.id, note: '' });
-      else setQty('custom:' + n.toLowerCase(), (cart['custom:' + n.toLowerCase()]?.qty || 0) + q, { name: n, unit: unit.value.trim() || 'units', note: '' });
+      else setQty('custom:' + n.toLowerCase(), (cart['custom:' + n.toLowerCase()]?.qty || 0) + q, { name: n, unit: '', note: '' });
       toast('Added ' + n);
     });
     return el('div', { className: 'tile custom', id: 'customTile' }, el('div', { className: 't-name', textContent: '➕ Something not on the list?' }), name,
-      el('div', { className: 'row' }, qty, unit), add);
+      el('div', { className: 'row' }, qty), add);
   }
 
   function buildCatalog() {
@@ -529,7 +528,7 @@
         const addNote = el('button', { className: 'ghost' + (cart[k].note ? ' hidden' : ''), textContent: '📝 Add note', style: 'padding:4px 8px;font-size:.85rem' });
         addNote.addEventListener('click', () => { if (!myName()) return askName(); note.classList.remove('hidden'); addNote.classList.add('hidden'); note.focus(); });
         const remove = el('button', { className: 'ghost danger', textContent: 'Remove', style: 'padding:4px 8px;font-size:.85rem' });
-        const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${info.unit}${base.by ? ' · added by ' + base.by : ''}` })),
+        const line = el('div', { className: 'line' + (before.has(k) ? '' : ' new') }, el('div', { className: 'l-name' }, info.name, el('small', { textContent: `${emojiFor(info.category)} ${base.by ? 'added by ' + base.by : info.category}` })),
           stepper(k, info.name, base), note, el('div', { className: 'l-actions' }, addNote, remove));
         remove.addEventListener('click', () => { line.classList.add('leaving'); setTimeout(() => setQty(k, 0), 220); });
         return line;
@@ -560,7 +559,6 @@
       const sub = base.note ? '📝 ' + base.note : '';
       const main = el('button', { className: 'b-main', ariaExpanded: String(openLine === k), title: 'Note, who added it, remove' },
         el('span', { className: 'b-name', textContent: info.name }),
-        el('span', { className: 'b-unit', textContent: info.unit }),
         sub ? el('span', { className: 'b-note', textContent: sub }) : '');
       const line = el('div', { className: 'bline' + (openLine === k ? ' open' : '') + (before.has(k) ? '' : ' new'), dataset: { line: k } },
         main, stepper(k, info.name, base),
@@ -576,7 +574,7 @@
       const info = infoOf(k), base = cart[k];
       return el('button', { className: 'bitem' + (before.has(k) ? '' : ' new'), title: base.note ? 'Note: ' + base.note : 'Tap to change', onclick: () => setBoardMode('edit', k) },
         el('span', { className: 'bi-name' }, info.name, base.note ? el('span', { className: 'bi-dot', textContent: ' 📝' }) : ''),
-        el('span', { className: 'bi-qty' }, el('b', { textContent: fmtQty(base.qty) }), ' ' + info.unit));
+        el('span', { className: 'bi-qty' }, el('b', { textContent: fmtQty(base.qty) })));
     };
     body.replaceChildren(summary, ...cats.map(c => el('section', { className: 'bgroup' + (boardMode === 'review' ? ' review' : ''), dataset: { cat: c }, style: `--hue:${hueFor(c)}` },
       el('div', { className: 'bg-head' }, el('span', { className: 'bg-emoji', textContent: emojiFor(c) }), el('span', { className: 'bg-name', textContent: c }), el('span', { className: 'bg-count', textContent: groups.get(c).length })),
@@ -661,8 +659,8 @@
       el('div', { className: 'usual-row' }, ...top.map(([id], i) => {
         const it = catalog.find(c => c.id === id);
         const q = lastQty.get(id) || 1;
-        return el('button', { className: 'u-chip', dataset: { usual: id }, style: `animation-delay:${i * 40}ms`, onclick: () => { setQty(id, q, { itemId: id, note: '' }); toast(`Added ${it.name} × ${fmtQty(q)} ${it.unit}`); } },
-          el('span', { className: 'u-ico', textContent: emojiFor(it.category) }), el('span', {}, el('b', { textContent: it.name }), el('small', { textContent: `${fmtQty(q)} ${it.unit} last time` })), el('span', { className: 'u-plus', textContent: '+' }));
+        return el('button', { className: 'u-chip', dataset: { usual: id }, style: `animation-delay:${i * 40}ms`, onclick: () => { setQty(id, q, { itemId: id, note: '' }); toast(`Added ${it.name} × ${fmtQty(q)}`); } },
+          el('span', { className: 'u-ico', textContent: emojiFor(it.category) }), el('span', {}, el('b', { textContent: it.name }), el('small', { textContent: `${fmtQty(q)} last time` })), el('span', { className: 'u-plus', textContent: '+' }));
       }))));
   }
   /** Order day, and whether the board was sent. */
@@ -813,7 +811,7 @@
           l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px;font-size:.85rem', textContent: `✏️ Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
           el('table', { className: 'sl-items' }, el('tbody', {}, ...l.items.map(it => el('tr', {},
             el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null),
-            el('td', { className: 'q', textContent: `${fmtQty(it.qty)} ${it.unit}` }))))),
+            el('td', { className: 'q', textContent: fmtQty(it.qty) }))))),
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
             editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: 'This week is over, so it can’t be changed.' }),
@@ -862,7 +860,7 @@
     for (const it of items) {
       const c = catalog.find(i => i.id === it.itemId)?.category || it.category || 'Other';
       if (c !== cat) { cat = c; out.push('', `*${c}*`); }
-      out.push(`• ${it.name} – ${fmtQty(it.qty)} ${it.unit}${it.note ? ` (${it.note})` : ''}`);
+      out.push(`• ${it.name} – ${fmtQty(it.qty)}${it.note ? ` (${it.note})` : ''}`);
     }
     if (l.note) out.push('', `📝 ${l.note}`);
     return out.join('\n');
