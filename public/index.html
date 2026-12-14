@@ -610,11 +610,10 @@
     window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
   }
 
-  // ---------- about the app and its founder (the owner can change the text) ----------
+  // ---------- about the app (the owner can change the text) ----------
   function renderAbout() {
     const a = config?.about || {};
     const paras = (t) => String(t || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p }));
-    const initials = a.founderIcon || '🤓';
     $('about').replaceChildren(
       el('div', { className: 'card about' },
         el('h2', { textContent: 'About this app' }),
@@ -622,15 +621,9 @@
         el('ul', { className: 'about-list' },
           el('li', { textContent: '📝 One shared board per restaurant, instead of the kitchen whiteboard' }),
           el('li', { textContent: '📅 Sent to the owner automatically on order day' }),
-          el('li', { textContent: '📋 Every sent list kept, and can be edited or sent on WhatsApp' }),
-          el('li', { textContent: '📱 Made for phones first' }))),
-      a.founder || a.founderBio ? el('div', { className: 'card about' },
-        el('h2', { textContent: 'Founder' }),
-        el('div', { className: 'founder' },
-          el('span', { className: 'founder-pic emoji', textContent: initials, 'aria-hidden': 'true' }),
-          el('div', {}, el('b', { textContent: a.founder || '' }), a.founderTitle ? el('span', { className: 'founder-title', textContent: a.founderTitle }) : null, ...paras(a.founderBio),
-            el('div', { className: 'founder-tags' }, ...String(a.founderTags || '').split(',').map(t => t.trim()).filter(Boolean).map(t => el('span', { textContent: t }))))),
-        a.contact ? el('p', { className: 'muted' }, 'Contact: ', /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null) : null);
+          el('li', { textContent: '📋 Every sent list kept, can be changed for an hour after sending, and shared on WhatsApp' }),
+          el('li', { textContent: '📱 Made for phones first' })),
+      a.contact ? el('p', { className: 'muted' }, 'Contact: ', /@/.test(a.contact) ? el('a', { href: 'mailto:' + a.contact, textContent: a.contact }) : a.contact) : null));
   }
 
   // ---------- lists already sent ----------
