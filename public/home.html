@@ -180,6 +180,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/fx.js"></script>
+<script src="/idle.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -287,9 +288,16 @@
     const t = new Date('2000-01-01T' + od.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     return `Order day ${DAYS[od.day]} ${t} · ${when}`;
   }
+  let idle = null;
   async function signedIn(user) {
     me.user = user;
     document.body.classList.add('in');
+    $('timeoutNote')?.remove();
+    // Same session timeout as the staff app (staff accounts; Okta has its own).
+    if (user.username && me.sessionIdleMinutes && !idle) {
+      idle = IdleTimer({ name: 'staff', minutes: me.sessionIdleMinutes, onKeepAlive: () => fetch('/api/me', { cache: 'no-store' }),
+        onTimeout: () => { location.href = '/?signout&timeout=1'; } });
+    }
     const first = (user.name || '').split(' ')[0];
     const h = new Date().getHours();
     $('hello').textContent = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${first} 👋`;
@@ -319,6 +327,7 @@
     }));
   }
   function signedOut() {
+    idle?.stop(); idle = null;
     me.user = null; document.body.classList.remove('in');
     $('authCard').classList.remove('hidden', 'done'); $('pickBox').classList.add('hidden'); $('heroCopy').classList.remove('compact');
     renderNav();
@@ -326,8 +335,9 @@
   async function signOut() {
     if (me.user && !me.user.account && me.sso) { location.href = '/auth/logout'; return; }
     try { await api('/api/account/logout', { method: 'POST', body: '{}' }); } catch {}
-    history.replaceState(null, '', '/');
-    signedOut(); toast('Signed out. See you next time!');
+    history.replaceState(null, '', next ? '/?next=' + encodeURIComponent(next) : '/');
+    signedOut();
+    if (params.has('timeout')) timedOutNote(); else toast('Signed out. See you next time!');
   }
   function renderNav() {
     $('navUser').replaceChildren(me.user
@@ -437,6 +447,17 @@
   }
 
   // ---------- start ----------
+  /** Signed out because the session timed out: say so on the sign-in card. */
+  function timedOutNote() {
+    const mins = me.sessionIdleMinutes;
+    const msg = `⏳ You were signed out after ${mins ? IdleTimer.describe(mins) : 'a while'} without using the app, to keep your account safe. Sign in to carry on.`;
+    toast('Session timed out');
+    let n = $('timeoutNote');
+    if (!n) { n = el('p', { id: 'timeoutNote', className: 'timeout-note', role: 'status' }); $('authCard').prepend(n); }
+    n.textContent = msg;
+    showTab('login');
+    $('authCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   async function init() {
     renderNav();
     let config = {};
@@ -448,6 +469,7 @@
     $('rCodeWrap').classList.toggle('hidden', !me.needsStaffCode);
     $('oktaBox').classList.toggle('hidden', !me.sso);
     if (params.has('signout')) { await signOut(); return; }
+    if (params.has('timeout') && !me.user) { history.replaceState(null, '', next ? '/?next=' + encodeURIComponent(next) : '/'); timedOutNote(); return; }
     if (me.user) {
       if (next) { location.replace(next); return; }
       signedIn(me.user);

@@ -16,6 +16,8 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 - On phones the shared list is the **Saved list** tab (Add items · Saved list · Sent; About is in the ☰ menu). Staff add things any day; it stays saved and shows when it will be sent. On computers it is the **Board** on the right.
 - **STAFF_CODE**: when set, it is needed to create an account, so only your staff can register. Recommended.
 - The owner page lists accounts under **Who sent lists → Staff accounts**, where you can reset a password or remove someone (that signs them out everywhere).
+- **Session timeout.** Staff are signed out after 8 hours without using the app (`SESSION_IDLE_MINUTES`) and must sign in again after 7 days even if they use it daily (`SESSION_MAX_DAYS`). A minute before, the page shows "Still there?" with an *I'm still here* button. Saving items or tapping around keeps the session alive; the board's automatic refresh does not, so a phone left open on the board still times out. Anything on the board is saved first.
+- **Admin portal lock.** After the PIN is typed once, the browser keeps a short-lived unlock token (not the PIN). The portal locks itself after 15 minutes without use (`ADMIN_IDLE_MINUTES`), with the same one-minute warning. Changing `ADMIN_PIN` locks everyone out.
 - A test account, username `admin` and password `admin`, is added once for trying the app. The owner page shows a warning while it exists; remove it under Staff accounts when you are done (it is not added again). `NO_TEST_ACCOUNT=1` skips it.
 - `REQUIRE_LOGIN=off` lets staff use the board without an account (name typed in), as before.
 - `SESSION_SECRET` signs sign-in cookies; without it a random key is created and kept in `data.json`.
@@ -56,6 +58,9 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | Setting      | What it does                                                  | Default  |
 |--------------|---------------------------------------------------------------|----------|
 | `ADMIN_PIN`  | PIN for the owner page. **Change it.**                        | `1234`   |
+| `ADMIN_IDLE_MINUTES` | Lock the admin portal after this many minutes without use | `15` |
+| `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |
+| `SESSION_MAX_DAYS` | Sign staff in again after this many days regardless | `7` |
 | `STAFF_CODE` | Optional code staff must enter to send a list                  | none     |
 | `PORT`       | Port to listen on                                             | `3000`   |
 | `DATA_DIR`   | Folder where everything is saved (`data.json`)                | `./data` |

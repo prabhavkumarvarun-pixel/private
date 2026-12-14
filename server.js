@@ -23,6 +23,10 @@ const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./cata
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
+// The admin portal locks itself after this long without use (default 15 minutes).
+const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 15; })();
+// Ties admin unlock tokens to the current PIN: changing ADMIN_PIN locks everyone out.
+const PIN_TAG = require('crypto').createHash('sha256').update('admin-pin:' + ADMIN_PIN).digest('hex').slice(0, 16);
 const STAFF_CODE = String(process.env.STAFF_CODE || '');
 const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 // On Railway without a volume, data.json is wiped every time the app restarts or updates.
@@ -450,6 +454,11 @@ async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
   const user = auth.getUser(req) || accounts.getUser(req);
+  // Using the app keeps the session alive; background polling (X-Background) does not.
+  if (user?.account && !req.headers['x-background']) accounts.refresh(req, res);
+  const needLogin = () => send(res, 401, accounts.timedOut(req)
+    ? { error: 'You were signed out after a while without using the app. Please sign in again.', login: true, expired: true }
+    : { error: 'Please sign in', login: true });
 
   // Requests that change data must be JSON. Browsers can't send that from another
   // site without permission, so sign-in cookies can't be misused (CSRF).
@@ -470,6 +479,7 @@ async function api(req, res, url) {
     return send(res, 200, {
       sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin() || accounts.REQUIRED, adminUsesOkta: auth.usesOktaForAdmin(),
       accounts: true, needsStaffCode: !!STAFF_CODE,
+      sessionIdleMinutes: accounts.IDLE_MINUTES, adminIdleMinutes: ADMIN_IDLE_MINUTES,
       user: user && { email: user.account ? null : user.email, username: user.username || null, account: !!user.account, name: user.name, restaurants: allowedRestaurants(user) },
       isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
     });
@@ -487,7 +497,7 @@ async function api(req, res, url) {
   }
   // The home page after signing in: each restaurant with how its board is doing.
   if (m === 'GET' && p === '/api/home') {
-    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return needLogin();
     const allowed = allowedRestaurants(user);
     const list = db.restaurants.filter((r) => !allowed || allowed.includes(r.id)).map((r) => {
       const week = orderWeekFor(r.id) || nextWeekStart();
@@ -500,7 +510,7 @@ async function api(req, res, url) {
 
   // Staff endpoints
   if (!p.startsWith('/api/admin/')) {
-    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return send(res, 401, { error: 'Please sign in', login: true });
+    if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return needLogin();
     const rid = findRestaurant(rParam)?.id;
     if (!rid) return fail(res, 400, 'Unknown restaurant');
     const allowed = allowedRestaurants(user);
@@ -617,11 +627,21 @@ async function api(req, res, url) {
     const ip = clientIp(req), now = Date.now();
     const tries = (pinFailures.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
     if (tries.length >= 10) return fail(res, 429, 'Too many wrong PINs. Wait 15 minutes and try again.');
-    if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) {
-      tries.push(now); pinFailures.set(ip, tries);
-      return fail(res, 401, tries.length >= 7 ? `Wrong PIN (${10 - tries.length} tries left)` : 'Wrong PIN');
+    // After the PIN is typed once the browser holds a short-lived unlock token instead,
+    // which runs out after ADMIN_IDLE_MINUTES without use.
+    const tok = req.headers['x-admin-token'];
+    const checked = tok ? accounts.checkToken(String(tok), { kind: 'admin', pin: PIN_TAG }) : null;
+    if (checked?.state === 'expired') return send(res, 401, { error: `Locked after ${ADMIN_IDLE_MINUTES} minutes without use. Enter your PIN again.`, expired: true });
+    if (checked?.state !== 'ok') {
+      if (!req.headers['x-admin-pin'] && tok) return send(res, 401, { error: 'Locked. Enter your PIN again.', expired: true });
+      if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) {
+        tries.push(now); pinFailures.set(ip, tries);
+        return fail(res, 401, tries.length >= 7 ? `Wrong PIN (${10 - tries.length} tries left)` : 'Wrong PIN');
+      }
+      pinFailures.delete(ip);
     }
-    pinFailures.delete(ip);
+    // A fresh token on every request the person made (not background refreshes).
+    if (!checked || !req.headers['x-background']) res.setHeader('X-Admin-Token', accounts.makeToken({ kind: 'admin', pin: PIN_TAG }, ADMIN_IDLE_MINUTES));
   }
 
   // ?r=cb, ?r=kce or ?r=all
@@ -803,8 +823,9 @@ function serveStatic(req, res, url) {
   const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   if (rel === '/index.html' && url.pathname.replace(/\//g, '') === 'index.html') return go('/');
   // Staff sign in on the home page (account or Okta) before seeing the board.
+  if (rel.endsWith('.html')) accounts.refresh(req, res); // opening a page counts as using the app
   if (rel === '/index.html' && !auth.getUser(req) && !accounts.getUser(req)) {
-    if (accounts.REQUIRED) return go('/?next=' + encodeURIComponent(url.pathname));
+    if (accounts.REQUIRED) return go('/?next=' + encodeURIComponent(url.pathname) + (accounts.timedOut(req) ? '&timeout=1' : ''));
     if (auth.staffNeedsLogin()) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));
   }
   if (rel === '/admin.html' && auth.adminNeedsLogin() && !auth.getUser(req)) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));

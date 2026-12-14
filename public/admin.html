@@ -183,6 +183,7 @@
 </main>
 
 <script src="/fx.js"></script>
+<script src="/idle.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -210,7 +211,10 @@
     });
     return inp;
   }
-  let pin = sessionStorage.getItem('supply-pin') || '';
+  // The PIN is only sent once; after that a short-lived unlock token (it runs out after
+  // a few minutes without use) is kept for this tab instead.
+  sessionStorage.removeItem('supply-pin'); // older versions kept the PIN itself
+  let pin = '', token = sessionStorage.getItem('supply-admin-token') || '', idle = null;
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
   let summary = null, items = [], tab = 'list', me = {};
   const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
@@ -219,14 +223,17 @@
 
   function toast(msg) { const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   async function api(path, opts = {}) {
-    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin } });
+    const headers = { 'Content-Type': 'application/json', ...(token && !pin ? { 'X-Admin-Token': token } : pin ? { 'X-Admin-Pin': pin } : {}), ...(opts.background && { 'X-Background': '1' }) };
+    const r = await fetch(path, { ...opts, headers });
+    const fresh = r.headers.get('X-Admin-Token');
+    if (fresh) { token = fresh; pin = ''; sessionStorage.setItem('supply-admin-token', token); }
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/admin'; throw new Error('Signing you in…'); }
-    if (r.status === 401 || r.status === 429) { logout(); throw new Error(data.error || 'Wrong PIN'); }
+    if (r.status === 401 || r.status === 429) { logout(); if (data.expired) $('loginErr').textContent = data.error; throw new Error(data.error || 'Wrong PIN'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
-  function logout() { sessionStorage.removeItem('supply-pin'); pin = ''; $('pin').value = ''; renderDots(); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked'); $('pinCard').classList.remove('done'); $('lockIco').textContent = '🔒'; }
+  function logout() { idle?.stop(); idle = null; sessionStorage.removeItem('supply-admin-token'); token = ''; pin = ''; $('loginErr').textContent = ''; $('pin').value = ''; renderDots(); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked'); $('pinCard').classList.remove('done'); $('lockIco').textContent = '🔒'; }
 
   // ---- PIN pad ----
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -269,12 +276,19 @@
   });
 
   async function login() {
-    pin = $('pin').value.trim() || pin;
-    if (!pin && !me.adminUsesOkta) { $('loginErr').textContent = 'Enter your PIN'; return; }
+    pin = $('pin').value.trim();
+    if (!pin && !token && !me.adminUsesOkta) { $('loginErr').textContent = 'Enter your PIN'; return; }
     $('loginBtn').classList.add('loading');
     try {
       const r = await api('/api/admin/check');
-      sessionStorage.setItem('supply-pin', pin);
+      // Lock again after a while without use (PIN only; Okta has its own sign-out).
+      if (!me.adminUsesOkta && me.adminIdleMinutes && !idle) {
+        idle = IdleTimer({
+          name: 'admin', minutes: me.adminIdleMinutes, label: 'locked',
+          onKeepAlive: () => api('/api/admin/check'),
+          onTimeout: () => { logout(); $('loginErr').textContent = `Locked after ${IdleTimer.describe(me.adminIdleMinutes)} without use. Enter your PIN again.`; },
+        });
+      }
       // Unlock: the lock opens, then the portal slides in
       if (!$('login').classList.contains('hidden') && !reduce) {
         $('lockIco').textContent = '🔓'; $('pinCard').classList.add('done');
@@ -315,8 +329,8 @@
     sel.value = keep && weeks.some(w => w.week === keep) ? keep : nextWeek;
     await loadSummary();
   }
-  async function loadSummary() {
-    summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`);
+  async function loadSummary(background = false) {
+    summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`, { background });
     renderList(); renderPeople(); renderBoards();
   }
   /** Each restaurant's board: things staff added that may not be sent yet. */
@@ -653,7 +667,7 @@
     catch (e) { toast(e.message); }
   });
   // Keep the list fresh while the page is open.
-  setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary().catch(() => {}); }, 60000);
+  setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary(true).catch(() => {}); }, 60000);
 
   (async () => {
     restaurants = (await fetch('/api/restaurants').then(r => r.json())).restaurants;
@@ -670,7 +684,7 @@
       $('loginErr').textContent = me.user ? `${me.user.email} is not allowed in the admin portal.` : 'Please sign in with Okta.';
       return;
     }
-    if (pin) login();
+    if (token) login(); // still unlocked in this tab, unless the token ran out
     else if (matchMedia('(pointer: fine)').matches) $('pin').focus(); // a keyboard: type straight away
   })();
 })();

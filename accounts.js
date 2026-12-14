@@ -12,12 +12,21 @@
  *   SESSION_SECRET  key that signs the cookie. Without it a random key is created
  *                   once and kept in data.json.
  *   STAFF_CODE      when set, it is also needed to create an account.
+ *   SESSION_IDLE_MINUTES  sign out after this long without using the app (default 480 = 8 hours).
+ *   SESSION_MAX_DAYS      sign in again after this many days even when active (default 7).
+ *
+ * Session timeout: the cookie holds when it was signed in (iat) and when it runs
+ * out (exp). Using the app pushes exp forward (refresh); background polling does
+ * not, so a phone left open on the board still times out.
  */
 const crypto = require('crypto');
 
 const REQUIRED = String(process.env.REQUIRE_LOGIN || 'on').trim().toLowerCase() !== 'off';
 const COOKIE = 'sl_acct';
-const DAYS = 30;
+const minutes = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
+const IDLE_MINUTES = minutes(process.env.SESSION_IDLE_MINUTES, 480);
+const MAX_DAYS = minutes(process.env.SESSION_MAX_DAYS, 7);
+const RENEW_AFTER = Math.min(60, IDLE_MINUTES * 15); // seconds between cookie refreshes (a quarter of the idle time, at most a minute)
 const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
 
 let getDb = () => ({});
@@ -82,8 +91,11 @@ function unsign(value) {
   const want = crypto.createHmac('sha256', secret()).update(body).digest();
   const got = Buffer.from(mac, 'base64url');
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o.exp > Date.now() / 1000 ? o : null; } catch { return null; }
+  try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o && typeof o === 'object' ? o : null; } catch { return null; }
 }
+const nowSec = () => Math.floor(Date.now() / 1000);
+/** A signed value that has not run out: either its idle time or its hard limit. */
+function live(o) { return !!o && typeof o.exp === 'number' && o.exp > Date.now() / 1000 && (typeof o.max !== 'number' || o.max > Date.now() / 1000); }
 function readCookie(req) {
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
@@ -91,16 +103,47 @@ function readCookie(req) {
   }
   return null;
 }
-const cookieFor = (user) => `${COOKIE}=${sign({ uid: user.id, v: user.tokenVersion || 0, exp: Math.floor(Date.now() / 1000) + DAYS * 86400 })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DAYS * 86400}${secure ? '; Secure' : ''}`;
+/** A new session cookie, or a refreshed one keeping the original sign-in time. */
+function cookieFor(user, iat = nowSec()) {
+  const now = nowSec(), max = iat + Math.round(MAX_DAYS * 86400);
+  const exp = Math.min(now + Math.round(IDLE_MINUTES * 60), max);
+  return `${COOKIE}=${sign({ uid: user.id, v: user.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, exp - now)}${secure ? '; Secure' : ''}`;
+}
 const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
 
 /** The signed-in account, in the same shape as an Okta user. */
-function getUser(req) {
+function session(req) {
   const s = unsign(readCookie(req));
-  if (!s) return null;
+  if (!live(s) || typeof s.iat !== 'number') return null; // cookies from before timeouts existed sign in again
   const u = users().find((x) => x.id === s.uid);
   if (!u || u.disabled || (u.tokenVersion || 0) !== s.v) return null;
+  return { s, u };
+}
+function getUser(req) {
+  const x = session(req);
+  if (!x) return null;
+  const { u } = x;
   return { account: true, id: u.id, username: u.username, email: 'acct:' + u.username, name: u.name, restaurants: null };
+}
+/** The person used the app: push the timeout back (at most once a minute). */
+function refresh(req, res) {
+  const x = session(req);
+  if (!x || nowSec() - (x.s.t || 0) < RENEW_AFTER || res.headersSent) return;
+  res.setHeader('Set-Cookie', cookieFor(x.u, x.s.iat));
+}
+/** True when the visitor had a real session that has since timed out. */
+function timedOut(req) {
+  const s = unsign(readCookie(req));
+  return !!s && typeof s.exp === 'number' && !live(s);
+}
+
+/** Short-lived signed tokens (the admin portal's unlock). */
+function makeToken(data, idleMinutes) { return sign({ ...data, t: nowSec(), exp: nowSec() + Math.round(idleMinutes * 60) }); }
+/** 'ok' | 'expired' | 'bad' */
+function checkToken(value, match) {
+  const o = unsign(value);
+  if (!o || Object.keys(match).some((k) => o[k] !== match[k])) return { state: 'bad' };
+  return live(o) ? { state: 'ok', token: o } : { state: 'expired' };
 }
 
 // ---------- slowing down password guessing ----------
@@ -179,4 +222,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, init, hasTestAccount, getUser, handle, list, remove, resetPassword, clearCookie };
+module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, remove, resetPassword, clearCookie };

@@ -121,6 +121,7 @@
 </div>
 <div class="scrim" id="scrim"></div>
 
+<script src="/idle.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -173,9 +174,12 @@
     document.body.append(t); setTimeout(() => t.remove(), 2800);
   }
   async function api(path, opts = {}) {
-    const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+    // Reading (GET) is what the 15-second refresh does, so it does not keep the session alive;
+    // saving does, and so does the idle timer while someone is tapping around.
+    const read = !opts.method || opts.method === 'GET';
+    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(read && { 'X-Background': '1' }) } });
     const data = await r.json().catch(() => ({}));
-    if (r.status === 401 && data.login) { location.href = loginUrl(); throw new Error('Signing you in…'); }
+    if (r.status === 401 && data.login) { location.href = loginUrl() + (data.expired ? '&timeout=1' : ''); throw new Error('Signing you in…'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
@@ -865,6 +869,17 @@
     placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); if (wide.matches && view === 'saved') showView('order', { push: false }); placeSheet(); renderCart(); });
     const { restaurants } = await api('/api/restaurants');
     const me = await api('/api/me');
+    // Session timeout: sign out after a while without using the app (accounts only; Okta has its own).
+    if (me.user?.account && me.sessionIdleMinutes) {
+      IdleTimer({
+        name: 'staff', minutes: me.sessionIdleMinutes,
+        onKeepAlive: () => fetch('/api/me', { cache: 'no-store' }),
+        onTimeout: async () => {
+          try { await flush(); } catch {}
+          location.href = '/?signout&timeout=1&next=' + encodeURIComponent(location.pathname);
+        },
+      });
+    }
     // With Okta groups, staff only see their own restaurant(s).
     const allowed = me.user?.restaurants ? restaurants.filter(r => me.user.restaurants.includes(r.id)) : restaurants;
     if (!allowed.length) return showPicker([], `Your Okta account (${me.user.email}) isn't in a restaurant group yet. Ask the owner to add you.`);
