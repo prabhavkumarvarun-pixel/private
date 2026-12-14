@@ -81,11 +81,6 @@ function catalogVersion() {
 }
 const DEFAULT_ABOUT = {
   app: 'Supply List replaces the kitchen whiteboard. Everyone adds what is running low to one shared board from their phone, and on order day the list goes to the owner automatically, sorted and ready for shopping. No more photos of the whiteboard, lost messages or forgotten items.',
-  founder: 'Prabhav Kumar Varun',
-  founderTitle: 'Founder & Developer',
-  founderIcon: '🤓',
-  founderBio: 'Prabhav builds software that takes the busywork out of running a kitchen. Supply List started as a fix for a messy whiteboard and grew into a real-time ordering platform: shared boards that sync across every phone, order days that send themselves, WhatsApp hand-off and weekly spend tracking. Designed mobile-first, built from the ground up and shipped continuously.',
-  founderTags: 'Product design, Full-stack JavaScript, Real-time sync, Cloud deploys, Secure sign-in, Mobile-first UX',
   contact: '',
 };
 
@@ -134,12 +129,8 @@ function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
   db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.about ||= { ...DEFAULT_ABOUT };
-  // The first About text called the founder a restaurant owner: use the current one (unless it was changed).
-  if (db.about.founderBio === 'Restaurant owner (CB and KCE). Built this app to take the weekly supply list off paper and save the team time every week.') {
-    db.about.founderBio = DEFAULT_ABOUT.founderBio; changed = true;
-  }
-  if (db.about.founderIcon === undefined) { db.about.founderIcon = DEFAULT_ABOUT.founderIcon; changed = true; }
-  if (db.about.founderTitle === undefined) { db.about.founderTitle = DEFAULT_ABOUT.founderTitle; db.about.founderTags = DEFAULT_ABOUT.founderTags; changed = true; }
+  // The founder section was removed from the app: drop its stored details too.
+  for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -726,7 +717,7 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true });
   }
   if (m === 'PUT' && p === '/api/admin/about') {
-    for (const [k, max] of [['app', 1500], ['founder', 80], ['founderTitle', 80], ['founderIcon', 16], ['founderBio', 1500], ['founderTags', 300], ['contact', 120]]) {
+    for (const [k, max] of [['app', 1500], ['contact', 120]]) {
       if (k in body) db.about[k] = String(body[k] ?? '').trim().slice(0, max);
     }
     save();

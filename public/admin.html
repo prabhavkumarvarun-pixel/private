@@ -41,7 +41,7 @@
           <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, set prices</small></div>
           <div class="peek-tile"><span>📅</span><b>Order day</b><small>Auto-send time &amp; WhatsApp</small></div>
           <div class="peek-tile"><span>👥</span><b>Staff accounts</b><small>Reset passwords, remove people</small></div>
-          <div class="peek-tile"><span>ℹ️</span><b>About</b><small>App &amp; founder details</small></div>
+          <div class="peek-tile"><span>ℹ️</span><b>About</b><small>What staff read about the app</small></div>
         </div>
       </div>
 
@@ -169,11 +169,6 @@
         <h2 style="margin-top:0">About the app</h2>
         <p class="muted">Staff see this under ℹ️ About on their page.</p>
         <label>About this app<textarea id="abApp" rows="4"></textarea></label>
-        <label>Founder name<input id="abFounder" maxlength="80"></label>
-        <label>Founder icon (an emoji)<input id="abIcon" maxlength="16" placeholder="🤓" style="max-width:120px;font-size:1.3rem"></label>
-        <label>Founder title<input id="abTitle" maxlength="80" placeholder="e.g. Founder & Developer"></label>
-        <label>About the founder<textarea id="abBio" rows="4"></textarea></label>
-        <label>Skills (shown as tags, separated by commas)<input id="abTags" maxlength="300"></label>
         <label>Contact (optional, e.g. an email)<input id="abContact" maxlength="120"></label>
         <div class="row" style="margin-top:10px"><span></span><button class="primary shrink" id="abSave">Save</button></div>
       </div>
@@ -642,11 +637,11 @@
   }
   async function loadAbout() {
     const { about: a = {} } = await (await fetch('/api/config')).json();
-    $('abApp').value = a.app || ''; $('abFounder').value = a.founder || ''; $('abBio').value = a.founderBio || ''; $('abTitle').value = a.founderTitle || ''; $('abIcon').value = a.founderIcon || ''; $('abTags').value = a.founderTags || ''; $('abContact').value = a.contact || '';
+    $('abApp').value = a.app || ''; $('abContact').value = a.contact || '';
   }
   $('abSave').addEventListener('click', async () => {
     try {
-      await api('/api/admin/about', { method: 'PUT', body: JSON.stringify({ app: $('abApp').value, founder: $('abFounder').value, founderBio: $('abBio').value, founderTitle: $('abTitle').value, founderIcon: $('abIcon').value, founderTags: $('abTags').value, contact: $('abContact').value }) });
+      await api('/api/admin/about', { method: 'PUT', body: JSON.stringify({ app: $('abApp').value, contact: $('abContact').value }) });
       toast('Saved. Staff see it under ℹ️ About.');
     } catch (e) { toast(e.message); }
   });

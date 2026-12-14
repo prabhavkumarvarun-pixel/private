@@ -188,10 +188,11 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
       assert.strictEqual(r.body.catalogVersion, v1);
       r = await post('/api/board', { restaurant: 'kce', week: wk, employee: 'Ravi', lines: [{ itemId: it.id, qty: 0 }] });
       assert.ok(!r.body.lines.some((l) => l.itemId === it.id));
-      assert.strictEqual((await call('/api/admin/about', { method: 'PUT', body: JSON.stringify({ founder: 'Test Founder' }) })).status, 401);
-      r = await call('/api/admin/about', { method: 'PUT', headers: admin, body: JSON.stringify({ founder: 'Test Founder', contact: 'a@b.c' }) });
-      assert.strictEqual(r.body.about.founder, 'Test Founder');
-      assert.ok(r.body.about.app.length > 20, 'default app text kept');
+      assert.strictEqual((await call('/api/admin/about', { method: 'PUT', body: JSON.stringify({ app: 'Test' }) })).status, 401);
+      r = await call('/api/admin/about', { method: 'PUT', headers: admin, body: JSON.stringify({ app: 'Our app', founder: 'Test Founder', contact: 'a@b.c' }) });
+      assert.strictEqual(r.body.about.app, 'Our app');
+      assert.strictEqual(r.body.about.contact, 'a@b.c');
+      assert.ok(!('founder' in r.body.about), 'founder details are no longer kept');
       assert.strictEqual((await call('/api/config')).body.about.contact, 'a@b.c');
       assert.strictEqual((await call('/api/admin/check', { headers: admin })).body.storageBroken, false);
     }
