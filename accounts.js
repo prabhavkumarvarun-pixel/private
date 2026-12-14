@@ -93,7 +93,7 @@ function unsign(value) {
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
   try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o && typeof o === 'object' ? o : null; } catch { return null; }
 }
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => Date.now() / 1000; // with fractions, so short test timeouts are exact
 /** A signed value that has not run out: either its idle time or its hard limit. */
 function live(o) { return !!o && typeof o.exp === 'number' && o.exp > Date.now() / 1000 && (typeof o.max !== 'number' || o.max > Date.now() / 1000); }
 function readCookie(req) {
@@ -105,9 +105,9 @@ function readCookie(req) {
 }
 /** A new session cookie, or a refreshed one keeping the original sign-in time. */
 function cookieFor(user, iat = nowSec()) {
-  const now = nowSec(), max = iat + Math.round(MAX_DAYS * 86400);
-  const exp = Math.min(now + Math.round(IDLE_MINUTES * 60), max);
-  return `${COOKIE}=${sign({ uid: user.id, v: user.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, exp - now)}${secure ? '; Secure' : ''}`;
+  const now = nowSec(), max = iat + MAX_DAYS * 86400;
+  const exp = Math.min(now + IDLE_MINUTES * 60, max);
+  return `${COOKIE}=${sign({ uid: user.id, v: user.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
 }
 const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
 
@@ -138,7 +138,7 @@ function timedOut(req) {
 }
 
 /** Short-lived signed tokens (the admin portal's unlock). */
-function makeToken(data, idleMinutes) { return sign({ ...data, t: nowSec(), exp: nowSec() + Math.round(idleMinutes * 60) }); }
+function makeToken(data, idleMinutes) { return sign({ ...data, t: nowSec(), exp: nowSec() + idleMinutes * 60 }); }
 /** 'ok' | 'expired' | 'bad' */
 function checkToken(value, match) {
   const o = unsign(value);
