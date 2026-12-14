@@ -96,6 +96,8 @@
       <button data-tab="delivery">Delivery check</button>
       <button data-tab="people">Who sent lists</button>
       <button data-tab="spend">Weekly spend</button>
+      <button data-tab="report">Monthly report</button>
+      <button data-tab="activity">Activity</button>
       <button data-tab="items">Manage items</button>
       <button data-tab="suppliers">Suppliers</button>
       <button data-tab="share">Order day &amp; links</button>
@@ -136,6 +138,30 @@
     <!-- Weekly spend -->
     <section id="tab-spend" class="hidden">
       <div class="card" id="spendBox"></div>
+    </section>
+
+    <!-- Monthly report -->
+    <section id="tab-report" class="hidden">
+      <div class="card no-print">
+        <div class="row" style="flex-wrap:wrap;align-items:end">
+          <div><label for="monthSel">Month</label><select id="monthSel"></select></div>
+          <div class="shrink"><button id="reportCsv">⬇ Download Excel/CSV</button></div>
+          <div class="shrink"><button id="reportPrint">🖨 Print</button></div>
+        </div>
+      </div>
+      <div id="reportBox"></div>
+    </section>
+
+    <!-- Activity -->
+    <section id="tab-activity" class="hidden">
+      <div class="card no-print">
+        <div class="row" style="flex-wrap:wrap">
+          <input id="actSearch" type="search" placeholder="Search an item or a name…" style="min-width:180px">
+          <select id="actWho" class="shrink" style="width:auto"><option value="">Everyone</option></select>
+        </div>
+        <p class="muted" style="margin:8px 0 0">Who added, changed or removed what, and when. Restaurant filter at the top.</p>
+      </div>
+      <div class="card" id="activityBox"></div>
     </section>
 
     <!-- People -->
@@ -340,7 +366,7 @@
     const opts = [...restaurants.map(r => [r.id, r.name]), ['all', 'Both combined']];
     $('viewBtns').replaceChildren(...opts.map(([id, name]) => {
       const b = el('button', { textContent: name, className: 'r-' + id + (id === view ? ' active' : '') });
-      b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().then(() => tab === 'spend' && loadSpend()).catch(e => toast(e.message)); });
+      b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().then(() => tab === 'spend' ? loadSpend() : tab === 'activity' ? loadActivity() : null).catch(e => toast(e.message)); });
       return b;
     }));
     document.querySelector('header.top h1').textContent = 'Weekly shopping list · ' + viewName();
@@ -710,7 +736,149 @@
           catch (e) { toast(e.message); }
         });
         return el('div', { className: 'od-row', style: 'grid-template-columns:70px 1fr auto' }, el('b', {}, badge(r.id)), inp, b);
-      }));
+      }),
+      el('div', { id: 'reminderBox' }));
+    renderReminders(orderDays).catch(e => toast(e.message));
+  }
+
+  // ---- Order-day reminders ----
+  async function renderReminders(orderDays) {
+    const { reminders, phones } = await api('/api/admin/reminders');
+    const rows = restaurants.map(r => {
+      const sel = el('select', { ariaLabel: r.name + ' reminder' }, el('option', { value: '', textContent: 'No reminder' }),
+        ...[2, 4, 6, 12, 24].map(h => el('option', { value: h, textContent: `${h} hours before` })));
+      sel.value = reminders[r.id] ? String(reminders[r.id]) : '';
+      sel.disabled = !orderDays[r.id];
+      sel.addEventListener('change', async () => {
+        try { await api('/api/admin/reminders', { method: 'PUT', body: JSON.stringify({ [r.id]: sel.value ? Number(sel.value) : null }) }); toast(sel.value ? `${r.name}: staff are reminded ${sel.value} hours before` : `${r.name}: no reminder`); }
+        catch (e) { toast(e.message); }
+      });
+      const n = phones[r.id] || 0;
+      const test = el('button', { textContent: 'Send a test', disabled: !n, title: n ? 'Send the reminder to these phones now' : 'No phones have turned on reminders yet' });
+      test.addEventListener('click', async () => {
+        try { const x = await api('/api/admin/reminders/test', { method: 'POST', body: JSON.stringify({ restaurant: r.id }) }); toast(`Sent to ${x.sent} phone${x.sent === 1 ? '' : 's'}${x.failed ? ` (${x.failed} could not be reached)` : ''}`); }
+        catch (e) { toast(e.message); }
+      });
+      return el('div', { className: 'od-row', style: 'grid-template-columns:70px 1fr auto auto;align-items:center' }, el('b', {}, badge(r.id)), sel,
+        el('span', { className: 'muted', style: 'white-space:nowrap', textContent: orderDays[r.id] ? `📱 ${n} phone${n === 1 ? '' : 's'}` : 'Set an order day first' }), test);
+    });
+    $('reminderBox').replaceChildren(el('h3', { textContent: '⏰ Remind staff before order day', style: 'margin:18px 0 4px' }),
+      el('p', { className: 'muted', textContent: 'Staff see a countdown in the app as the order gets close. Staff who tap "🔔 Remind me" in the app also get a phone notification. (On iPhone they need to add the app to their Home Screen first; the app shows them how.)' }),
+      ...rows);
+  }
+
+  // ---- Monthly report ----
+  let report = null;
+  const monthName = (m) => new Date(m + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  async function loadReport(month) {
+    report = await api('/api/admin/report' + (month ? '?month=' + month : ''));
+    const sel = $('monthSel');
+    sel.replaceChildren(...report.months.map(m => el('option', { value: m, textContent: monthName(m) })));
+    sel.value = report.month;
+    renderReport();
+  }
+  function change(now, before) {
+    if (now == null || !before) return null;
+    const pct = Math.round((now - before) / before * 100);
+    return el('span', { className: 'delta ' + (pct > 0 ? 'up' : pct < 0 ? 'down' : ''), textContent: `${pct > 0 ? '▲' : pct < 0 ? '▼' : '='} ${Math.abs(pct)}% vs ${monthName(report.previous.month).split(' ')[0]}` });
+  }
+  function renderReport() {
+    const R = report.restaurants, prev = report.previous?.restaurants || {};
+    const box = $('reportBox');
+    if (!report.weeks.length) { box.replaceChildren(el('div', { className: 'card' }, el('p', { className: 'muted', style: 'margin:0', textContent: `Nothing was ordered in ${monthName(report.month)}.` }))); return; }
+    const total = (k) => R.reduce((t, r) => t + (r[k] || 0), 0);
+    const tiles = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card rep-tile' },
+      el('div', { className: 'rep-tile-head' }, badge(r.id), el('b', { textContent: r.name })),
+      el('div', { className: 'rep-big', textContent: fmtMoney(r.estimated) }), el('div', { className: 'muted' }, 'estimated spend ', change(r.estimated, prev[r.id]?.estimated)),
+      el('dl', { className: 'rep-dl' },
+        el('dt', { textContent: 'Paid (receipts)' }), el('dd', { textContent: r.paid == null ? 'not entered' : fmtMoney(r.paid) }),
+        el('dt', { textContent: 'Lists sent' }), el('dd', { textContent: r.lists }),
+        el('dt', { textContent: 'Items ordered' }), el('dd', { textContent: fmtQty(r.qty) }),
+        el('dt', { textContent: 'Deliveries' }), el('dd', { textContent: r.missing || r.short ? `${r.missing} missing · ${r.short} short` : 'nothing missing' })),
+      r.unpriced ? el('p', { className: 'muted', style: 'margin:6px 0 0;font-size:.82rem', textContent: `${r.unpriced} line${r.unpriced === 1 ? '' : 's'} had no price, so the real spend is higher.` }) : null)));
+    // Spend by category, both restaurants side by side
+    const cats = [...new Set(R.flatMap(r => r.categories.map(c => c.name)))];
+    const catOf = (r, name) => r.categories.find(c => c.name === name);
+    const catTotal = (name) => R.reduce((t, r) => t + (catOf(r, name)?.cost || 0), 0);
+    cats.sort((a, b) => catTotal(b) - catTotal(a));
+    const maxCat = Math.max(1, ...cats.map(catTotal));
+    const catTable = el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Category' }), ...R.map(r => el('th', { className: 'qty' }, badge(r.id))), el('th', { className: 'qty', textContent: 'Total' }), el('th', { textContent: '' }))),
+      el('tbody', {}, ...cats.map(name => el('tr', {}, el('td', { textContent: name }),
+        ...R.map(r => { const c = catOf(r, name); return el('td', { className: 'qty', textContent: c ? (c.cost ? fmtMoney(c.cost) : `${fmtQty(c.qty)} items`) : '–' }); }),
+        el('td', { className: 'qty', textContent: fmtMoney(catTotal(name)) }),
+        el('td', { style: 'width:30%' }, el('div', { className: 'rep-bar' }, el('i', { style: `width:${(catTotal(name) / maxCat * 100).toFixed(1)}%` })))))),
+      el('tfoot', {}, el('tr', {}, el('td', { textContent: 'Total', style: 'font-weight:700' }), ...R.map(r => el('td', { className: 'qty', textContent: fmtMoney(r.estimated) })), el('td', { className: 'qty', textContent: fmtMoney(total('estimated')) }), el('td'))));
+    const tops = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card' },
+      el('h3', { style: 'margin:0 0 8px;font-size:1rem' }, '🏆 Most ordered · ', badge(r.id)),
+      r.top.length ? el('ol', { className: 'rep-top' }, ...r.top.map(t => el('li', {}, el('span', { textContent: t.name }), el('b', { textContent: fmtQty(t.qty) }), el('small', { className: 'muted', textContent: t.cost ? fmtMoney(t.cost) : '' })))) : el('p', { className: 'muted', textContent: 'Nothing ordered.' }))));
+    box.replaceChildren(el('h2', { className: 'print-title', style: 'display:block;margin:4px 2px 10px', textContent: `Monthly report · ${monthName(report.month)}` }), tiles,
+      el('div', { className: 'card' }, el('h3', { style: 'margin:0 0 8px;font-size:1rem', textContent: '🧾 Spend by category' }), el('div', { className: 'table-scroll' }, catTable),
+        el('p', { className: 'muted', style: 'margin:8px 0 0;font-size:.82rem', textContent: `Estimated from the prices you set (Shopping list → Price). Weeks starting in ${monthName(report.month)}: ${report.weeks.map(w => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })).join(', ')}.` })),
+      tops);
+  }
+  function reportCsv() {
+    if (!report) return;
+    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const R = report.restaurants;
+    const out = [[`Monthly report ${report.month}`].map(q).join(','), '', ['', ...R.map(r => r.name)].map(q).join(',')];
+    for (const [k, label] of [['estimated', 'Estimated spend'], ['paid', 'Paid (receipts)'], ['lists', 'Lists sent'], ['qty', 'Items ordered'], ['missing', 'Missing in deliveries'], ['short', 'Short in deliveries']]) out.push([label, ...R.map(r => r[k] ?? '')].map(q).join(','));
+    out.push('', ['Category', ...R.map(r => r.name + ' spend'), ...R.map(r => r.name + ' quantity')].map(q).join(','));
+    for (const name of [...new Set(R.flatMap(r => r.categories.map(c => c.name)))]) out.push([name, ...R.map(r => r.categories.find(c => c.name === name)?.cost ?? ''), ...R.map(r => r.categories.find(c => c.name === name)?.qty ?? '')].map(q).join(','));
+    for (const r of R) { out.push('', [`Most ordered: ${r.name}`, 'Quantity', 'Estimated cost'].map(q).join(',')); for (const t of r.top) out.push([t.name, t.qty, t.cost || ''].map(q).join(',')); }
+    const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: `monthly-report-${report.month}.csv` });
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  // ---- Activity log ----
+  let activity = [], activityMore = false;
+  async function loadActivity(more = false) {
+    const before = more && activity.length ? activity[activity.length - 1].at : '';
+    const res = await api(`/api/admin/activity?r=${view}&limit=200${before ? '&before=' + encodeURIComponent(before) : ''}`);
+    activity = more ? activity.concat(res.entries) : res.entries;
+    activityMore = res.more;
+    const who = $('actWho'), cur = who.value;
+    who.replaceChildren(el('option', { value: '', textContent: 'Everyone' }), ...[...new Set(activity.map(e => e.who))].sort().map(w => el('option', { value: w, textContent: w })));
+    who.value = [...who.options].some(o => o.value === cur) ? cur : '';
+    renderActivity();
+  }
+  function activityText(e) {
+    const wk = e.week ? ` (week of ${new Date(e.week + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })})` : '';
+    const items = (n) => `${n} item${n === 1 ? '' : 's'}`;
+    switch (e.type) {
+      case 'add': return ['➕', `added ${e.item} × ${fmtQty(e.to)}`];
+      case 'change': return ['✏️', `changed ${e.item}: ${fmtQty(e.from)} → ${fmtQty(e.to)}`];
+      case 'remove': return ['➖', `removed ${e.item}${e.from != null ? ` (was ${fmtQty(e.from)})` : ''}`];
+      case 'line-note': return ['📝', e.note ? `noted on ${e.item}: “${e.note}”` : `removed the note on ${e.item}`];
+      case 'note': return ['📝', e.note ? `wrote a note for the owner: “${e.note}”` : 'removed the note for the owner'];
+      case 'clear': return ['🧹', `cleared the board (${items(e.n)})`];
+      case 'send': return ['📤', `sent the list, ${items(e.n)}${wk}`];
+      case 'edit-sent': return ['✏️', `changed a sent list${e.sentBy ? ` from ${e.sentBy}` : ''}, now ${items(e.n)}${wk}`];
+      case 'delete-sent': return ['🗑', `deleted a sent list${e.sentBy ? ` from ${e.sentBy}` : ''} (${items(e.n)})${wk}`];
+      case 'restore-sent': return ['↩️', `brought back a deleted list (${items(e.n)})${wk}`];
+      case 'delivery': return [e.status === 'ok' ? '✅' : e.status === 'missing' ? '❌' : e.status === 'short' ? '⚠️' : '↩️',
+        e.status === 'ok' ? `${e.item} arrived` : e.status === 'missing' ? `${e.item} missing from the delivery, added to the next order` : e.status === 'short' ? `${e.item} short: ${fmtQty(e.got)} of ${fmtQty(e.ordered)} came` : `cleared the delivery mark on ${e.item}`];
+      case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
+      case 'item-removed': return ['🗂', `removed “${e.item}” from the item list`];
+      default: return ['•', e.type];
+    }
+  }
+  function renderActivity() {
+    const q = $('actSearch').value.trim().toLowerCase(), who = $('actWho').value;
+    const shown = activity.filter(e => (!who || e.who === who) && (!q || `${e.who} ${e.item || ''} ${e.note || ''}`.toLowerCase().includes(q)));
+    const box = $('activityBox');
+    if (!shown.length) { box.replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: activity.length ? 'Nothing matches.' : 'Nothing yet. Changes to the boards, sent lists and deliveries show up here.' })); return; }
+    const out = []; let day = null;
+    const today = new Date().toDateString(), yest = new Date(Date.now() - 864e5).toDateString();
+    for (const e of shown) {
+      const d = new Date(e.at), ds = d.toDateString();
+      if (ds !== day) { day = ds; out.push(el('div', { className: 'act-day', textContent: ds === today ? 'Today' : ds === yest ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) })); }
+      const [ico, txt] = activityText(e);
+      out.push(el('div', { className: 'act-row' }, el('span', { className: 'act-time', textContent: d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }),
+        el('span', { className: 'act-ico', textContent: ico }),
+        el('span', { className: 'act-txt' }, isAll() ? badge(e.rid) : null, isAll() ? ' ' : null, el('b', { textContent: e.who }), ' ' + txt)));
+    }
+    if (activityMore) out.push(el('button', { textContent: 'Show older', style: 'margin-top:10px', onclick: () => loadActivity(true).catch(err => toast(err.message)) }));
+    box.replaceChildren(...out);
   }
 
   // ---- Staff links ----
@@ -747,12 +915,14 @@
   document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
-    for (const t of ['list', 'delivery', 'people', 'spend', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
     if (tab === 'people') loadAccounts().catch(e => toast(e.message));
     if (tab === 'about') loadAbout().catch(e => toast(e.message));
     if (tab === 'suppliers') loadSuppliers().catch(e => toast(e.message));
     if (tab === 'delivery') renderDelivery();
+    if (tab === 'report') loadReport().catch(e => toast(e.message));
+    if (tab === 'activity') loadActivity().catch(e => toast(e.message));
   }));
   document.querySelectorAll('[data-group]').forEach(b => b.addEventListener('click', () => { groupBy = b.dataset.group; localStorage.setItem('owner-group', groupBy); renderList(); }));
   $('supAdd').addEventListener('click', async () => {
@@ -763,6 +933,11 @@
     } catch (e) { toast(e.message); }
   });
   $('supName').addEventListener('keydown', e => { if (e.key === 'Enter') $('supAdd').click(); });
+  $('monthSel').addEventListener('change', () => loadReport($('monthSel').value).catch(e => toast(e.message)));
+  $('reportCsv').addEventListener('click', reportCsv);
+  $('reportPrint').addEventListener('click', () => window.print());
+  $('actSearch').addEventListener('input', renderActivity);
+  $('actWho').addEventListener('change', renderActivity);
   // ---- staff accounts ----
   async function loadAccounts() {
     const { accounts } = await api('/api/admin/accounts');

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#9e1b32">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Order for next week</title>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -684,6 +688,55 @@
     $('status').replaceChildren(...kids);
   }
   /** Hello card: greeting, what's saved, who's helping, and a ring counting down to order day. */
+  // ---------- order-day reminders ----------
+  /** Minutes until the next automatic send (using this phone's clock). */
+  function minsToOrder(od) {
+    const now = new Date(), [h, m] = od.time.split(':').map(Number);
+    let mins = ((od.day - now.getDay() + 7) % 7) * 1440 + h * 60 + m - (now.getHours() * 60 + now.getMinutes());
+    if (mins < 0) mins += 7 * 1440;
+    return mins;
+  }
+  const leftText = (mins) => mins >= 120 ? `${Math.round(mins / 60)} hours` : mins >= 60 ? '1 hour' : `${Math.max(1, mins)} minutes`;
+  /** Inside the owner's reminder window: a clear "add things now" line. */
+  function reminderAlert(od) {
+    if (!od || !board.reminderHours) return null;
+    const mins = minsToOrder(od);
+    return mins <= board.reminderHours * 60 ? el('div', { className: 'wc-alert', role: 'status', textContent: `⏰ The order goes out in ${leftText(mins)}. Add anything that's running low now.` }) : null;
+  }
+  const pushOn = () => localStorage.getItem('push-on:' + RID) === '1';
+  function remindBtn(od) {
+    if (!od || !board.reminderHours) return null;
+    return el('button', { type: 'button', className: 'wc-remind' + (pushOn() ? ' on' : ''), textContent: pushOn() ? '🔔 Reminder on' : '🔔 Remind me',
+      title: pushOn() ? 'Tap to turn the reminder off on this phone' : `Get a notification ${board.reminderHours} hours before the order goes out`,
+      onclick: (e) => { e.stopPropagation(); (pushOn() ? disableReminders() : enableReminders()).catch(err => toast(err.message || 'Could not change reminders')); } });
+  }
+  const b64ToBytes = (b64) => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+  async function enableReminders() {
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      if (ios && !standalone) return alert('To get reminders on an iPhone:\n\n1. Tap the Share button (the square with an arrow).\n2. Choose "Add to Home Screen".\n3. Open Supply List from your home screen and tap 🔔 Remind me again.');
+      return toast("This browser can't show reminders");
+    }
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications are blocked for this site. Allow them in your phone settings.');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { key } = await api('/api/push/key');
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) }));
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ restaurant: RID, endpoint: sub.endpoint, employee: myName() }) });
+    localStorage.setItem('push-on:' + RID, '1');
+    toast(`🔔 You'll get a reminder ${board.reminderHours} hours before the order goes out`);
+    renderStatus();
+  }
+  async function disableReminders() {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); }
+    localStorage.removeItem('push-on:' + RID);
+    toast('Reminder turned off on this phone');
+    renderStatus();
+  }
+
   function weekCard(od) {
     const keys = Object.keys(cart);
     const people = new Set(keys.map(k => cart[k].by).filter(Boolean));
@@ -705,7 +758,9 @@
         el('div', { className: 'wc-sub', textContent: od ? `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)} · sends itself` : 'Add things as they run low · send when it is time' }),
         el('div', { className: 'wc-stats' },
           el('span', {}, '🧺 ', el('b', { textContent: keys.length }), keys.length === 1 ? ' item saved' : ' items saved'),
-          el('span', {}, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' person adding' : ' people adding'))),
+          el('span', {}, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' person adding' : ' people adding'),
+          remindBtn(od)),
+        reminderAlert(od)),
       ring);
     if (!wide.matches) { card.classList.add('tap'); card.addEventListener('click', () => showView('saved')); }
     return card;

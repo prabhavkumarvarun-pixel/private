@@ -587,3 +587,24 @@ tr.sup td { background: #f7f1ea; }
 tr.sup td { text-transform: none; letter-spacing: 0; font-size: .95rem; color: var(--ink); }
 .pick { flex: 0 0 auto; flex-wrap: nowrap; }
 .pick button { white-space: nowrap; width: auto; }
+.wc-remind { position: relative; z-index: 1; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; border-radius: 999px; padding: 4px 10px; font-size: .82rem; font-weight: 700; min-height: 0; }
+.wc-remind.on { background: #fff; color: var(--brand); border-color: #fff; }
+.wc-alert { margin-top: 10px; padding: 8px 10px; border-radius: 12px; background: #fff; color: #7a1426; font-weight: 700; font-size: .88rem; }
+/* admin: monthly report, activity */
+.rep-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.rep-tiles > .card { margin: 0 0 12px; }
+.rep-tile-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.rep-big { font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; }
+.rep-dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 12px 0 0; font-size: .9rem; }
+.rep-dl dt { color: var(--muted); } .rep-dl dd { margin: 0; font-weight: 600; text-align: right; }
+.delta { font-size: .8rem; font-weight: 700; margin-left: 4px; white-space: nowrap; }
+.delta.up { color: #b3261e; } .delta.down { color: #1e7a45; }
+.rep-bar { height: 8px; border-radius: 99px; background: #f1e9df; overflow: hidden; }
+.rep-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand), #e8792b); }
+.rep-top { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.rep-top li { display: grid; grid-template-columns: 1fr auto 70px; gap: 8px; align-items: baseline; }
+.rep-top small { text-align: right; }
+.act-day { margin: 14px 0 4px; font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.act-day:first-child { margin-top: 0; }
+.act-row { display: grid; grid-template-columns: 70px 24px 1fr; gap: 6px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+.act-time { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }

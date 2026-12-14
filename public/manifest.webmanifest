@@ -1,0 +1,10 @@
+{
+  "name": "Supply List",
+  "short_name": "Supply List",
+  "description": "The kitchen's shared weekly shopping list.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fbf6f0",
+  "theme_color": "#9e1b32",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -128,7 +128,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.about ||= { ...DEFAULT_ABOUT };
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.activity ||= []; db.reminders ||= {}; db.reminded ||= {}; db.pushSubs ||= []; db.about ||= { ...DEFAULT_ABOUT };
   // The founder section was removed from the app: drop its stored details too.
   for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
   if (!Array.isArray(db.restaurants)) {
@@ -416,15 +416,39 @@ function boardOut(rid, week) {
     orderDay: db.orderDays[rid] || null,
     catalogVersion: catalogVersion(),
     whatsapp: db.whatsapp[rid] || null, // the owner's WhatsApp number for this restaurant's lists
+    reminderHours: db.reminders[rid] || null,
   };
 }
+// ---------- activity log ----------
+const ACTIVITY_MAX = 3000;
+/**
+ * Note who did what. Quick taps on the same item by the same person within a few
+ * minutes are kept as one entry ("Milk 1 → 4", not four entries).
+ */
+function logActivity(rid, who, type, fields = {}) {
+  const now = new Date();
+  const last = db.activity[0];
+  const qtyTypes = ['add', 'change', 'remove'];
+  if (last && qtyTypes.includes(type) && (last.type === 'add' || last.type === 'change') && last.rid === rid && last.who === who && last.item === fields.item && now - Date.parse(last.at) < 3 * 60000) {
+    const to = type === 'remove' ? 0 : fields.to;
+    if (last.type === 'add') { if (!to) { db.activity.shift(); return; } last.to = to; }
+    else if (to === last.from) { db.activity.shift(); return; }
+    else if (!to) { last.type = 'remove'; delete last.to; }
+    else last.to = to;
+    last.at = now.toISOString();
+    return;
+  }
+  db.activity.unshift({ at: now.toISOString(), rid, who: who || 'Someone', type, ...fields });
+  if (db.activity.length > ACTIVITY_MAX) db.activity.length = ACTIVITY_MAX;
+}
+
 /** Change lines on the board. Each line is set on its own, so two people adding at once don't undo each other. */
 function changeBoard(rid, week, by, { lines, note, clear }) {
   const id = boardId(rid, week);
   const b = (db.boards[id] ||= { lines: {}, note: '', updatedAt: null });
   const now = new Date().toISOString();
   let changed = false;
-  if (clear) { b.lines = {}; b.note = ''; changed = true; }
+  if (clear) { const n = Object.keys(b.lines).length; if (n || b.note) logActivity(rid, by, 'clear', { n }); b.lines = {}; b.note = ''; changed = true; }
   for (const raw of Array.isArray(lines) ? lines.slice(0, 300) : []) {
     const qty = Math.round(Number(raw?.qty) * 100) / 100;
     if (!(qty >= 0) || qty > 100000) continue;
@@ -439,14 +463,17 @@ function changeBoard(rid, week, by, { lines, note, clear }) {
       key = 'custom:' + name.toLowerCase();
       line = { itemId: null, name, category: 'Other (added by staff)', unit: '' };
     }
-    if (!qty) { if (b.lines[key]) { delete b.lines[key]; changed = true; } continue; }
+    if (!qty) { if (b.lines[key]) { logActivity(rid, by, 'remove', { item: b.lines[key].name, from: b.lines[key].qty }); delete b.lines[key]; changed = true; } continue; }
     const old = b.lines[key];
     const lineNote = raw.note === undefined ? old?.note || '' : cleanStr(raw.note, 200);
     if (old && old.qty === qty && old.note === lineNote) continue;
+    if (!old) logActivity(rid, by, 'add', { item: line.name, to: qty });
+    else if (old.qty !== qty) logActivity(rid, by, 'change', { item: line.name, from: old.qty, to: qty });
+    else logActivity(rid, by, 'line-note', { item: line.name, note: lineNote });
     b.lines[key] = { ...line, qty, note: lineNote, by: old && old.qty === qty ? old.by : by, at: now };
     changed = true;
   }
-  if (note !== undefined && cleanStr(note, 500) !== b.note) { b.note = cleanStr(note, 500); b.noteBy = by; changed = true; }
+  if (note !== undefined && cleanStr(note, 500) !== b.note) { b.note = cleanStr(note, 500); b.noteBy = by; changed = true; logActivity(rid, by, 'note', { note: b.note }); }
   if (changed) b.updatedAt = now;
   if (!Object.keys(b.lines).length && !b.note && !b.sentAt) delete db.boards[id];
   return changed;
@@ -462,6 +489,7 @@ function sendBoard(rid, week, sentBy) {
   const items = Object.values(b.lines).map(({ itemId, name, category, unit, qty, note, by }) => ({ itemId, name, category, unit, qty, note, by }));
   const sub = { id: newId(), restaurantId: rid, week, employee: sentBy, employeeKey: BOARD_KEY, items, note: b.note, submittedAt: now, updatedAt: now };
   db.submissions.push(sub);
+  logActivity(rid, sentBy, 'send', { n: items.length, week });
   Object.assign(b, { lines: {}, note: '', noteBy: '', updatedAt: now, sentAt: now, sentBy, sentId: sub.id });
   return sub;
 }
@@ -502,6 +530,127 @@ function orderWeekFor(rid, now = new Date()) {
   return weekStartOf(isoDate(new Date(y, m - 1, d + days)), 1);
 }
 const isTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+
+// ---------- monthly report ----------
+const prevMonth = (m) => { const [y, mo] = m.split('-').map(Number); return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; };
+/** Spend and what was ordered in one month (weeks that start in it), per restaurant. */
+function monthReport(month, withPrev = true) {
+  const weeks = new Set();
+  for (const x of db.submissions) if (x.week.startsWith(month)) weeks.add(x.week);
+  for (const k of Object.keys(db.spend)) { const w = k.split(':')[1]; if (w?.startsWith(month)) weeks.add(w); }
+  const restaurants = db.restaurants.map((r) => {
+    const cats = {}, items = new Map();
+    let estimated = 0, unpriced = 0, lists = 0, qty = 0, paid = null, missing = 0, short = 0;
+    for (const w of [...weeks].sort()) {
+      const sum = weekSummary(r.id, w, { lite: true });
+      lists += sum.submissions.length;
+      for (const row of sum.rows) {
+        const q = row.byRestaurant[r.id] || 0;
+        const price = priceFor(r.id, w, row.key);
+        const cost = price == null ? null : q * price;
+        qty += q;
+        if (cost == null) unpriced++; else estimated += cost;
+        const c = (cats[row.category] ||= { qty: 0, cost: 0, unpriced: 0 });
+        c.qty += q; if (cost == null) c.unpriced++; else c.cost += cost;
+        const it = items.get(row.key) || items.set(row.key, { name: row.name, category: row.category, qty: 0, cost: 0, weeks: 0 }).get(row.key);
+        it.qty += q; it.cost += cost || 0; it.weeks++;
+      }
+      const a = db.spend[`${r.id}:${w}`]?.amount;
+      if (a != null) paid = (paid || 0) + a;
+      for (const d of Object.values(db.deliveries[`${r.id}:${w}`] || {})) { if (d.status === 'missing') missing++; if (d.status === 'short') short++; }
+    }
+    return {
+      id: r.id, name: r.name, lists, qty: money(qty), estimated: money(estimated), unpriced, paid: paid == null ? null : money(paid), missing, short,
+      categories: Object.entries(cats).map(([name, c]) => ({ name, qty: money(c.qty), cost: money(c.cost), unpriced: c.unpriced })).sort((a, b) => b.cost - a.cost || b.qty - a.qty),
+      top: [...items.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name)).slice(0, 10).map((x) => ({ ...x, qty: money(x.qty), cost: money(x.cost) })),
+    };
+  });
+  const out = { month, weeks: [...weeks].sort(), restaurants };
+  if (withPrev) {
+    const prev = monthReport(prevMonth(month), false);
+    out.previous = { month: prev.month, restaurants: Object.fromEntries(prev.restaurants.map((r) => [r.id, { estimated: r.estimated, paid: r.paid, qty: r.qty, lists: r.lists }])) };
+  }
+  return out;
+}
+function reportMonths() {
+  const ms = new Set();
+  for (const x of db.submissions) ms.add(x.week.slice(0, 7));
+  ms.add(isoDate(new Date()).slice(0, 7));
+  return [...ms].sort().reverse();
+}
+
+// ---------- order-day reminders (phone notifications) ----------
+/** Minutes until a restaurant's next automatic send, or null without an order day. */
+function minutesToOrder(rid, now = new Date()) {
+  const od = db.orderDays[rid];
+  if (!od) return null;
+  const t = localNow(od.tz, now);
+  const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  let mins = ((od.day - t.day + 7) % 7) * 1440 + toMin(od.time) - toMin(t.time);
+  if (mins < 0 || (mins === 0 && db.autoSent[rid] === t.date)) mins += 7 * 1440;
+  return mins;
+}
+const leftText = (mins) => mins >= 120 ? `${Math.round(mins / 60)} hours` : mins >= 60 ? '1 hour' : `${Math.max(1, mins)} minutes`;
+/** The key pair that signs notifications (VAPID), made once and kept in data.json. */
+function vapid() {
+  if (!db.vapid) {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    db.vapid = { publicKey: publicKey.export({ type: 'spki', format: 'der' }).subarray(-65).toString('base64url'), privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+    save();
+  }
+  return db.vapid;
+}
+/**
+ * Wake one phone. No message travels with it (so nothing needs encrypting): the phone
+ * asks /api/push/message what to show.
+ */
+async function pushTo(sub) {
+  const { publicKey, privateKey } = vapid();
+  const aud = new URL(sub.endpoint).origin;
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = `${b64({ typ: 'JWT', alg: 'ES256' })}.${b64({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: auth.APP_URL.startsWith('https://') ? auth.APP_URL : 'mailto:owner@example.com' })}`;
+  const sig = crypto.sign('sha256', Buffer.from(unsigned), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const r = await fetch(sub.endpoint, { method: 'POST', headers: { TTL: '21600', Urgency: 'high', Authorization: `vapid t=${unsigned}.${sig}, k=${publicKey}`, 'Content-Length': '0' }, signal: AbortSignal.timeout(10000) });
+  return r.status;
+}
+/** Notify every phone signed up for a restaurant. Phones that unsubscribed are forgotten. */
+async function remindRestaurant(rid) {
+  const subs = db.pushSubs.filter((x) => x.rid === rid);
+  let sent = 0, failed = 0;
+  await Promise.all(subs.map(async (x) => {
+    try {
+      const st = await pushTo(x);
+      if (st === 404 || st === 410) { db.pushSubs = db.pushSubs.filter((y) => y !== x); failed++; } else if (st < 300) sent++; else failed++;
+    } catch { failed++; }
+  }));
+  save();
+  return { sent, failed, phones: subs.length };
+}
+/** Every minute: remind staff once per order, when it is within the owner's chosen hours. */
+async function checkReminders(now = new Date()) {
+  for (const r of db.restaurants) {
+    const hours = db.reminders[r.id];
+    const mins = minutesToOrder(r.id, now);
+    if (!hours || mins == null || mins > hours * 60 || mins <= 0) continue;
+    const key = new Date(now.getTime() + mins * 60000).toISOString().slice(0, 16); // the order it is for
+    if (db.reminded[r.id] === key) continue;
+    db.reminded[r.id] = key;
+    save();
+    if (db.pushSubs.some((x) => x.rid === r.id)) await remindRestaurant(r.id);
+  }
+}
+/** What a reminder says, worked out when the phone asks. */
+function reminderMessage(rid) {
+  const r = findRestaurant(rid);
+  const mins = minutesToOrder(rid);
+  const b = getBoard(rid, orderWeekFor(rid) || nextWeekStart());
+  const n = b ? Object.keys(b.lines).length : 0;
+  return {
+    title: mins == null ? `${r?.name || 'Supply list'}: time to add what's running low` : `⏰ ${r?.name || ''} order goes out in ${leftText(mins)}`,
+    body: `${n ? `${n} item${n === 1 ? ' is' : 's are'} on the list so far.` : 'Nothing is on the list yet.'} Add anything that's running low before it's sent.`,
+    url: '/' + rid,
+  };
+}
 
 // ---------- routes ----------
 async function api(req, res, url) {
@@ -562,6 +711,19 @@ async function api(req, res, url) {
     return send(res, 200, { restaurants: list });
   }
 
+  // Phone notifications. The key and the message are public: a phone asks with its own
+  // (secret) subscription address, and gets only its restaurant's reminder.
+  if (m === 'GET' && p === '/api/push/key') return send(res, 200, { key: vapid().publicKey });
+  if (m === 'GET' && p === '/api/push/message') {
+    const sub = db.pushSubs.find((x) => x.endpoint === url.searchParams.get('endpoint'));
+    return send(res, 200, sub ? reminderMessage(sub.rid) : { title: 'Supply list', body: 'Order day is coming up. Add anything that is running low.', url: '/' });
+  }
+  if (m === 'POST' && p === '/api/push/unsubscribe') {
+    db.pushSubs = db.pushSubs.filter((x) => x.endpoint !== body.endpoint);
+    save();
+    return send(res, 200, { ok: true });
+  }
+
   // Staff endpoints
   if (!p.startsWith('/api/admin/')) {
     if ((auth.staffNeedsLogin() || accounts.REQUIRED) && !user) return needLogin();
@@ -574,6 +736,17 @@ async function api(req, res, url) {
     // With Okta, the staff code isn't needed: the sign-in already proves who they are.
     const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
 
+    if (m === 'POST' && p === '/api/push/subscribe') {
+      const endpoint = String(body.endpoint || '');
+      let ok = false;
+      try { ok = new URL(endpoint).protocol === 'https:' && endpoint.length < 1000; } catch {}
+      if (!ok) return fail(res, 400, 'This phone could not turn on notifications');
+      db.pushSubs = db.pushSubs.filter((x) => x.endpoint !== endpoint);
+      db.pushSubs.push({ endpoint, rid, who: user ? user.name : cleanStr(body.employee, 60), at: new Date().toISOString() });
+      if (db.pushSubs.length > 500) db.pushSubs = db.pushSubs.slice(-500);
+      save();
+      return send(res, 200, { ok: true, reminderHours: db.reminders[rid] || null });
+    }
     if (m === 'GET' && p === '/api/catalog') {
       const usual = usualAmounts(rid, orderWeekFor(rid) || nextWeekStart());
       return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit, ...(usual[id] && { usual: usual[id] }) })) });
@@ -599,12 +772,14 @@ async function api(req, res, url) {
         db.submissions = db.submissions.filter((s) => s !== sub);
         // Kept for a while so "Undo" works; only the last 50 are kept.
         db.deleted = [{ ...sub, deletedAt: new Date().toISOString(), deletedBy: by }, ...db.deleted].slice(0, 50);
+        logActivity(rid, by, 'delete-sent', { n: sub.items.length, week: sub.week, sentBy: sub.employee });
       } else {
         const del = db.deleted.find((s) => s.id === body.id && s.restaurantId === rid);
         if (!del) return fail(res, 404, "That list can't be brought back");
         const { deletedAt, deletedBy, ...sub } = del;
         db.deleted = db.deleted.filter((s) => s !== del);
         db.submissions.push(sub);
+        logActivity(rid, by, 'restore-sent', { n: sub.items.length, week: sub.week });
       }
       save();
       return send(res, 200, { ok: true });
@@ -622,6 +797,7 @@ async function api(req, res, url) {
       const note = cleanStr(body.note, 500);
       if (!items.length && !note) return fail(res, 400, 'The list is empty. Ask the owner to delete it instead.');
       Object.assign(sub, { items, note, updatedAt: new Date().toISOString(), editedBy: by });
+      logActivity(rid, by, 'edit-sent', { n: items.length, week: sub.week, sentBy: sub.employee });
       save();
       return send(res, 200, { ok: true });
     }
@@ -826,6 +1002,45 @@ async function api(req, res, url) {
     save();
     return send(res, 200, { ok: true });
   }
+  // Activity log: who did what, newest first.
+  if (m === 'GET' && p === '/api/admin/activity') {
+    if (!needView()) return;
+    const rids = restaurantsIn(view);
+    const before = url.searchParams.get('before');
+    const limit = Math.min(500, Number(url.searchParams.get('limit')) || 200);
+    const list = db.activity.filter((e) => rids.includes(e.rid) && (!before || e.at < before));
+    return send(res, 200, { entries: list.slice(0, limit), more: list.length > limit });
+  }
+  // Monthly report
+  if (m === 'GET' && p === '/api/admin/report') {
+    const months = reportMonths();
+    const month = url.searchParams.get('month') || months[0];
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail(res, 400, 'Invalid month');
+    return send(res, 200, { months, ...monthReport(month) });
+  }
+  // Order-day reminders
+  if (p === '/api/admin/reminders') {
+    const phones = () => Object.fromEntries(db.restaurants.map((r) => [r.id, db.pushSubs.filter((x) => x.rid === r.id).length]));
+    if (m === 'GET') return send(res, 200, { reminders: db.reminders, phones: phones(), orderDays: db.orderDays });
+    if (m === 'PUT') {
+      for (const [r, h] of Object.entries(body)) {
+        if (!findRestaurant(r)) continue;
+        if (h == null || h === '' || h === 0) { delete db.reminders[r]; continue; }
+        const n = Number(h);
+        if (!(n >= 1 && n <= 72)) return fail(res, 400, 'Choose 1 to 72 hours before');
+        db.reminders[r] = n;
+        delete db.reminded[r];
+      }
+      save();
+      return send(res, 200, { reminders: db.reminders, phones: phones() });
+    }
+  }
+  if (m === 'POST' && p === '/api/admin/reminders/test') {
+    const rid = findRestaurant(body.restaurant)?.id;
+    if (!rid) return fail(res, 400, 'Pick one restaurant');
+    if (!db.pushSubs.some((x) => x.rid === rid)) return fail(res, 400, `No phones have turned on reminders for ${restaurantName(rid)} yet`);
+    return send(res, 200, await remindRestaurant(rid));
+  }
   // Suppliers: who each item is bought from.
   if (p === '/api/admin/suppliers') {
     const out = (x) => ({ ...x, items: db.items.filter((i) => i.active && i.supplierId === x.id).length });
@@ -895,6 +1110,7 @@ async function api(req, res, url) {
     }
     if (status) d[key] = { status, got, ordered, carried: shortBy, carriedTo, at: now };
     else delete d[key];
+    logActivity(rid, 'Owner', 'delivery', { item: row.name, status: status || null, got, ordered, week });
     if (!Object.keys(d).length) delete db.deliveries[dk];
     save();
     return send(res, 200, { delivery: db.deliveries[dk] || {}, carried: shortBy, carriedTo });
@@ -910,6 +1126,7 @@ async function api(req, res, url) {
     if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
     const item = { id: newId(), name, category, unit, restaurants, active: true, ...(price != null && { price }) };
     db.items.push(item);
+    for (const r of restaurants) logActivity(r, 'Owner', 'item-added', { item: name });
     save();
     return send(res, 200, { ok: true, item });
   }
@@ -941,6 +1158,7 @@ async function api(req, res, url) {
     if (m === 'DELETE') {
       // Hide rather than erase, so old lists still show the item correctly.
       item.active = false;
+      for (const r of item.restaurants) logActivity(r, 'Owner', 'item-removed', { item: item.name });
       save();
       return send(res, 200, { ok: true });
     }
@@ -991,7 +1209,7 @@ load();
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://') });
 if (require.main === module) {
   // Check every minute whether it's order day and time to send the boards.
-  setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } }, 60 * 1000).unref();
+  setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } checkReminders().catch((e) => console.error(e)); }, 60 * 1000).unref();
   createServer().listen(PORT, () => {
     autoSendBoards();
     console.log(`Supply list running on http://localhost:${PORT}`);
@@ -1007,4 +1225,4 @@ if (require.main === module) {
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
   });
 }
-module.exports = { createServer, nextWeekStart, autoSendBoards, localNow, orderWeekFor };
+module.exports = { createServer, nextWeekStart, autoSendBoards, localNow, orderWeekFor, checkReminders, minutesToOrder };
