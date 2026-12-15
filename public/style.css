@@ -752,3 +752,27 @@ body:has(.adm) main { max-width: 1240px; }
   body.editing .layout { grid-template-columns: 236px minmax(0, 1fr) 360px; }
   .side { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: var(--shadow); }
 }
+/* ---------- left panel attached to the screen edge (Edge-style) ---------- */
+.side .side-sec { padding: 3px 8px; }
+.side .side-sec:last-child { border-bottom: 0; }
+@media (min-width: 1000px) {
+  .layout { max-width: none; margin: 0; padding: 0; gap: 0; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+  body.editing .layout { max-width: none; grid-template-columns: 232px minmax(0, 1fr) 360px; }
+  .layout > main { padding: 16px 24px 30px; width: 100%; max-width: 1180px; justify-self: center; }
+  .side { position: sticky; top: 0; height: 100vh; max-height: 100vh; overflow-y: auto; align-self: start;
+    background: var(--card); border: 0; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 6px 0 12px; }
+  body.editing .layout > .sheet:not(.inline) { margin: 16px 16px 16px 0; top: 16px; max-height: calc(100vh - 32px); }
+  body.picking .layout { grid-template-columns: minmax(0, 880px); justify-content: center; }
+  #sideWho .who-card { padding: 8px 14px 10px; }
+}
+/* phones and tablets: a slim drawer attached to the left edge */
+@media (max-width: 999px) {
+  .side { width: 268px; max-width: 82vw; padding: 0 0 14px; background: var(--card); border-right: 1px solid var(--line); box-shadow: 6px 0 24px rgba(0, 0, 0, .16); }
+  .side-head { position: sticky; top: 0; z-index: 2; background: var(--card); padding: 8px 8px 8px 16px; margin: 0; border-bottom: 1px solid var(--line); font-size: .95rem; }
+  .side-head #closeSide { width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 8px; font-size: .95rem; box-shadow: none; background: transparent; }
+  .side-head #closeSide:hover { background: rgba(120, 80, 50, .08); }
+  .side .side-nav button, .side .side-btn, .side .side-logout, .side .side-sublink { min-height: 38px; }
+  .side .side-sub .side-btn, .side .side-sublink { min-height: 34px; }
+  #sideWho .who-card { padding: 8px 16px 10px; }
+}
+@media (min-width: 1000px) { header.top .inner.wide { max-width: none; } }
