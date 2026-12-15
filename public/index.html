@@ -33,24 +33,33 @@
   <aside class="side" id="side" aria-label="Menu">
     <div class="side-head"><b>Menu</b><button class="ghost" id="closeSide" aria-label="Close menu">✕</button></div>
     <div id="sideWho"></div>
-    <nav class="side-sec side-nav" aria-label="Views">
-      <button data-view="order" class="active">📝 <span class="d-only">Board</span><span class="m-only">Add items</span></button>
-      <button data-view="saved" class="m-only">🧺 <span>Saved list</span> <span class="n saved-n hidden"></span></button>
-      <button data-view="history">📋 <span>Sent lists</span> <span class="n hist-n hidden"></span></button>
+    <!-- Everything about ordering, in one place. Closed until tapped. -->
+    <nav class="side-sec" id="orderSec" aria-label="Ordering">
+      <button type="button" class="side-btn side-exp" id="orderToggle" aria-expanded="false" aria-controls="orderMenu">🛒 <span>Ordering</span> <span class="n saved-n hidden" title="Items on the board"></span> <i class="side-chev" aria-hidden="true">›</i></button>
+      <div class="side-sub" id="orderMenu" hidden>
+        <p class="side-sub-h">Add items</p>
+        <button class="side-btn active" data-view="order">📝 <span>Add items</span></button>
+        <button class="side-btn" id="searchSideBtn">🔍 <span>Search items</span></button>
+        <button class="side-btn" id="usualSideBtn">⚡ <span>Usual items</span></button>
+        <button type="button" class="side-btn side-exp" id="catToggle" aria-expanded="false" aria-controls="catMenu">📂 <span>Categories</span> <i class="side-chev" aria-hidden="true">›</i></button>
+        <div class="side-sub" id="catMenu" hidden><div id="sideCats"></div></div>
+        <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
+        <button class="side-btn hidden" id="repeatBtn">↻ <span>Add last order's items</span></button>
+        <p class="side-sub-h">Review &amp; send</p>
+        <button class="side-btn" id="savedSideBtn">🧺 <span>Saved order</span> <span class="n saved-n hidden"></span></button>
+        <button class="side-btn" id="noteSideBtn">📝 <span>Note for the owner</span></button>
+        <button class="side-btn" id="sendSideBtn">📤 <span>Send to the owner</span></button>
+        <button class="side-btn" id="clearBtn">✕ <span>Clear the board</span></button>
+        <p class="side-sub-h">After sending</p>
+        <button class="side-btn" data-view="history">📋 <span>Sent orders &amp; status</span> <span class="n hist-n hidden"></span></button>
+        <button class="side-btn hidden" id="editLastBtn">✏️ <span>Edit last sent order</span> <small id="editLastLeft"></small></button>
+        <p class="side-sub-h">Order day</p>
+        <button class="side-btn" id="weekSideBtn">📅 <span>Change week</span></button>
+      </div>
     </nav>
-    <div class="side-sec">
-      <h3>Quick actions</h3>
-      <button class="side-btn hidden" id="repeatBtn">↻ <span>Add last order's items</span></button>
-      <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
-      <button class="side-btn" id="clearBtn">✕ <span>Clear the board</span></button>
-    </div>
     <div class="side-sec hidden" id="supSec">
       <button type="button" class="side-btn side-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks">🚚 <span>Suppliers</span> <i class="side-chev" aria-hidden="true">›</i></button>
       <div class="side-sub" id="supLinks" hidden></div>
-    </div>
-    <div class="side-sec">
-      <h3>Categories</h3>
-      <div id="sideCats"></div>
     </div>
     <nav class="side-sec side-nav" aria-label="About">
       <button data-view="about">ℹ️ <span>About</span></button>
@@ -703,6 +712,16 @@
   }
 
   // ---------- lists already sent ----------
+  /** The newest sent list that can still be changed (an hour after sending, while its week is on). */
+  function lastEditable() {
+    return myLists.find(l => l.week >= config.firstWeek && l.canEdit !== false && l.editUntil && Date.parse(l.editUntil) > Date.now()) || null;
+  }
+  function renderEditLast() {
+    const l = lastEditable();
+    $('editLastBtn').classList.toggle('hidden', !l || !!editing);
+    if (l) { const m = Math.ceil((Date.parse(l.editUntil) - Date.now()) / 60000); $('editLastLeft').textContent = `${m} min left`; }
+  }
+  setInterval(renderEditLast, 30000);
   async function loadMyLists() {
     const employee = $('employee').value.trim();
     try {
@@ -713,6 +732,7 @@
     }
     document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
+    renderEditLast();
     renderStatus(); renderUsual();
     if (view === 'history') renderHistory();
   }
@@ -1187,6 +1207,31 @@
       catch (e) { toast(e.message); }
     });
     $('repeatBtn').addEventListener('click', () => { const prev = myLists.find(l => l.week < week); if (prev) copyList(prev); closeSide(); });
+    // ---------- the Ordering menu ----------
+    const toggle = (btn, menu) => btn.addEventListener('click', () => { const open = menu.hidden; menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); });
+    toggle($('orderToggle'), $('orderMenu'));
+    toggle($('catToggle'), $('catMenu'));
+    const goTo = (node, focus) => {
+      closeSide();
+      setTimeout(() => { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); bump(node); if (focus) focus.focus({ preventScroll: true }); }, 250);
+    };
+    /** The saved order: its own tab on phones, the panel on the right on computers. */
+    const showSaved = () => { if (wide.matches) { showView('order'); return $('sheet'); } showView('saved'); return $('sheet'); };
+    $('searchSideBtn').addEventListener('click', () => { showView('order'); goTo($('search').closest('.search-wrap') || $('search'), $('search')); });
+    $('usualSideBtn').addEventListener('click', () => {
+      showView('order');
+      if (!$('usual').children.length) { closeSide(); return toast('Usual items show up once a few lists have been sent'); }
+      goTo($('usual'));
+    });
+    $('savedSideBtn').addEventListener('click', () => { if (editing) return toast('Save or cancel the list you are editing first'); goTo(showSaved()); });
+    $('noteSideBtn').addEventListener('click', () => { if (editing) return toast('Save or cancel the list you are editing first'); showSaved(); goTo($('note'), $('note')); });
+    $('sendSideBtn').addEventListener('click', () => {
+      if (editing) return toast('Save or cancel the list you are editing first');
+      if (!Object.keys(cart).length) { closeSide(); return toast('The board is empty: add items first'); }
+      showSaved(); goTo($('submitBtn'));
+    });
+    $('editLastBtn').addEventListener('click', () => { const l = lastEditable(); closeSide(); if (l) startEdit(l); else toast('No sent order can be changed now'); });
+    $('weekSideBtn').addEventListener('click', () => { closeSide(); showView('order'); try { $('weekInput').showPicker(); } catch { $('weekInput').focus(); } });
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
 })();

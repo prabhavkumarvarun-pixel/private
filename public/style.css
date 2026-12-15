@@ -705,3 +705,12 @@ body:has(.adm) main { max-width: 1240px; }
 /* Offline: changes are kept on the phone */
 .offline-bar { position: fixed; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); z-index: 85; width: min(560px, calc(100vw - 20px)); background: #2b1d16; color: #fff; padding: 10px 14px; border-radius: 14px; font-size: .88rem; line-height: 1.35; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 .offline-bar b { white-space: nowrap; }
+/* Staff app: the Ordering menu in the left panel */
+.side-sub .side-btn { padding: 7px 8px; font-size: .92rem; }
+.side-sub .side-btn.active { background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; }
+.side-sub-h { margin: 10px 8px 2px; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.side-sub-h:first-child { margin-top: 4px; }
+.side-sub .side-sub { margin-left: 10px; }
+#orderToggle .n { margin-left: auto; }
+#orderToggle .n + .side-chev { margin-left: 6px; }
+#editLastBtn small { color: var(--muted); font-weight: 600; white-space: nowrap; }
