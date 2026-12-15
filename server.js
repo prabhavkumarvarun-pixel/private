@@ -22,7 +22,9 @@ const accounts = require('./accounts');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 
 const PORT = Number(process.env.PORT) || 3000;
-const ADMIN_PIN = String(process.env.ADMIN_PIN || '1234');
+// Spaces, line breaks and quote marks copied into the Railway variable by mistake are ignored.
+const RAW_PIN = String(process.env.ADMIN_PIN ?? '');
+const ADMIN_PIN = RAW_PIN.trim().replace(/^(["'])(.*)\1$/, '$2').trim() || '1234';
 // Staff can change or delete a sent list only for this long after sending it (default 60 minutes).
 const SENT_EDIT_MINUTES = (() => { const n = Number(process.env.SENT_EDIT_MINUTES); return Number.isFinite(n) && n > 0 ? n : 60; })();
 const editUntil = (sub) => new Date(Date.parse(sub.submittedAt) + SENT_EDIT_MINUTES * 60000).toISOString();
@@ -1248,6 +1250,10 @@ if (require.main === module) {
       if (!auth.usesOktaForAdmin()) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS or ADMIN_GROUPS to use Okta for it.');
     }
     if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
+    if (!auth.usesOktaForAdmin()) {
+      // Never the PIN itself: only how long it is, to help spot a typo in the variable.
+      console.log(`  Owner PIN: ${RAW_PIN.trim() ? `set in ADMIN_PIN, ${ADMIN_PIN.length} characters${/^\d+$/.test(ADMIN_PIN) ? '' : ' (not only digits: type it on a keyboard)'}` : 'not set, using 1234'}${RAW_PIN !== ADMIN_PIN && RAW_PIN.trim() ? ' (extra spaces or quotes were ignored)' : ''}`);
+    }
     console.log(`  Data file: ${DATA_FILE}`);
     if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
