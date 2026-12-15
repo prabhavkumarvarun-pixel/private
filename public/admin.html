@@ -52,7 +52,7 @@
           <h2>Enter your PIN</h2>
           <p class="muted small">Only the owner can open the admin portal.</p>
           <label for="pin" class="sr-only">Admin PIN</label>
-          <input id="pin" class="pin-input sr-only" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="loginErr">
+          <input id="pin" class="pin-input sr-only" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" maxlength="12" style="-webkit-text-security:disc" aria-describedby="loginErr">
           <div class="dots" id="dots" aria-hidden="true" onclick="document.getElementById('pin').focus()"></div>
           <p class="err" id="loginErr" role="alert"></p>
           <div class="keypad" id="keypad">
@@ -322,6 +322,8 @@
     else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
     else if (e.key === 'Enter' && $('pin').value) { login(); e.preventDefault(); }
   });
+  // Never start with something already in the box (a browser restoring or filling it).
+  $('pin').value = '';
   renderDots();
   FX.typewriter($('rot'), ['in one place.', 'for both kitchens.', 'one PIN away.']);
   FX.parallax(document.querySelector('.lock .hero-bg'));
@@ -1070,6 +1072,7 @@
   (async () => {
     restaurants = (await fetch('/api/restaurants').then(r => r.json())).restaurants;
     me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
+    if (me.adminPinLength) { localStorage.setItem('admin-pin-len', String(me.adminPinLength)); renderDots(); }
     if (me.user) {
       $('ssoLine').classList.remove('hidden');
       $('ssoLine').replaceChildren(`Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' }));

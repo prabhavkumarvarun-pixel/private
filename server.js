@@ -685,6 +685,8 @@ async function api(req, res, url) {
       sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin() || accounts.REQUIRED, adminUsesOkta: auth.usesOktaForAdmin(),
       accounts: true, needsStaffCode: !!STAFF_CODE,
       sessionIdleMinutes: accounts.IDLE_MINUTES, adminIdleMinutes: ADMIN_IDLE_MINUTES,
+      // How many dots the PIN pad shows (the length only, never the PIN).
+      adminPinLength: auth.usesOktaForAdmin() ? null : ADMIN_PIN.length,
       user: user && { email: user.account ? null : user.email, username: user.username || null, account: !!user.account, name: user.name, restaurants: allowedRestaurants(user) },
       isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
     });
