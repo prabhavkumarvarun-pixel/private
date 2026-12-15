@@ -187,7 +187,10 @@
     // Reading (GET) is what the 15-second refresh does, so it does not keep the session alive;
     // saving does, and so does the idle timer while someone is tapping around.
     const read = !opts.method || opts.method === 'GET';
-    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(read && { 'X-Background': '1' }) } });
+    let r;
+    try { r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(read && { 'X-Background': '1' }) } }); }
+    catch { setOffline(true); throw new TypeError('No internet connection right now'); }
+    if (r.headers.get('X-Offline-Copy')) setOffline(true); else setOffline(false);
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = loginUrl() + (data.expired ? '&timeout=1' : ''); throw new Error('Signing you in…'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
@@ -214,9 +217,42 @@
     s.className = 'save-state ' + state; s.textContent = text;
     if (state === 'ok') { clearTimeout(setSaveState.t); setSaveState.t = setTimeout(() => { if (s.classList.contains('ok')) s.textContent = '✓ Saved'; }, 2500); }
   }
+  // ---------- offline: changes are kept on this phone until they reach the server ----------
+  const PKEY = () => `board-pending:${RID}:${week}`;
+  /** Write what isn't saved yet to this phone, so closing the app (or a dead battery) loses nothing. */
+  function persistPending() {
+    try {
+      if (!pending.size && !noteDirty) { localStorage.removeItem(PKEY()); renderOffline(); return; }
+      localStorage.setItem(PKEY(), JSON.stringify({ at: Date.now(), lines: [...pending].map(k => [k, cart[k] || null]), note: noteDirty ? $('note').value : null }));
+    } catch {}
+    renderOffline();
+  }
+  /** Bring back changes made on this phone that never reached the server (e.g. made offline, then the app was closed). */
+  function restorePending() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PKEY()) || 'null'); } catch {}
+    if (!saved) return 0;
+    for (const [k, v] of saved.lines || []) { if (v) cart[k] = v; else delete cart[k]; pending.add(k); }
+    if (saved.note != null) { $('note').value = saved.note; noteDirty = true; }
+    return pending.size + (noteDirty ? 1 : 0);
+  }
+  let offline = !navigator.onLine;
+  function setOffline(v) { if (v === offline) return; offline = v; renderOffline(); }
+  function renderOffline() {
+    const n = pending.size + (noteDirty ? 1 : 0);
+    let bar = $('offlineBar');
+    if (!offline && !(n && setSaveState.failed)) { bar?.remove(); return; }
+    if (!bar) { bar = el('div', { id: 'offlineBar', className: 'offline-bar', role: 'status' }); document.body.append(bar); }
+    bar.replaceChildren(el('b', { textContent: offline ? '📴 No connection' : '⏳ Not sent yet' }), ' ',
+      el('span', { textContent: n ? `${n} change${n === 1 ? ' is' : 's are'} saved on this phone and will be sent automatically when you're back online.` : 'You can keep adding items: they are saved on this phone and sent when you are back online.' }));
+  }
+  window.addEventListener('offline', () => setOffline(true));
+  window.addEventListener('online', () => { setOffline(false); flush(); refreshBoard(); loadMyLists(); });
+
   function queueSave(key) {
     if (editing) return; // changes to a sent list are saved with "Save changes"
     if (key) pending.add(key); else noteDirty = true;
+    persistPending();
     setSaveState('busy', 'Saving…');
     clearTimeout(syncTimer); syncTimer = setTimeout(flush, 400);
   }
@@ -236,14 +272,15 @@
     let b = null;
     try { b = await api('/api/board', { method: 'POST', body: JSON.stringify(body) }); }
     catch (e) {
-      // Keep what was added here and try again shortly: nothing disappears because of a bad connection.
+      // Keep what was added here (also on the phone itself) and try again: nothing disappears because of a bad connection.
       keys.forEach(k => pending.add(k)); noteDirty ||= hadNote;
-      toast('Not saved yet (' + (e instanceof TypeError ? 'no connection' : e.message.replace(/\.$/, '')) + '). Trying again…');
-      clearTimeout(syncTimer); syncTimer = setTimeout(flush, 5000);
+      setSaveState.failed = true; persistPending();
+      if (!(e instanceof TypeError)) toast('Not saved yet (' + e.message.replace(/\.$/, '') + '). Trying again…');
+      clearTimeout(syncTimer); syncTimer = setTimeout(flush, offline ? 15000 : 5000);
     }
     finally { saving--; }
-    if (b) { await checkCatalog(b.catalogVersion); applyBoard(b); if (!pending.size && !noteDirty) setSaveState('ok', '✓ Saved just now'); }
-    else setSaveState('bad', 'Not saved yet · retrying');
+    if (b) { setSaveState.failed = false; persistPending(); await checkCatalog(b.catalogVersion); applyBoard(b); if (!pending.size && !noteDirty) setSaveState('ok', '✓ Saved just now'); }
+    else setSaveState('bad', offline ? '📴 Saved on this phone' : 'Not saved yet · retrying');
   }
   let rev = 0; // goes up with every change saved from here, so older answers from the server are ignored
   async function refreshBoard(replace = false) {
@@ -304,6 +341,31 @@
     return it ? { name: it.name, unit: it.unit, category: it.category, usual: it.usual || 0 } : { name: cart[key]?.name || '', unit: cart[key]?.unit || '', category: 'Added by staff' };
   };
   const sentListOf = (id) => myLists.find(l => l.id === id);
+  // ---------- what happened to what staff asked for ----------
+  const statusKey = (it) => it.itemId || 'custom:' + String(it.name || '').toLowerCase() + '|' + String(it.unit || '').toLowerCase();
+  const STATUS = {
+    bought: { ico: '🛒', text: 'Bought', cls: 'bought' },
+    arrived: { ico: '✅', text: 'Arrived', cls: 'arrived' },
+    short: { ico: '⚠️', text: 'Short', cls: 'short' },
+    missing: { ico: '❌', text: 'Missing', cls: 'missing' },
+  };
+  function statusChip(l, it) {
+    const st = l.status?.[statusKey(it)];
+    if (!st) return el('span', { className: 'st-chip waiting', textContent: '⏳ Waiting' });
+    const S = STATUS[st.s];
+    return el('span', { className: 'st-chip ' + S.cls, textContent: `${S.ico} ${st.s === 'short' ? `Short · ${fmtQty(st.got)} of ${fmtQty(st.ordered)} came` : S.text}` });
+  }
+  /** "3 of 5 bought", "All arrived ✅", "1 missing"… for a sent list. */
+  function progressText(l) {
+    const p = l.progress; if (!p || !p.total) return null;
+    if (p.arrived === p.total) return { cls: 'arrived', text: '✅ Everything arrived' };
+    const parts = [];
+    if (p.bought) parts.push(p.bought === p.total ? '🛒 All bought' : `🛒 ${p.bought} of ${p.total} bought`);
+    if (p.arrived) parts.push(`✅ ${p.arrived} arrived`);
+    if (p.short) parts.push(`⚠️ ${p.short} short`);
+    if (p.missing) parts.push(`❌ ${p.missing} missing`);
+    return parts.length ? { cls: p.missing || p.short ? 'warn' : 'bought', text: parts.join(' · ') } : { cls: 'waiting', text: '⏳ Not bought yet' };
+  }
   // Far more than this restaurant usually orders? (3 times the usual amount, and at least 3 more.) Probably a typo.
   const isUnusual = (qty, usual) => usual > 0 && qty >= usual * 3 && qty - usual >= 3;
   const unusualIn = () => Object.keys(cart).map(k => ({ k, info: infoOf(k), qty: cart[k].qty })).filter(x => isUnusual(x.qty, x.info.usual));
@@ -645,7 +707,10 @@
     const employee = $('employee').value.trim();
     try {
       myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
-    } catch (e) { myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message })); }
+    } catch (e) {
+      if (e instanceof TypeError) return; // no connection: keep showing what we have
+      myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message }));
+    }
     document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
     renderStatus(); renderUsual();
@@ -687,7 +752,8 @@
     // (not if that list was deleted since)
     if (board.sentAt && !Object.keys(cart).length && (!board.sentId || sentListOf(board.sentId))) kids.push(el('div', { className: 'banner sent-banner ok' },
       el('div', {}, el('b', { textContent: '✓ Sent to the owner' }),
-        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next.` })),
+        el('div', { className: 'muted', textContent: `By ${board.sentBy}, ${fmtWhen(board.sentAt)}. The ${wide.matches ? 'board' : 'saved list'} is clear for what's needed next.` }),
+        (() => { const pr = sentListOf(board.sentId) && progressText(sentListOf(board.sentId)); return pr ? el('div', { className: 'sent-prog ' + pr.cls, textContent: pr.text }) : null; })()),
       el('div', { className: 'row shrink', style: 'gap:6px' },
         sentListOf(board.sentId) ? waButton(sentListOf(board.sentId), '💬 WhatsApp', 'padding:6px 12px;font-size:.88rem') : null,
         el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } }))));
@@ -790,6 +856,8 @@
   const editWindowText = () => { const m = config?.sentEditMinutes || 60; return m === 60 ? 'an hour' : m + ' minutes'; };
   // Keep the sent lists' "can be changed for…" up to date, and hide Edit when the hour is up.
   setInterval(() => { if (view === 'history' && !editing) renderHistory(); }, 30000);
+  // The owner ticks items as bought and checks the delivery: show that here within a minute.
+  setInterval(() => { if (document.visibilityState === 'visible' && !editing && navigator.onLine) loadMyLists(); }, 60000);
   function startEdit(l) {
     if (!myName()) return askName();
     flush();
@@ -877,14 +945,17 @@
         el('span', { className: 'sl-date' }, el('b', { textContent: fmtWhen(l.submittedAt) }), el('small', { textContent: 'For the week of ' + fmtWeek(l.week) })),
         el('span', { className: 'sl-who' }, el('span', { className: 'sl-av', textContent: (l.employee || '?').trim()[0].toUpperCase() }), el('span', {}, el('small', { textContent: 'Sent by' }), l.employee)),
         el('span', { className: 'sl-n', textContent: `${n} item${n === 1 ? '' : 's'}` }),
-        el('span', { className: 'sl-chev', ariaHidden: 'true', textContent: '›' }));
+        el('span', { className: 'sl-chev', ariaHidden: 'true', textContent: '›' }),
+        (() => { const pr = progressText(l); return pr ? el('span', { className: 'sl-prog ' + pr.cls, textContent: pr.text }) : null; })());
       const row = el('div', { className: 'sl' + (open ? ' open' : '') + (editable ? '' : ' past') }, head);
       if (open) {
         row.append(el('div', { className: 'sl-body' },
           l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px;font-size:.85rem', textContent: `✏️ Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
           el('table', { className: 'sl-items' }, el('tbody', {}, ...l.items.map(it => el('tr', {},
-            el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null),
-            el('td', { className: 'q', textContent: fmtQty(it.qty) }))))),
+            el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null,
+              l.status?.[statusKey(it)]?.s === 'missing' ? el('small', { className: 'st-note', textContent: '↪ Added to the next order' }) : null),
+            el('td', { className: 'q', textContent: fmtQty(it.qty) }),
+            el('td', { className: 'st' }, statusChip(l, it)))))),
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
             editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: lockText }),
@@ -914,6 +985,7 @@
     w = mondayOf(w);
     if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
     if (w === week) return;
+    if (offline && (pending.size || noteDirty)) { toast('Changes from this phone are waiting to be sent. Change the week when you are back online.'); $('weekInput').value = week; return; }
     if (editing) endEdit();
     flush();
     applyWeek(w);
@@ -1061,8 +1133,13 @@
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';
     resetAll();
+    const restored = restorePending(); // changes made offline last time
     await refreshBoard(true);
     await loadMyLists();
+    if (restored) { setSaveState('busy', 'Sending changes saved on this phone…'); flush(); }
+    renderOffline();
+    // Lets the app open without internet (with the last board it saw).
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     // Keep the board up to date with what others add.
     const sync = async () => {
       // The app was updated: load the new version (unless something here isn't saved yet).

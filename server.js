@@ -301,6 +301,30 @@ function normaliseLines(lines, restaurantId, defaultBy = '') {
 const lineKey = (l) => l.itemId || 'custom:' + l.name.toLowerCase() + '|' + String(l.unit || '').toLowerCase();
 const restaurantsIn = (rid) => (rid === ALL ? db.restaurants.map((r) => r.id) : [rid]);
 
+/**
+ * What happened to each item of a sent list, so staff see their request was acted on:
+ * bought (the owner ticked it), then arrived / short / missing (the delivery check).
+ */
+function listProgress(rid, sub) {
+  const bought = db.purchased[`${rid}:${sub.week}`] || {};
+  const del = db.deliveries[`${rid}:${sub.week}`] || {};
+  const status = {};
+  const progress = { total: sub.items.length, bought: 0, arrived: 0, short: 0, missing: 0 };
+  for (const l of sub.items) {
+    const key = lineKey(l), d = del[key];
+    let st = null;
+    if (d?.status === 'ok') st = { s: 'arrived' };
+    else if (d?.status === 'short') st = { s: 'short', got: d.got, ordered: d.ordered };
+    else if (d?.status === 'missing') st = { s: 'missing' };
+    else if (bought[key]) st = { s: 'bought' };
+    if (!st) continue;
+    status[key] = st;
+    if (st.s !== 'missing') progress.bought++;
+    if (st.s === 'arrived') progress.arrived++; else if (st.s === 'short') progress.short++; else if (st.s === 'missing') progress.missing++;
+  }
+  return { status, progress };
+}
+
 /** The shopping list for one restaurant, or for all of them (rid = "all"). */
 function weekSummary(rid, week, { lite = false } = {}) {
   const rids = restaurantsIn(rid);
@@ -797,7 +821,7 @@ async function api(req, res, url) {
       if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
       const lists = db.submissions.filter((s) => s.restaurantId === rid)
         .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60)
-        .map((s) => ({ id: s.id, week: s.week, employee: s.employee, items: s.items, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, editedBy: s.editedBy || null, editUntil: editUntil(s), canEdit: canStillEdit(s) }));
+        .map((s) => ({ id: s.id, week: s.week, employee: s.employee, items: s.items, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, editedBy: s.editedBy || null, editUntil: editUntil(s), canEdit: canStillEdit(s), ...listProgress(rid, s) }));
       return send(res, 200, { lists });
     }
     if (m === 'POST' && (p === '/api/sent/delete' || p === '/api/sent/restore')) {

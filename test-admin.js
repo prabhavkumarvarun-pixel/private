@@ -100,6 +100,22 @@ const addWeeks = (w, n) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(
     assert.strictEqual(sum.delivery.kce[milk.id].status, 'ok');
     assert.strictEqual((await A('/api/admin/delivery', { method: 'POST', body: { restaurant: 'kce', week: w2, key: 'nope', status: 'ok' } })).status, 404);
 
+    // Staff see what happened to what they asked for: bought, then arrived / short / missing
+    let mine = (await call('/api/my-lists?r=kce')).body.lists.find((l) => l.week === w2);
+    assert.strictEqual(mine.status[milk.id].s, 'arrived');
+    assert.strictEqual(mine.status[onion.id], undefined, 'nothing done yet');
+    await call('/api/admin/purchased?r=kce', { method: 'POST', headers: admin, body: { week: w2, key: onion.id, value: true } });
+    mine = (await call('/api/my-lists?r=kce')).body.lists.find((l) => l.week === w2);
+    assert.strictEqual(mine.status[onion.id].s, 'bought');
+    assert.deepStrictEqual(mine.progress, { total: 2, bought: 2, arrived: 1, short: 0, missing: 0 });
+    await A('/api/admin/delivery', { method: 'POST', body: { restaurant: 'kce', week: w2, key: onion.id, status: 'short', got: 5 } });
+    mine = (await call('/api/my-lists?r=kce')).body.lists.find((l) => l.week === w2);
+    assert.deepStrictEqual(mine.status[onion.id], { s: 'short', got: 5, ordered: 20 });
+    await A('/api/admin/delivery', { method: 'POST', body: { restaurant: 'kce', week: w2, key: onion.id, status: 'missing' } });
+    mine = (await call('/api/my-lists?r=kce')).body.lists.find((l) => l.week === w2);
+    assert.deepStrictEqual([mine.status[onion.id].s, mine.progress.missing, mine.progress.bought], ['missing', 1, 1]);
+    await A('/api/admin/delivery', { method: 'POST', body: { restaurant: 'kce', week: w2, key: onion.id, status: null } });
+
     // Removing a supplier leaves its items without one
     await A('/api/admin/suppliers/' + veg.id, { method: 'DELETE' });
     assert.strictEqual((await A('/api/admin/items')).body.items.find((i) => i.id === onion.id).supplierId, undefined);

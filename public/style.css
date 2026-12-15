@@ -687,3 +687,21 @@ body:has(.adm) main { max-width: 1240px; }
 .adm-nav .adm-sub button.adm-subtab.active { background: var(--brand-soft, #fbe7e3); color: var(--brand); font-weight: 600; border-radius: 9px; }
 .adm-nav .adm-sub button.adm-subtab.active .adm-favi { background: var(--brand); color: #fff; }
 .adm-nav .adm-sub button.adm-subtab b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Sent lists: what happened to each item */
+.st-chip { display: inline-block; white-space: nowrap; font-size: .76rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #f1ece6; color: var(--muted); }
+.st-chip.bought { background: #e6f0fb; color: #1f5a96; }
+.st-chip.arrived { background: #e3f4e8; color: #1e7a45; }
+.st-chip.short { background: #fff1d6; color: #8a5a00; }
+.st-chip.missing { background: #fde2e0; color: #b3261e; }
+.sl-items td.st { text-align: right; width: 1%; padding-left: 8px; }
+.sl-prog, .sent-prog { font-size: .8rem; font-weight: 700; }
+.sl-head .sl-prog { grid-column: 1 / -1; margin-top: -4px; }
+.sl-items small.st-note { color: #b3261e; font-weight: 600; }
+.sent-prog { margin-top: 4px; font-size: .85rem; }
+.sl-prog.waiting, .sent-prog.waiting { color: var(--muted); font-weight: 600; }
+.sl-prog.bought, .sent-prog.bought { color: #1f5a96; }
+.sl-prog.arrived, .sent-prog.arrived { color: #1e7a45; }
+.sl-prog.warn, .sent-prog.warn { color: #b3261e; }
+/* Offline: changes are kept on the phone */
+.offline-bar { position: fixed; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); z-index: 85; width: min(560px, calc(100vw - 20px)); background: #2b1d16; color: #fff; padding: 10px 14px; border-radius: 14px; font-size: .88rem; line-height: 1.35; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.offline-bar b { white-space: nowrap; }
