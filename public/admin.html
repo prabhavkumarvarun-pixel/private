@@ -62,7 +62,7 @@
             <button type="button" data-k="del" class="k-fn" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button>
             <button type="button" id="loginBtn" class="k-go" aria-label="Open">→</button>
           </div>
-          <p class="muted small" style="text-align:center;margin-top:10px">You can also type the PIN on your keyboard.</p>
+          <p class="muted small" style="text-align:center;margin-top:10px">Type all the digits of your PIN, then tap →. You can also use your keyboard.</p>
         </div>
         <p class="muted hidden" id="ssoLine"></p>
       </div>
@@ -300,7 +300,7 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function renderDots(bad = false) {
     const n = $('pin').value.length;
-    $('dots').replaceChildren(...Array.from({ length: Math.max(4, n) }, (_, i) => el('i', { className: (i < n ? 'on' : '') + (bad ? ' bad' : '') })));
+    $('dots').replaceChildren(...Array.from({ length: Math.max(Number(localStorage.getItem('admin-pin-len')) || 4, n) }, (_, i) => el('i', { className: (i < n ? 'on' : '') + (bad ? ' bad' : '') })));
     $('loginBtn').classList.toggle('ready', n > 0);
   }
   function press(k) {
@@ -341,7 +341,10 @@
     if (!pin && !token && !me.adminUsesOkta) { $('loginErr').textContent = 'Enter your PIN'; return; }
     $('loginBtn').classList.add('loading');
     try {
+      const typed = pin.length;
       const r = await api('/api/admin/check');
+      // Remember how many digits the PIN has (on this device only), so the right number of dots shows next time.
+      if (typed) localStorage.setItem('admin-pin-len', String(typed));
       // Lock again after a while without use (PIN only; Okta has its own sign-out).
       if (!me.adminUsesOkta && me.adminIdleMinutes && !idle) {
         idle = IdleTimer({
