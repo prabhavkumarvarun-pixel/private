@@ -33,6 +33,10 @@
   <aside class="side" id="side" aria-label="Menu">
     <div class="side-head"><b>Menu</b><button class="ghost" id="closeSide" aria-label="Close menu">✕</button></div>
     <div id="sideWho"></div>
+    <!-- The board: its own page, opened from here (not always on screen). -->
+    <nav class="side-sec side-nav" aria-label="Board">
+      <button data-view="saved" id="sideBoardBtn">🧺 <span>Board</span> <span class="n saved-n hidden" title="Items on the board"></span></button>
+    </nav>
     <!-- Everything about ordering, in one place. Closed until tapped. -->
     <nav class="side-sec" id="orderSec" aria-label="Ordering">
       <button type="button" class="side-btn side-exp" id="orderToggle" aria-expanded="false" aria-controls="orderMenu">🛒 <span>Ordering</span> <span class="n saved-n hidden" title="Items on the board"></span> <i class="side-chev" aria-hidden="true">›</i></button>
@@ -46,7 +50,7 @@
         <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
         <button class="side-btn hidden" id="repeatBtn">↻ <span>Add last order's items</span></button>
         <p class="side-sub-h">Review &amp; send</p>
-        <button class="side-btn" id="savedSideBtn">🧺 <span>Saved order</span> <span class="n saved-n hidden"></span></button>
+        <button class="side-btn" id="savedSideBtn">🧺 <span>Board (saved order)</span> <span class="n saved-n hidden"></span></button>
         <button class="side-btn" id="noteSideBtn">📝 <span>Note for the owner</span></button>
         <button class="side-btn" id="sendSideBtn">📤 <span>Send to the owner</span></button>
         <button class="side-btn" id="clearBtn">✕ <span>Clear the board</span></button>
@@ -398,7 +402,7 @@
   function flyToBasket(key) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const from = tiles.get(key) || document.querySelector(`[data-usual="${CSS.escape(key)}"]`);
-    const to = wide.matches ? $('sheetTitle') : $('cartIco');
+    const to = wide.matches ? $('sideBoardBtn') : $('cartIco');
     if (!from || !to || !from.offsetParent || !to.offsetParent) return;
     const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
     const f = el('div', { className: 'fly', textContent: emojiFor(infoOf(key).category) });
@@ -550,11 +554,13 @@
   // ---------- your list (right panel / slide-up sheet) ----------
   /** On phones the list is its own tab ("Saved list"); on computers it is always on the right. */
   function openSheet() {
-    if (wide.matches) return;
+    if (wide.matches && editing) return; // on computers the list being edited is already on the right
     closeSide(); showView('saved');
   }
   function placeSheet() {
-    const inline = view === 'saved' && !wide.matches;
+    // The board is its own page (phones and computers). Only while editing a sent list on a
+    // computer does it stay on the right, next to the items.
+    const inline = view === 'saved';
     if (inline && $('sheet').parentElement !== $('saved')) { $('saved').append($('sheet')); }
     if (!inline && $('sheet').parentElement === $('saved')) { $('mainCol').after($('sheet')); }
     $('sheet').classList.toggle('inline', inline);
@@ -588,8 +594,9 @@
       $('submitBtn').textContent = 'Save changes to this list';
     } else {
       const phoneView = !wide.matches;
-      $('sheetTitle').textContent = (phoneView ? 'Saved list' : 'Board') + n;
+      $('sheetTitle').textContent = (phoneView ? 'Saved list' : '🧺 Board') + n;
       $('sheetWeek').replaceChildren(
+        !phoneView && view === 'saved' ? el('button', { className: 'chip board-back', textContent: '← Add items', onclick: () => showView('order') }) : '',
         phoneView ? el('div', { className: 'saved-how' }, `Everyone at ${RNAME} adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board',
         el('div', { className: 'saved-when' }, '⏰ ' + scheduleText()),
         board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
@@ -598,7 +605,7 @@
     const body = $('sheetBody');
     if (!keys.length) {
       body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: '📝' }), el('p', { textContent: editing ? 'This list is empty. Tap items to add them.' : wide.matches ? 'The board is empty. When something is running low, tap it to add it here.' : 'Nothing saved yet. When something is running low, add it from "Add items" and it is kept here until order day.' }),
-        !wide.matches && !editing ? el('button', { className: 'primary', textContent: '📝 Add items', style: 'border-radius:999px;padding:10px 18px', onclick: () => showView('order') }) : null));
+        !editing ? el('button', { className: 'primary', textContent: '📝 Add items', style: 'border-radius:999px;padding:10px 18px', onclick: () => showView('order') }) : null));
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
@@ -854,7 +861,7 @@
           remindBtn(od)),
         reminderAlert(od)),
       ring);
-    if (!wide.matches) { card.classList.add('tap'); card.addEventListener('click', () => showView('saved')); }
+    card.classList.add('tap'); card.addEventListener('click', (e) => { if (!e.target.closest('button')) showView('saved'); });
     return card;
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
@@ -1088,7 +1095,7 @@
   }
 
   async function init() {
-    placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); if (wide.matches && view === 'saved') showView('order', { push: false }); placeSheet(); renderCart(); });
+    placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); placeSheet(); renderCart(); });
     const { restaurants } = await api('/api/restaurants');
     const me = await api('/api/me');
     // Session timeout: sign out after a while without using the app (accounts only; Okta has its own).
@@ -1216,7 +1223,7 @@
       setTimeout(() => { node.scrollIntoView({ behavior: 'smooth', block: 'center' }); bump(node); if (focus) focus.focus({ preventScroll: true }); }, 250);
     };
     /** The saved order: its own tab on phones, the panel on the right on computers. */
-    const showSaved = () => { if (wide.matches) { showView('order'); return $('sheet'); } showView('saved'); return $('sheet'); };
+    const showSaved = () => { showView('saved'); return $('sheet'); };
     $('searchSideBtn').addEventListener('click', () => { showView('order'); goTo($('search').closest('.search-wrap') || $('search'), $('search')); });
     $('usualSideBtn').addEventListener('click', () => {
       showView('order');

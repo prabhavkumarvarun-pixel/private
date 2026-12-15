@@ -714,3 +714,13 @@ body:has(.adm) main { max-width: 1240px; }
 #orderToggle .n { margin-left: auto; }
 #orderToggle .n + .side-chev { margin-left: 6px; }
 #editLastBtn small { color: var(--muted); font-weight: 600; white-space: nowrap; }
+/* Computers: the board is its own page (left panel → 🧺 Board), not a fixed column.
+   While editing a sent list it stays on the right, next to the items. */
+@media (min-width: 1000px) {
+  .layout { grid-template-columns: 270px minmax(0, 1fr); max-width: 1180px; }
+  .layout > .sheet:not(.inline) { display: none; }
+  body.editing .layout { grid-template-columns: 270px minmax(0, 1fr) 360px; max-width: 1400px; }
+  body.editing .layout > .sheet:not(.inline) { display: flex; }
+  #saved .sheet.inline { max-width: 760px; }
+}
+.board-back { display: inline-block; margin: 0 0 8px; }
