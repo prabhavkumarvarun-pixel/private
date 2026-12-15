@@ -724,3 +724,31 @@ body:has(.adm) main { max-width: 1240px; }
   #saved .sheet.inline { max-width: 760px; }
 }
 .board-back { display: inline-block; margin: 0 0 8px; }
+
+/* ---------- Staff left panel: one compact panel with slim rows (like vertical browser tabs) ---------- */
+.side .side-sec { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 4px 0; margin: 0; }
+.side .side-sec + .side-sec { border-top: 1px solid var(--line); }
+.side .side-nav button, .side .side-btn, .side .side-logout, .side .side-sublink {
+  min-height: 34px; padding: 5px 10px; gap: 10px; border-radius: 8px; font-size: .9rem; font-weight: 500; line-height: 1.2; }
+.side .side-nav button + button { margin-top: 1px; }
+.side .side-nav button.active, .side .side-sub .side-btn.active { background: var(--brand-soft); color: var(--brand-dark); font-weight: 650; box-shadow: inset 3px 0 0 var(--brand); }
+.side .side-btn:hover, .side .side-nav button:hover, .side .side-sublink:hover { background: rgba(120, 80, 50, .07); }
+.side .n { font-size: .7rem; min-width: 18px; padding: 1px 5px; }
+.side .side-chev { font-size: 1rem; }
+.side .side-sub { margin: 0 0 2px 19px; padding-left: 6px; border-left: 1px solid var(--line); }
+.side .side-sub .side-btn, .side .side-sublink { min-height: 30px; padding: 4px 8px; font-size: .85rem; }
+.side .side-sub-h { margin: 8px 8px 1px; font-size: .64rem; }
+.side .side-favi { width: 18px; height: 18px; font-size: .62rem; border-radius: 5px; }
+.side .side-link { margin-top: 0; border: 0 !important; }
+.side .side-link small { margin-left: auto; }
+/* Name: a slim row at the top of the panel */
+#sideWho .who-card { background: none; border: 0; box-shadow: none; padding: 6px 6px 8px; margin: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+#sideWho .who-card label { font-size: .7rem; margin: 0 0 3px 2px; text-transform: uppercase; letter-spacing: .06em; font-weight: 800; color: var(--muted); }
+#sideWho .who-card input { padding: 6px 10px; font-size: .9rem; border-radius: 8px; }
+#sideWho .who-card .row { gap: 6px; }
+#sideWho .who-card p, #sideWho .who-card small, #sideWho .who-card .muted { font-size: .78rem; margin: 4px 2px 0; }
+@media (min-width: 1000px) {
+  .layout { grid-template-columns: 236px minmax(0, 1fr); }
+  body.editing .layout { grid-template-columns: 236px minmax(0, 1fr) 360px; }
+  .side { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: var(--shadow); }
+}
