@@ -679,3 +679,11 @@ body:has(.adm) main { max-width: 1240px; }
 .sup-open { white-space: nowrap; font-weight: 600; font-size: .85rem; }
 .sug-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .sug-row a { font-size: .88rem; white-space: nowrap; }
+/* "Manage suppliers": a row like the supplier links, not a dark pill */
+.adm-nav .adm-sub button.adm-subtab { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px; font-size: .9rem; color: var(--muted); background: none; margin-top: 2px; border-top: 1px dashed var(--line); border-radius: 0 0 9px 9px; }
+.adm-nav .adm-sub button.adm-subtab b { font-weight: 600; }
+.adm-nav .adm-sub button.adm-subtab .adm-favi { width: 22px; background: #f1ebe4; color: var(--muted); }
+.adm-nav .adm-sub button.adm-subtab:hover { background: #f6efe7; color: var(--ink); }
+.adm-nav .adm-sub button.adm-subtab.active { background: var(--brand-soft, #fbe7e3); color: var(--brand); font-weight: 600; border-radius: 9px; }
+.adm-nav .adm-sub button.adm-subtab.active .adm-favi { background: var(--brand); color: #fff; }
+.adm-nav .adm-sub button.adm-subtab b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

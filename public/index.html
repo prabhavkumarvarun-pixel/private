@@ -1053,9 +1053,9 @@
       $('supLinks').replaceChildren(...suppliers.map(x => el('a', { className: 'side-sublink', href: x.website, target: '_blank', rel: 'noopener', title: `Open ${x.name} to sign in (new tab)` },
         el('span', { className: 'side-favi', textContent: x.name.trim()[0].toUpperCase(), ariaHidden: 'true' }), el('b', { textContent: x.name }), el('i', { textContent: '↗', ariaHidden: 'true' }))));
       $('supSec').classList.remove('hidden');
-      const open = (on) => { $('supLinks').hidden = !on; $('supToggle').setAttribute('aria-expanded', String(on)); localStorage.setItem('sup-open', on ? '1' : ''); };
+      // Closed until clicked; clicking again closes it.
+      const open = (on) => { $('supLinks').hidden = !on; $('supToggle').setAttribute('aria-expanded', String(on)); };
       $('supToggle').addEventListener('click', () => open($('supLinks').hidden));
-      open(!!localStorage.getItem('sup-open'));
     }).catch(() => {});
 
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';

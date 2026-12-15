@@ -92,11 +92,11 @@
       <button data-tab="report"><span aria-hidden="true">📊</span>Monthly report</button>
       <button data-tab="activity"><span aria-hidden="true">🕘</span>Activity</button>
       <p class="adm-group">Settings</p>
-      <button data-tab="items"><span aria-hidden="true">🗂</span>Manage items</button>
+      <button data-tab="items"><span aria-hidden="true">🏷️</span>Manage items</button>
       <button type="button" class="adm-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks"><span aria-hidden="true">🚚</span>Suppliers<i class="adm-chev" aria-hidden="true">›</i></button>
       <div class="adm-sub" id="supLinks" hidden>
         <div id="supLinkList"></div>
-        <button data-tab="suppliers"><span aria-hidden="true">⚙️</span>Manage suppliers</button>
+        <button data-tab="suppliers" class="adm-subtab"><span class="adm-favi" aria-hidden="true">✎</span><b>Manage suppliers</b></button>
       </div>
       <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; links</button>
       <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
@@ -1012,9 +1012,9 @@
     $('sideOpen').setAttribute('aria-expanded', String(open));
     if (open) document.querySelector('#mainTabs button.active')?.focus();
   };
-  const supOpen = (open) => { $('supLinks').hidden = !open; $('supToggle').setAttribute('aria-expanded', String(open)); localStorage.setItem('owner-sup-open', open ? '1' : ''); };
+  // Closed until clicked; clicking again closes it.
+  const supOpen = (open) => { $('supLinks').hidden = !open; $('supToggle').setAttribute('aria-expanded', String(open)); };
   $('supToggle').addEventListener('click', () => supOpen($('supLinks').hidden));
-  supOpen(!!localStorage.getItem('owner-sup-open'));
   $('sideOpen').addEventListener('click', () => side(true));
   $('sideClose').addEventListener('click', () => side(false));
   $('sideBack').addEventListener('click', () => side(false));
@@ -1022,7 +1022,7 @@
   document.querySelectorAll('#mainTabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     localStorage.setItem('owner-tab', tab);
-    $('sideCurrent').textContent = b.querySelector('span').textContent + '  ' + b.lastChild.textContent.trim();
+    $('sideCurrent').textContent = (b.classList.contains('adm-subtab') ? '🚚' : b.querySelector('span').textContent) + '  ' + b.lastChild.textContent.trim();
     side(false);
     window.scrollTo(0, 0);
     document.querySelectorAll('#mainTabs button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
