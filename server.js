@@ -70,6 +70,30 @@ const thisWeekStart = () => weekStartOf(isoDate(new Date()));
 const isOrderWeek = (w) => isWeek(w) && weekStartOf(w) === w && w >= thisWeekStart() && w <= weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD);
 const cleanStr = (s, max = 100) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// The owner's main suppliers, added once with a link to each one's website (where they sign in).
+const MAIN_SUPPLIERS = [
+  { name: 'Restaurant Depot', website: 'https://www.restaurantdepot.com/', match: /restaurant\s*depot/i },
+  { name: 'Walmart', website: 'https://business.walmart.com/', match: /walmart/i },
+  { name: 'Costco', website: 'https://www.costcobusinessdelivery.com/', match: /costco/i },
+  { name: 'US Foods', website: 'https://www.usfoods.com/', match: /us\s*foods/i },
+];
+// Other large US foodservice suppliers the owner can add with one tap.
+const SUGGESTED_SUPPLIERS = [
+  { name: 'Sysco', website: 'https://shop.sysco.com/', about: 'Largest US foodservice distributor (delivery)' },
+  { name: 'Gordon Food Service', website: 'https://www.gfs.com/', about: 'Foodservice distributor and GFS Stores' },
+  { name: 'Performance Foodservice', website: 'https://www.performancefoodservice.com/', about: 'Broadline foodservice distributor (PFG)' },
+  { name: "Sam's Club", website: 'https://www.samsclub.com/', about: 'Warehouse club with business delivery' },
+  { name: 'WebstaurantStore', website: 'https://www.webstaurantstore.com/', about: 'Online restaurant supplies and equipment' },
+  { name: "Chefs' Warehouse", website: 'https://www.chefswarehouse.com/', about: 'Specialty and premium ingredients' },
+];
+/** A web address the owner typed: "costco.com" becomes https://costco.com. Only http(s). */
+function cleanUrl(v) {
+  let t = String(v ?? '').trim().slice(0, 300);
+  if (!t) return '';
+  if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+  try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.includes('.') ? u.href : null; } catch { return null; }
+}
 /** Who a list belongs to: the Okta email when signed in, otherwise the typed name. */
 const ownerKey = (s) => s.employeeKey || s.employee.toLowerCase();
 function newId() { return crypto.randomBytes(6).toString('hex'); }
@@ -186,6 +210,15 @@ function migrate() {
       }
     }
     db.extraItemsAdded = true;
+    changed = true;
+  }
+  if (!db.mainSuppliersAdded) {
+    for (const ms of MAIN_SUPPLIERS) {
+      const have = db.suppliers.find((x) => ms.match.test(x.name));
+      if (have) { if (!have.website) have.website = ms.website; }
+      else db.suppliers.push({ id: newId(), name: ms.name, whatsapp: '', note: '', website: ms.website });
+    }
+    db.mainSuppliersAdded = true;
     changed = true;
   }
   // Everything is ordered by the box or bag, so items have no units (kg, litres…): just a number.
@@ -751,6 +784,10 @@ async function api(req, res, url) {
       save();
       return send(res, 200, { ok: true, reminderHours: db.reminders[rid] || null });
     }
+    if (m === 'GET' && p === '/api/suppliers') {
+      // Where staff can sign in to order: just names and websites.
+      return send(res, 200, { suppliers: db.suppliers.filter((x) => x.website).map(({ id, name, website }) => ({ id, name, website })) });
+    }
     if (m === 'GET' && p === '/api/catalog') {
       const usual = usualAmounts(rid, orderWeekFor(rid) || nextWeekStart());
       return send(res, 200, { items: db.items.filter((i) => i.active && i.restaurants.includes(rid)).map(({ id, name, category, unit }) => ({ id, name, category, unit, ...(usual[id] && { usual: usual[id] }) })) });
@@ -1076,12 +1113,14 @@ async function api(req, res, url) {
   // Suppliers: who each item is bought from.
   if (p === '/api/admin/suppliers') {
     const out = (x) => ({ ...x, items: db.items.filter((i) => i.active && i.supplierId === x.id).length });
-    if (m === 'GET') return send(res, 200, { suppliers: db.suppliers.map(out) });
+    if (m === 'GET') return send(res, 200, { suppliers: db.suppliers.map(out), suggestions: SUGGESTED_SUPPLIERS.filter((g) => !db.suppliers.some((x) => sameName(x.name, g.name))) });
     if (m === 'POST') {
       const name = cleanStr(body.name, 80);
+      const website = cleanUrl(body.website);
+      if (website === null) return fail(res, 400, 'That website address does not look right, e.g. www.example.com');
       if (!name) return fail(res, 400, 'Supplier name is required');
       if (db.suppliers.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
-      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200) };
+      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website };
       db.suppliers.push(sup);
       save();
       return send(res, 200, { supplier: out(sup) });
@@ -1100,6 +1139,11 @@ async function api(req, res, url) {
       }
       if (body.whatsapp !== undefined) sup.whatsapp = cleanPhone(body.whatsapp);
       if (body.note !== undefined) sup.note = cleanStr(body.note, 200);
+      if (body.website !== undefined) {
+        const website = cleanUrl(body.website);
+        if (website === null) return fail(res, 400, 'That website address does not look right, e.g. www.example.com');
+        sup.website = website;
+      }
       save();
       return send(res, 200, { supplier: sup });
     }

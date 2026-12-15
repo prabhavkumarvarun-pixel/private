@@ -37,7 +37,23 @@ const addWeeks = (w, n) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(
     assert.strictEqual((await A('/api/admin/suppliers', { method: 'POST', body: { name: ' ' } })).status, 400);
     assert.strictEqual((await A('/api/admin/items/' + onion.id, { method: 'PUT', body: { supplierId: 'nope' } })).status, 400);
     assert.strictEqual((await A('/api/admin/items/' + onion.id, { method: 'PUT', body: { supplierId: veg.id } })).body.item.supplierId, veg.id);
-    assert.strictEqual((await A('/api/admin/suppliers')).body.suppliers[0].items, 1);
+    assert.strictEqual((await A('/api/admin/suppliers')).body.suppliers.find((x) => x.id === veg.id).items, 1);
+
+    // The main suppliers are there from the start, each with its website to sign in
+    let all = (await A('/api/admin/suppliers')).body;
+    for (const [n, host] of [['Restaurant Depot', 'restaurantdepot.com'], ['Walmart', 'business.walmart.com'], ['Costco', 'costcobusinessdelivery.com'], ['US Foods', 'usfoods.com']]) {
+      assert.ok(all.suppliers.find((x) => x.name === n).website.includes(host), n);
+    }
+    assert.ok(all.suggestions.some((g) => g.name === 'Sysco'), 'other US suppliers suggested');
+    r = await A('/api/admin/suppliers', { method: 'POST', body: { name: 'Sysco', website: 'shop.sysco.com' } });
+    assert.strictEqual(r.body.supplier.website, 'https://shop.sysco.com/', 'https:// added');
+    assert.ok(!(await A('/api/admin/suppliers')).body.suggestions.some((g) => g.name === 'Sysco'), 'added ones are no longer suggested');
+    assert.strictEqual((await A('/api/admin/suppliers/' + veg.id, { method: 'PUT', body: { website: 'javascript:alert(1)' } })).status, 400, 'only web addresses');
+    assert.strictEqual((await A('/api/admin/suppliers/' + veg.id, { method: 'PUT', body: { website: 'not a site' } })).status, 400);
+    // Staff see names and links only, for suppliers with a website
+    const staffSup = (await call('/api/suppliers?r=kce')).body.suppliers;
+    assert.ok(staffSup.some((x) => x.name === 'Costco') && !staffSup.some((x) => x.id === veg.id));
+    assert.deepStrictEqual(Object.keys(staffSup[0]).sort(), ['id', 'name', 'website']);
     assert.strictEqual((await A('/api/admin/suppliers/' + veg.id, { method: 'PUT', body: { name: 'Veg Co' } })).body.supplier.name, 'Veg Co');
 
     // ---- history: 2 of onions in two weeks, then 20 ----

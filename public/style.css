@@ -659,3 +659,23 @@ body:has(.adm) main { max-width: 1240px; }
 .admin-btn + .logout-btn { margin-left: 8px; }
 .admin-btn .ab-short { display: none; }
 @media (max-width: 520px) { .admin-btn .ab-long { display: none; } .admin-btn .ab-short { display: inline; } }
+/* Suppliers: expands to links where you sign in to order */
+.adm-exp { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; border-radius: 10px; padding: 9px 10px; font-size: .95rem; color: var(--ink); min-height: 0; box-shadow: none; }
+.adm-exp > span { width: 22px; text-align: center; flex: none; }
+.adm-exp:hover { background: #f6efe7; }
+.adm-chev, .side-chev { margin-left: auto; font-style: normal; font-size: 1.2rem; line-height: 1; color: var(--muted); transition: transform .2s; }
+[aria-expanded="true"] > .adm-chev, [aria-expanded="true"] > .side-chev { transform: rotate(90deg); }
+.adm-sub { margin: 2px 0 4px 21px; padding-left: 8px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 1px; }
+.adm-nav .adm-sub button[data-tab] { font-size: .88rem; padding: 7px 8px; }
+.adm-sublink, .side-sublink { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px; color: var(--ink); text-decoration: none; font-size: .9rem; }
+.adm-sublink:hover, .side-sublink:hover { background: #f6efe7; }
+.adm-sublink b, .side-sublink b { font-weight: 600; flex: 1; min-width: 0; }
+.adm-sublink i, .side-sublink i { font-style: normal; color: var(--brand); font-weight: 700; }
+.adm-favi, .side-favi { width: 22px; height: 22px; flex: none; border-radius: 6px; display: grid; place-items: center; background: var(--brand-soft, #fbe7e3); color: var(--brand); font-size: .72rem; font-weight: 800; }
+.adm-subnote { margin: 4px 8px; font-size: .82rem; }
+.side-exp .side-chev { flex: none; }
+.side-sub { margin: 4px 0 2px 14px; padding-left: 8px; border-left: 2px solid var(--line); }
+.sup-web { display: flex; gap: 6px; align-items: center; min-width: 220px; }
+.sup-open { white-space: nowrap; font-weight: 600; font-size: .85rem; }
+.sug-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.sug-row a { font-size: .88rem; white-space: nowrap; }

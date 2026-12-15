@@ -44,6 +44,10 @@
       <button class="side-btn" id="addCustomBtn">➕ <span>Add an item not on the list</span></button>
       <button class="side-btn" id="clearBtn">✕ <span>Clear the board</span></button>
     </div>
+    <div class="side-sec hidden" id="supSec">
+      <button type="button" class="side-btn side-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks">🚚 <span>Suppliers</span> <i class="side-chev" aria-hidden="true">›</i></button>
+      <div class="side-sub" id="supLinks" hidden></div>
+    </div>
     <div class="side-sec">
       <h3>Categories</h3>
       <div id="sideCats"></div>
@@ -1042,6 +1046,17 @@
     $('weekInput').addEventListener('click', () => { try { $('weekInput').showPicker(); } catch {} });
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
     catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
+
+    // Suppliers: links to sign in and order (set by the owner in the admin portal)
+    api('/api/suppliers?r=' + encodeURIComponent(RID)).then(({ suppliers }) => {
+      if (!suppliers.length) return;
+      $('supLinks').replaceChildren(...suppliers.map(x => el('a', { className: 'side-sublink', href: x.website, target: '_blank', rel: 'noopener', title: `Open ${x.name} to sign in (new tab)` },
+        el('span', { className: 'side-favi', textContent: x.name.trim()[0].toUpperCase(), ariaHidden: 'true' }), el('b', { textContent: x.name }), el('i', { textContent: '↗', ariaHidden: 'true' }))));
+      $('supSec').classList.remove('hidden');
+      const open = (on) => { $('supLinks').hidden = !on; $('supToggle').setAttribute('aria-expanded', String(on)); localStorage.setItem('sup-open', on ? '1' : ''); };
+      $('supToggle').addEventListener('click', () => open($('supLinks').hidden));
+      open(!!localStorage.getItem('sup-open'));
+    }).catch(() => {});
 
     if (!me.user) $('employee').value = localStorage.getItem('supply-name') || '';
     $('code').value = localStorage.getItem('supply-code') || '';

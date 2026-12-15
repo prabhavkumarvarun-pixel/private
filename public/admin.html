@@ -93,7 +93,11 @@
       <button data-tab="activity"><span aria-hidden="true">🕘</span>Activity</button>
       <p class="adm-group">Settings</p>
       <button data-tab="items"><span aria-hidden="true">🗂</span>Manage items</button>
-      <button data-tab="suppliers"><span aria-hidden="true">🚚</span>Suppliers</button>
+      <button type="button" class="adm-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks"><span aria-hidden="true">🚚</span>Suppliers<i class="adm-chev" aria-hidden="true">›</i></button>
+      <div class="adm-sub" id="supLinks" hidden>
+        <div id="supLinkList"></div>
+        <button data-tab="suppliers"><span aria-hidden="true">⚙️</span>Manage suppliers</button>
+      </div>
       <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; links</button>
       <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
@@ -216,10 +220,12 @@
         <div class="row" style="flex-wrap:wrap">
           <input id="supName" placeholder="Name, e.g. Fresh Veg Co." style="min-width:180px" maxlength="80">
           <input id="supWa" placeholder="WhatsApp number (optional)" inputmode="tel" style="min-width:170px" maxlength="20">
+          <input id="supWeb" placeholder="Website to sign in (optional)" inputmode="url" style="min-width:200px" maxlength="300">
           <button class="primary shrink" id="supAdd">Add</button>
         </div>
       </div>
       <div class="card" id="suppliersBox"></div>
+      <div class="card" id="suggestBox"></div>
     </section>
 
     <!-- Share -->
@@ -410,7 +416,8 @@
         el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & links".` })))));
   }
   async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
-  async function loadSuppliers() { suppliers = (await api('/api/admin/suppliers')).suppliers; renderSuppliers(); }
+  let supSuggestions = [];
+  async function loadSuppliers() { const r = await api('/api/admin/suppliers'); suppliers = r.suppliers; supSuggestions = r.suggestions || []; renderSuppliers(); renderSupLinks(); renderSuggestions(); }
   const supName = (id) => suppliers.find(x => x.id === id)?.name || null;
 
   // ---- Shopping list ----
@@ -568,14 +575,35 @@
       name.addEventListener('change', () => save({ name: name.value }, () => { name.value = sup.name; }));
       const wa = el('input', { value: sup.whatsapp || '', ariaLabel: sup.name + ' WhatsApp number', placeholder: 'e.g. 15551234567', inputMode: 'tel', maxLength: 20 });
       wa.addEventListener('change', () => save({ whatsapp: wa.value }, () => { wa.value = sup.whatsapp || ''; }));
+      const web = el('input', { value: sup.website || '', ariaLabel: sup.name + ' website', placeholder: 'e.g. www.example.com', inputMode: 'url', maxLength: 300 });
+      web.addEventListener('change', () => save({ website: web.value }, () => { web.value = sup.website || ''; }));
+      const open = sup.website ? el('a', { href: sup.website, target: '_blank', rel: 'noopener', className: 'sup-open', textContent: 'Open ↗', title: 'Open ' + sup.name + ' to sign in' }) : null;
       const rm = el('button', { className: 'danger', textContent: 'Remove', onclick: async () => {
         if (!confirm(`Remove ${sup.name}? Its items will have no supplier.`)) return;
         try { await api('/api/admin/suppliers/' + sup.id, { method: 'DELETE' }); await loadSuppliers(); await loadItems(); if (summary) renderList(); toast('Removed'); } catch (e) { toast(e.message); }
       } });
-      return el('tr', {}, el('td', {}, name), el('td', {}, wa), el('td', { className: 'qty', textContent: sup.items }), el('td', { style: 'width:90px' }, rm));
+      return el('tr', {}, el('td', {}, name), el('td', {}, el('div', { className: 'sup-web' }, web, open)), el('td', {}, wa), el('td', { className: 'qty', textContent: sup.items }), el('td', { style: 'width:90px' }, rm));
     }));
-    box.replaceChildren(el('p', { className: 'muted', textContent: 'WhatsApp numbers with the country code, digits only. Changes save automatically.' }),
-      el('div', { className: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Supplier', 'WhatsApp', 'Items', ''].map(h => el('th', { textContent: h })))), tbody)));
+    box.replaceChildren(el('p', { className: 'muted', textContent: 'The website is where you sign in to order: it shows under Suppliers in the left panel (and in the staff app menu). WhatsApp numbers with the country code, digits only. Changes save automatically.' }),
+      el('div', { className: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Supplier', 'Website', 'WhatsApp', 'Items', ''].map(h => el('th', { textContent: h })))), tbody)));
+  }
+  /** The supplier links under "Suppliers" in the left panel. */
+  function renderSupLinks() {
+    const withSite = suppliers.filter(x => x.website);
+    $('supLinkList').replaceChildren(...(withSite.length ? withSite.map(x => el('a', { className: 'adm-sublink', href: x.website, target: '_blank', rel: 'noopener', title: `Open ${x.name} to sign in (new tab)` },
+      el('span', { className: 'adm-favi', textContent: x.name.trim()[0].toUpperCase(), ariaHidden: 'true' }), el('b', { textContent: x.name }), el('i', { textContent: '↗', ariaHidden: 'true' })))
+      : [el('p', { className: 'muted adm-subnote', textContent: 'No supplier websites yet.' })]));
+  }
+  function renderSuggestions() {
+    $('suggestBox').replaceChildren(el('h3', { style: 'margin:0 0 4px;font-size:1rem', textContent: '🇺🇸 More suppliers in the USA' }),
+      el('p', { className: 'muted', style: 'margin:0 0 10px', textContent: 'Large foodservice suppliers you could also order from. Add one to see it in the left panel.' }),
+      ...(supSuggestions.length ? supSuggestions.map(g => el('div', { className: 'sug-row' },
+        el('div', {}, el('b', { textContent: g.name }), el('small', { className: 'muted', textContent: ' · ' + g.about })),
+        el('a', { href: g.website, target: '_blank', rel: 'noopener', textContent: 'Visit ↗' }),
+        el('button', { textContent: 'Add', onclick: async () => {
+          try { await api('/api/admin/suppliers', { method: 'POST', body: JSON.stringify({ name: g.name, website: g.website }) }); await loadSuppliers(); toast(`${g.name} added`); } catch (e) { toast(e.message); }
+        } })))
+      : [el('p', { className: 'muted', style: 'margin:0', textContent: 'All of them are already on your list.' })]));
   }
 
   /** What was actually paid this week (from the receipts), per restaurant. */
@@ -984,6 +1012,9 @@
     $('sideOpen').setAttribute('aria-expanded', String(open));
     if (open) document.querySelector('#mainTabs button.active')?.focus();
   };
+  const supOpen = (open) => { $('supLinks').hidden = !open; $('supToggle').setAttribute('aria-expanded', String(open)); localStorage.setItem('owner-sup-open', open ? '1' : ''); };
+  $('supToggle').addEventListener('click', () => supOpen($('supLinks').hidden));
+  supOpen(!!localStorage.getItem('owner-sup-open'));
   $('sideOpen').addEventListener('click', () => side(true));
   $('sideClose').addEventListener('click', () => side(false));
   $('sideBack').addEventListener('click', () => side(false));
@@ -1007,8 +1038,8 @@
   document.querySelectorAll('[data-group]').forEach(b => b.addEventListener('click', () => { groupBy = b.dataset.group; localStorage.setItem('owner-group', groupBy); renderList(); }));
   $('supAdd').addEventListener('click', async () => {
     try {
-      await api('/api/admin/suppliers', { method: 'POST', body: JSON.stringify({ name: $('supName').value, whatsapp: $('supWa').value }) });
-      toast('Added ' + $('supName').value.trim()); $('supName').value = $('supWa').value = '';
+      await api('/api/admin/suppliers', { method: 'POST', body: JSON.stringify({ name: $('supName').value, whatsapp: $('supWa').value, website: $('supWeb').value }) });
+      toast('Added ' + $('supName').value.trim()); $('supName').value = $('supWa').value = $('supWeb').value = '';
       await loadSuppliers(); renderItems();
     } catch (e) { toast(e.message); }
   });
