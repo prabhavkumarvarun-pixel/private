@@ -79,6 +79,27 @@
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
 
+    <div class="adm">
+    <div class="side-back" id="sideBack" hidden></div>
+    <nav class="side-nav no-print" id="mainTabs" aria-label="Admin sections">
+      <div class="side-head"><b>Admin portal</b><button type="button" class="side-x" id="sideClose" aria-label="Close menu">✕</button></div>
+      <p class="side-group">Each week</p>
+      <button data-tab="list" class="active"><span aria-hidden="true">🛒</span>Shopping list</button>
+      <button data-tab="delivery"><span aria-hidden="true">📦</span>Delivery check</button>
+      <button data-tab="people"><span aria-hidden="true">👥</span>Who sent lists</button>
+      <p class="side-group">Money &amp; history</p>
+      <button data-tab="spend"><span aria-hidden="true">💰</span>Weekly spend</button>
+      <button data-tab="report"><span aria-hidden="true">📊</span>Monthly report</button>
+      <button data-tab="activity"><span aria-hidden="true">🕘</span>Activity</button>
+      <p class="side-group">Settings</p>
+      <button data-tab="items"><span aria-hidden="true">🗂</span>Manage items</button>
+      <button data-tab="suppliers"><span aria-hidden="true">🚚</span>Suppliers</button>
+      <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; links</button>
+      <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
+    </nav>
+    <div class="adm-main">
+    <button type="button" class="side-open no-print" id="sideOpen" aria-controls="mainTabs" aria-expanded="false"><span class="side-burger" aria-hidden="true">☰</span><span id="sideCurrent">🛒 Shopping list</span><span class="side-more">Menu</span></button>
+
     <div class="card no-print">
       <label>Restaurant</label>
       <div class="tabs" id="viewBtns" style="margin-bottom:10px"></div>
@@ -89,19 +110,6 @@
         </div>
         <div class="shrink" style="align-self:end"><button id="refreshBtn">↻ Refresh</button></div>
       </div>
-    </div>
-
-    <div class="tabs" id="mainTabs">
-      <button data-tab="list" class="active">Shopping list</button>
-      <button data-tab="delivery">Delivery check</button>
-      <button data-tab="people">Who sent lists</button>
-      <button data-tab="spend">Weekly spend</button>
-      <button data-tab="report">Monthly report</button>
-      <button data-tab="activity">Activity</button>
-      <button data-tab="items">Manage items</button>
-      <button data-tab="suppliers">Suppliers</button>
-      <button data-tab="share">Order day &amp; links</button>
-      <button data-tab="about">About</button>
     </div>
 
     <!-- Shopping list -->
@@ -229,6 +237,8 @@
         <div class="row" style="margin-top:10px"><span></span><button class="primary shrink" id="abSave">Save</button></div>
       </div>
     </section>
+    </div>
+    </div>
   </div>
 </main>
 
@@ -353,6 +363,8 @@
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();
+      const last = localStorage.getItem('owner-tab');
+      if (last && last !== 'list') document.querySelector(`#mainTabs [data-tab="${last}"]`)?.click();
     } catch (e) {
       $('loginErr').textContent = e.message;
       $('pin').value = ''; renderDots(true);
@@ -959,9 +971,24 @@
   $('hideBought').addEventListener('change', renderList);
   $('itemSearch').addEventListener('input', renderItems);
   $('itemFilter').addEventListener('change', renderItems);
-  document.querySelectorAll('#mainTabs button').forEach(b => b.addEventListener('click', () => {
+  // Left panel: always open on wide screens, a slide-out menu on phones.
+  const side = (open) => {
+    document.body.classList.toggle('side-on', open);
+    $('sideBack').hidden = !open;
+    $('sideOpen').setAttribute('aria-expanded', String(open));
+    if (open) document.querySelector('#mainTabs button.active')?.focus();
+  };
+  $('sideOpen').addEventListener('click', () => side(true));
+  $('sideClose').addEventListener('click', () => side(false));
+  $('sideBack').addEventListener('click', () => side(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('side-on')) side(false); });
+  document.querySelectorAll('#mainTabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
-    document.querySelectorAll('#mainTabs button').forEach(x => x.classList.toggle('active', x === b));
+    localStorage.setItem('owner-tab', tab);
+    $('sideCurrent').textContent = b.querySelector('span').textContent + '  ' + b.lastChild.textContent.trim();
+    side(false);
+    window.scrollTo(0, 0);
+    document.querySelectorAll('#mainTabs button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
     for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
     if (tab === 'people') loadAccounts().catch(e => toast(e.message));

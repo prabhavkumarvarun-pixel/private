@@ -280,7 +280,7 @@ body.locked header.top, body.locked > main { display: none; }
 @media (max-width: 900px) { .pin-card { justify-self: center; } }
 
 /* the portal slides in after unlocking */
-#app.enter { animation: rise .45s both; }
+#app.enter { animation: rise .45s backwards; } /* not "both": a kept transform would trap the phone menu inside #app */
 
 /* ---------- livelier hero (home + admin first page) ---------- */
 .hero-in { max-width: 1280px; }
