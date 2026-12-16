@@ -12,6 +12,9 @@
  *   SESSION_SECRET  key that signs the cookie. Without it a random key is created
  *                   once and kept in data.json.
  *   STAFF_CODE      when set, it is also needed to create an account.
+ *
+ * Version 2: every account belongs to a business. Staff give the business ID (from the
+ * owner) when they create their account, or join with it later; they only see that business.
  *   SESSION_IDLE_MINUTES  sign out after this long without using the app (default 480 = 8 hours).
  *   SESSION_MAX_DAYS      sign in again after this many days even when active (default 7).
  *
@@ -32,7 +35,8 @@ const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
 let getDb = () => ({});
 let saveDb = () => {};
 let secure = false;
-function init({ db, save, isSecure }) { getDb = db; saveDb = save; secure = !!isSecure; addTestAccount(); }
+let openWithoutBusiness = false; // version 1.0 setup: accounts without a business see every restaurant
+function init({ db, save, isSecure, legacy }) { getDb = db; saveDb = save; secure = !!isSecure; openWithoutBusiness = !!legacy; addTestAccount(); }
 
 /**
  * A test account (username "admin", password "admin"), added once. It is a staff
@@ -123,7 +127,7 @@ function getUser(req) {
   const x = session(req);
   if (!x) return null;
   const { u } = x;
-  return { account: true, id: u.id, username: u.username, email: 'acct:' + u.username, name: u.name, restaurants: null };
+  return { account: true, id: u.id, username: u.username, email: 'acct:' + u.username, name: u.name, businessId: u.businessId || null, restaurants: u.businessId ? [u.businessId] : openWithoutBusiness ? null : [] };
 }
 /** The person used the app: push the timeout back (at most once a minute). */
 function refresh(req, res) {
@@ -158,6 +162,12 @@ function tooManyTries(key) {
 function noteFailure(key) { (failures.get(key) || failures.set(key, []).get(key)).push(Date.now()); }
 
 const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }) });
+/** The business for a business ID typed by staff, or an error message. */
+function businessFor(code, ctx) {
+  if (!String(code ?? '').trim()) return { error: 'Enter your business ID. The owner can find it in the admin console.' };
+  const b = ctx.findBusiness?.(code);
+  return b ? { business: b } : { error: 'No business has that ID. Check it with the owner (it looks like ABCD-2345).' };
+}
 
 /**
  * POST /api/account/register | login | logout.  Returns true when it handled the request.
@@ -176,14 +186,31 @@ async function handle(req, res, p, body, ctx) {
     if (bad) return fail(res, 400, bad), true;
     if (!ctx.staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code. Ask the owner for it.'), true;
     if (tooManyTries('reg:' + ctx.ip)) return fail(res, 429, 'Too many new accounts from here. Try again later.'), true;
+    // Guessing business IDs is slowed down like passwords.
+    if (tooManyTries('biz:' + ctx.ip)) return fail(res, 429, 'Too many wrong business IDs. Wait 15 minutes and try again.'), true;
+    const biz = openWithoutBusiness && !body.businessId ? {} : businessFor(body.businessId, ctx);
+    if (biz.error) { if (String(body.businessId ?? '').trim()) noteFailure('biz:' + ctx.ip); return fail(res, 400, biz.error), true; }
     if (users().some((u) => u.username === username)) return fail(res, 409, 'That username is taken. Try another one.'), true;
     const { salt, hash } = await hashPassword(body.password);
     const now = new Date().toISOString();
-    const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now };
+    const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now, ...(biz.business && { businessId: biz.business.id }) };
     users().push(user);
     noteFailure('reg:' + ctx.ip); // counts accounts made from one place, so it can't be flooded
     saveDb();
-    return send(res, 200, { user: publicUser(user) }, { 'Set-Cookie': cookieFor(user) }), true;
+    return send(res, 200, { user: publicUser(user), business: biz.business ? { name: biz.business.name } : null }, { 'Set-Cookie': cookieFor(user) }), true;
+  }
+
+  // A signed-in account without a business (made before version 2) joins one with its ID.
+  if (p === '/api/account/join') {
+    const x = session(req);
+    if (!x) return send(res, 401, { error: 'Please sign in', login: true }), true;
+    if (tooManyTries('biz:' + ctx.ip)) return fail(res, 429, 'Too many wrong business IDs. Wait 15 minutes and try again.'), true;
+    const biz = businessFor(body.businessId, ctx);
+    if (biz.error) { noteFailure('biz:' + ctx.ip); return fail(res, 400, biz.error), true; }
+    if (x.u.businessId && x.u.businessId !== biz.business.id) return fail(res, 409, 'Your account already belongs to a business. Ask its owner to remove you first.'), true;
+    x.u.businessId = biz.business.id;
+    saveDb();
+    return send(res, 200, { ok: true, business: { name: biz.business.name } }), true;
   }
 
   if (p === '/api/account/login') {
@@ -203,7 +230,9 @@ async function handle(req, res, p, body, ctx) {
 }
 
 // ---------- for the owner page ----------
-const list = () => users().filter((u) => !u.disabled).map(publicUser).sort((a, b) => a.name.localeCompare(b.name));
+/** Accounts of these businesses (everyone's, for the version 1.0 setup that covers every restaurant). */
+const list = (rids, all = false) => users().filter((u) => !u.disabled && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId))).map(publicUser).sort((a, b) => a.name.localeCompare(b.name));
+const inBusiness = (id, rids, all = false) => { const u = users().find((x) => x.id === id && !x.disabled); return !!u && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId)); };
 function remove(id) {
   const u = users().find((x) => x.id === id);
   if (!u) return false;
@@ -222,4 +251,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, remove, resetPassword, clearCookie };
+module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };

@@ -7,16 +7,18 @@ const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-acct-'));
 process.env.KEEP_V1 = '1'; // tests are written around version 1.0 (CB, KCE and the uploaded item list)
-process.env.ADMIN_PIN = '9999';
+const { seedOwner, ownerCookie } = require('./test-owner');
 process.env.STAFF_CODE = '4242';
 delete process.env.REQUIRE_LOGIN;
 
+seedOwner(process.env.DATA_DIR);
 const { createServer } = require('./server');
 
 (async () => {
   const server = createServer().listen(0);
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const OWNER = await ownerCookie(base);
   const req = async (p, { method = 'GET', body, cookie, headers = {} } = {}) => {
     const r = await fetch(base + p, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', ...(cookie && { cookie }), ...headers }, body: body && JSON.stringify(body) });
     const set = (r.headers.getSetCookie?.() || []).find((c) => c.startsWith('sl_acct='));
@@ -24,7 +26,7 @@ const { createServer } = require('./server');
     let json = null; try { json = JSON.parse(text); } catch {}
     return { status: r.status, body: json, location: r.headers.get('location'), cookie: set && set.split(';')[0], setCookie: set };
   };
-  const admin = { 'X-Admin-Pin': '9999' };
+  const admin = { cookie: OWNER };
   try {
     // Home page is public; the board needs an account
     assert.strictEqual((await req('/')).status, 200);
@@ -106,10 +108,12 @@ const { createServer } = require('./server');
     assert.strictEqual((await req('/api/admin/check', { headers: admin })).body.testAccount, false);
     assert.strictEqual((await req('/api/account/login', { method: 'POST', body: { username: 'admin', password: 'admin' } })).status, 401);
 
-    // Guessing the admin PIN is stopped after 10 wrong tries
-    for (let i = 0; i < 10; i++) await req('/api/admin/check', { headers: { 'X-Admin-Pin': '000' + i } });
-    r = await req('/api/admin/check', { headers: admin });
-    assert.strictEqual(r.status, 429, 'even the right PIN waits after 10 wrong ones');
+    // Guessing an owner's password is stopped after 8 wrong tries
+    for (let i = 0; i < 8; i++) assert.strictEqual((await req('/api/owner/login', { method: 'POST', body: { email: 'owner@example.com', password: 'Wrong-pass-' + i } })).status, 401);
+    r = await req('/api/owner/login', { method: 'POST', body: { email: 'owner@example.com', password: 'Correct-Horse-42!' } });
+    assert.strictEqual(r.status, 429, 'even the right password waits after 8 wrong ones');
+    // No PIN any more: the old header opens nothing
+    assert.strictEqual((await req('/api/admin/check', { headers: { 'X-Admin-Pin': '9999' } })).status, 401);
 
     console.log('All account tests passed');
   } finally {

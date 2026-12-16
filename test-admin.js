@@ -7,9 +7,10 @@ const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-admin-'));
 process.env.KEEP_V1 = '1'; // tests are written around version 1.0 (CB, KCE and the uploaded item list)
-process.env.ADMIN_PIN = '9999';
+const { seedOwner, ownerCookie } = require('./test-owner');
 process.env.REQUIRE_LOGIN = 'off';
 
+seedOwner(process.env.DATA_DIR);
 const { createServer, nextWeekStart } = require('./server');
 const addWeeks = (w, n) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7 * n); return d.toISOString().slice(0, 10); };
 
@@ -17,11 +18,12 @@ const addWeeks = (w, n) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(
   const server = createServer().listen(0);
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const OWNER = await ownerCookie(base);
   const call = async (p, { method = 'GET', body, headers = {} } = {}) => {
     const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
-  const admin = { 'X-Admin-Pin': '9999' };
+  const admin = { cookie: OWNER };
   const A = (p, opts = {}) => call(p, { ...opts, headers: admin });
   try {
     const items = (await call('/api/catalog?r=kce')).body.items;

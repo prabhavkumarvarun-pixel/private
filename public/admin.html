@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#9e1b32">
 <meta name="robots" content="noindex">
-<title>Admin portal – weekly shopping list</title>
+<title>Admin console – weekly shopping list</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
 </head>
@@ -15,7 +15,7 @@
     <div class="monogram">🛒</div>
     <div>
       <h1>Weekly shopping list</h1>
-      <p id="headerLine">Admin portal · <a href="/" style="color:inherit">Open the staff app</a></p>
+      <p id="headerLine">Admin console · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
@@ -24,7 +24,7 @@
 <!-- First page: what's inside, and the PIN pad -->
 <section id="login" class="lock">
   <nav class="hnav">
-    <a class="brand" href="/"><span class="brand-ico" aria-hidden="true">🛡️</span> <span class="brand-txt">Admin portal</span></a>
+    <a class="brand" href="/"><span class="brand-ico" aria-hidden="true">🛡️</span> <span class="brand-txt">Admin console</span></a>
     <div class="hnav-links"><a href="/" class="nav-admin">🧺 <span class="hide-xs">Open the staff app</span><span class="show-xs">Staff app</span></a></div>
   </nav>
   <div class="hero lock-hero">
@@ -32,9 +32,9 @@
     <div class="hero-bg" aria-hidden="true"><span>📊</span><span>🧾</span><span>💰</span><span>📅</span><span>🛒</span><span>📦</span><span>💬</span><span>✅</span></div>
     <div class="hero-in">
       <div class="hero-copy">
-        <p class="eyebrow">Admin portal</p>
-        <h1>Everything behind the board,<br><span class="rot" id="rot">in one place.</span></h1>
-        <p class="lead">One combined shopping list from both kitchens, what you spend each week, and the settings that keep orders arriving on time.</p>
+        <p class="eyebrow">Admin console</p>
+        <h1>Run your ordering<br><span class="rot" id="rot">from one place.</span></h1>
+        <p class="lead">Register your business, invite your staff with your business ID, and get one combined shopping list, weekly spend and the settings that keep orders arriving on time.</p>
         <div class="peek">
           <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Combined and tickable</small></div>
           <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
@@ -46,25 +46,71 @@
       </div>
 
       <div class="auth-wrap" id="authWrap">
-      <div class="auth card pin-card" id="pinCard">
-        <div class="lock-ico" id="lockIco" aria-hidden="true">🔒</div>
-        <div id="pinForm">
-          <h2>Enter your PIN</h2>
-          <p class="muted small">Only the owner can open the admin portal.</p>
-          <label for="pin" class="sr-only">Admin PIN</label>
-          <input id="pin" class="pin-input sr-only" type="text" inputmode="numeric" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" maxlength="12" style="-webkit-text-security:disc" aria-describedby="loginErr">
-          <div class="dots" id="dots" aria-hidden="true" onclick="document.getElementById('pin').focus()"></div>
-          <p class="err" id="loginErr" role="alert"></p>
-          <div class="keypad" id="keypad">
-            <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
-            <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
-            <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
-            <button type="button" data-k="del" class="k-fn" aria-label="Delete">⌫</button><button type="button" data-k="0">0</button>
-            <button type="button" id="loginBtn" class="k-go" aria-label="Open">→</button>
-          </div>
-          <p class="muted small" style="text-align:center;margin-top:10px">Type all the digits of your PIN, then tap →. You can also use your keyboard.</p>
+      <div class="auth card onb" id="onb">
+        <!-- 1. Commercial or household -->
+        <div id="stStart" class="auth-form">
+          <h2>How will you use it?</h2>
+          <p class="muted small">Pick one to get started. It takes about a minute.</p>
+          <button type="button" class="use-opt" id="optCommercial">
+            <span class="use-ico" aria-hidden="true">🏢</span>
+            <span><b>Commercial</b><small>Restaurants, cafés and kitchens: staff, suppliers and weekly orders</small></span>
+            <i aria-hidden="true">→</i>
+          </button>
+          <button type="button" class="use-opt" id="optHousehold">
+            <span class="use-ico" aria-hidden="true">🏠</span>
+            <span><b>Household</b><small>Groceries for your home, shared with the family</small></span>
+            <em class="soon">Coming soon</em>
+          </button>
+          <p class="muted small hidden" id="householdNote">Household accounts are coming soon. For now you can register a commercial business.</p>
+          <p class="muted small">Already registered? <a href="#" data-step="signin">Sign in</a></p>
         </div>
-        <p class="muted hidden" id="ssoLine"></p>
+
+        <!-- 2a. Sign in -->
+        <form id="stSignin" class="auth-form hidden" autocomplete="on" novalidate>
+          <h2>Welcome back 👋</h2>
+          <label>Email<input id="siEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+          <label>Password<span class="pw"><input id="siPass" type="password" autocomplete="current-password" required><button type="button" class="eye" aria-label="Show password">👁</button></span></label>
+          <p class="err" id="siErr" role="alert"></p>
+          <button class="primary big" id="siBtn" type="submit">Sign in <span aria-hidden="true">→</span></button>
+          <p class="muted small">New here? <a href="#" data-step="start">Register your business</a></p>
+        </form>
+
+        <!-- 2b. Register a commercial business -->
+        <form id="stRegister" class="auth-form hidden" autocomplete="on" novalidate>
+          <p class="small"><a href="#" data-step="start">← Back</a></p>
+          <h2>Register your business</h2>
+          <label>Business name<input id="rgBiz" autocomplete="organization" maxlength="80" required placeholder="e.g. Spice Garden"></label>
+          <div class="two">
+            <label>First name<input id="rgFirst" autocomplete="given-name" maxlength="40" required></label>
+            <label>Last name<input id="rgLast" autocomplete="family-name" maxlength="40" required></label>
+          </div>
+          <label>Email<input id="rgEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required></label>
+          <label>Password<span class="pw"><input id="rgPass" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="rgRules"><button type="button" class="eye" aria-label="Show password">👁</button></span></label>
+          <ul class="pw-rules" id="rgRules" aria-live="polite"></ul>
+          <label>Confirm password<span class="pw"><input id="rgPass2" type="password" autocomplete="new-password" maxlength="128" required><button type="button" class="eye" aria-label="Show password">👁</button></span>
+            <span class="hint" id="rgMatch"></span></label>
+          <p class="err" id="rgErr" role="alert"></p>
+          <button class="primary big" id="rgBtn" type="submit">Create business account <span aria-hidden="true">→</span></button>
+          <p class="muted small">Your password is stored only as a secure hash. Nobody, including us, can read it.</p>
+        </form>
+
+        <!-- 3. Registered: the business ID, then staff now or later -->
+        <div id="stDone" class="auth-form hidden">
+          <div class="done-ico" aria-hidden="true">🎉</div>
+          <h2 id="doneTitle">You're all set</h2>
+          <p class="muted small">This is your <b>business ID</b>. Your staff enter it when they create their accounts, so they join your business. You can always find it again in the admin console.</p>
+          <div class="biz-id"><code id="doneCode">––––-––––</code><button type="button" class="shrink" id="doneCopy">Copy</button></div>
+          <h3 class="small-h">Add your staff now or later?</h3>
+          <div class="two">
+            <button type="button" class="primary" id="staffNow">Add staff now</button>
+            <button type="button" id="staffLater">Later</button>
+          </div>
+          <div id="inviteBox" class="hidden invite">
+            <p class="small">Send your staff this link. It opens sign-up with your business ID filled in:</p>
+            <div class="biz-id"><input readonly id="inviteLink" aria-label="Staff sign-up link"><button type="button" class="shrink" id="inviteCopy">Copy</button></div>
+            <div class="two"><button type="button" id="inviteWa">💬 WhatsApp</button><button type="button" class="primary" id="inviteDone">Go to the console →</button></div>
+          </div>
+        </div>
       </div>
       </div>
     </div>
@@ -77,12 +123,11 @@
     <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
     <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
-    <div id="pinWarn" class="banner hidden">You are using the default PIN <b>1234</b>. Set <code>ADMIN_PIN</code> when you start the server so staff can't open this page.</div>
 
     <div class="adm">
     <div class="adm-back" id="sideBack" hidden></div>
     <nav class="adm-nav no-print" id="mainTabs" aria-label="Admin sections">
-      <div class="adm-head"><b>Admin portal</b><button type="button" class="adm-x" id="sideClose" aria-label="Close menu">✕</button></div>
+      <div class="adm-head"><b>Admin console</b><button type="button" class="adm-x" id="sideClose" aria-label="Close menu">✕</button></div>
       <p class="adm-group">Each week</p>
       <button data-tab="list" class="active"><span aria-hidden="true">🛒</span>Shopping list</button>
       <button data-tab="delivery"><span aria-hidden="true">📦</span>Delivery check</button>
@@ -98,7 +143,7 @@
         <div id="supLinkList"></div>
         <button data-tab="suppliers" class="adm-subtab"><span class="adm-favi" aria-hidden="true">✎</span><b>Manage suppliers</b></button>
       </div>
-      <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; links</button>
+      <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; staff invite</button>
       <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
     </nav>
@@ -287,10 +332,7 @@
     });
     return inp;
   }
-  // The PIN is only sent once; after that a short-lived unlock token (it runs out after
-  // a few minutes without use) is kept for this tab instead.
-  sessionStorage.removeItem('supply-pin'); // older versions kept the PIN itself
-  let pin = '', token = sessionStorage.getItem('supply-admin-token') || '', idle = null;
+  let idle = null, business = null;
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
   let summary = null, items = [], suppliers = [], tab = 'list', me = {};
   let groupBy = localStorage.getItem('owner-group') === 'supplier' ? 'supplier' : 'category';
@@ -301,47 +343,129 @@
 
   function toast(msg) { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   async function api(path, opts = {}) {
-    const headers = { 'Content-Type': 'application/json', ...(token && !pin ? { 'X-Admin-Token': token } : pin ? { 'X-Admin-Pin': pin } : {}), ...(opts.background && { 'X-Background': '1' }) };
+    const headers = { 'Content-Type': 'application/json', ...(opts.background && { 'X-Background': '1' }) };
     const r = await fetch(path, { ...opts, headers });
-    const fresh = r.headers.get('X-Admin-Token');
-    if (fresh) { token = fresh; pin = ''; sessionStorage.setItem('supply-admin-token', token); }
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/admin'; throw new Error('Signing you in…'); }
-    if (r.status === 401 || r.status === 429) { logout(); if (data.expired) $('loginErr').textContent = data.error; throw new Error(data.error || 'Wrong PIN'); }
+    if (r.status === 401 && data.owner) { signedOut(data.expired ? data.error : ''); throw new Error(data.error || 'Please sign in'); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong');
     return data;
   }
-  function logout() { idle?.stop(); idle = null; sessionStorage.removeItem('supply-admin-token'); token = ''; pin = ''; $('loginErr').textContent = ''; $('pin').value = ''; renderDots(); $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked'); $('pinCard').classList.remove('done'); $('lockIco').textContent = '🔒'; }
 
-  // ---- PIN pad ----
+  // ---- welcome: commercial or household, register, sign in ----
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function renderDots(bad = false) {
-    const n = $('pin').value.length;
-    $('dots').replaceChildren(...Array.from({ length: Math.max(Number(localStorage.getItem('admin-pin-len')) || 4, n) }, (_, i) => el('i', { className: (i < n ? 'on' : '') + (bad ? ' bad' : '') })));
-    $('loginBtn').classList.toggle('ready', n > 0);
+  const STEPS = ['stStart', 'stSignin', 'stRegister', 'stDone'];
+  function step(id, focus) {
+    for (const x of STEPS) $(x).classList.toggle('hidden', x !== id);
+    $('onb').classList.remove('bump'); void $('onb').offsetWidth; $('onb').classList.add('bump');
+    if (focus) $(focus).focus({ preventScroll: true });
   }
-  function press(k) {
-    const inp = $('pin');
-    if (k === 'del') inp.value = inp.value.slice(0, -1);
-    else if (inp.value.length < 12) inp.value += k;
-    $('loginErr').textContent = '';
-    renderDots();
-    const b = document.querySelector(`#keypad [data-k="${k}"]`);
-    if (b) { b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); }
+  document.querySelectorAll('[data-step]').forEach(a => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const to = a.dataset.step;
+    step(to === 'signin' ? 'stSignin' : to === 'start' ? 'stStart' : 'stRegister', to === 'signin' ? 'siEmail' : null);
+  }));
+  $('optCommercial').addEventListener('click', () => step('stRegister', 'rgBiz'));
+  $('optHousehold').addEventListener('click', () => { $('householdNote').classList.remove('hidden'); toast('Household accounts are coming soon'); });
+  document.querySelectorAll('.eye').forEach(b => b.addEventListener('click', () => {
+    const i = b.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password';
+    b.textContent = i.type === 'password' ? '👁' : '🙈'; b.setAttribute('aria-label', i.type === 'password' ? 'Show password' : 'Hide password');
+  }));
+  function shake(err, msg) {
+    err.textContent = msg;
+    $('onb').classList.remove('shake'); void $('onb').offsetWidth; $('onb').classList.add('shake');
   }
-  $('keypad').addEventListener('click', (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (k) press(k); });
-  $('pin').addEventListener('input', () => { $('pin').value = $('pin').value.replace(/\s/g, ''); $('loginErr').textContent = ''; renderDots(); });
-  // Typing anywhere on the page goes into the PIN
-  document.addEventListener('keydown', (e) => {
-    if ($('login').classList.contains('hidden') || e.target === $('pin') || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (/^[0-9]$/.test(e.key)) { press(e.key); e.preventDefault(); }
-    else if (e.key === 'Backspace') { press('del'); e.preventDefault(); }
-    else if (e.key === 'Enter' && $('pin').value) { login(); e.preventDefault(); }
+
+  // The password rules, checked as you type (the server checks the same ones).
+  const COMMON = ['password', 'qwerty', 'letmein', 'welcome', 'admin', 'iloveyou', 'monkey', 'dragon', 'football', 'baseball', 'sunshine', 'princess', 'abc123', '123456', '654321', '111111', 'passw0rd', 'master', 'shadow', 'trustno1', 'restaurant', 'kitchen', 'business'];
+  const personal = () => [$('rgEmail').value.split('@')[0], $('rgFirst').value, $('rgLast').value, ...$('rgBiz').value.split(/\s+/)].map(x => x.toLowerCase().replace(/[^a-z0-9]/g, '')).filter(x => x.length >= 3);
+  const RULES = [
+    ['At least 12 characters', p => p.length >= 12],
+    ['A lowercase letter (a–z)', p => /[a-z]/.test(p)],
+    ['An uppercase letter (A–Z)', p => /[A-Z]/.test(p)],
+    ['A number (0–9)', p => /[0-9]/.test(p)],
+    ['A symbol, e.g. ! @ # $ %', p => /[^A-Za-z0-9\s]/.test(p)],
+    ['No character 4 times in a row', p => !/(.)\1{3}/.test(p)],
+    ['Not your name, email or business name', p => !personal().some(x => p.toLowerCase().includes(x))],
+    ['Not a common password', p => !COMMON.some(w => p.toLowerCase().replace(/[^a-z0-9]/g, '').includes(w))],
+  ];
+  function renderRules() {
+    const p = $('rgPass').value;
+    $('rgRules').replaceChildren(...RULES.map(([label, test]) => { const ok = !!p && test(p); return el('li', { className: ok ? 'ok' : p ? 'no' : '' }, el('span', { ariaHidden: 'true', textContent: ok ? '✓' : '•' }), ' ' + label); }));
+    const q = $('rgPass2').value;
+    $('rgMatch').textContent = !q ? '' : q === p ? '✓ Passwords match' : 'Passwords don’t match yet';
+    $('rgMatch').className = 'hint' + (q ? (q === p ? ' good' : ' bad') : '');
+  }
+  for (const id of ['rgPass', 'rgPass2', 'rgEmail', 'rgFirst', 'rgLast', 'rgBiz']) $(id).addEventListener('input', renderRules);
+  renderRules();
+
+  async function submitting(btn, fn) {
+    btn.disabled = true; btn.classList.add('loading');
+    try { await fn(); } finally { btn.disabled = false; btn.classList.remove('loading'); }
+  }
+  $('stRegister').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const body = { type: 'commercial', businessName: $('rgBiz').value, firstName: $('rgFirst').value, lastName: $('rgLast').value, email: $('rgEmail').value, password: $('rgPass').value, confirm: $('rgPass2').value };
+    const err = $('rgErr'); err.textContent = '';
+    if (body.businessName.trim().length < 2) return shake(err, 'Enter the business name'), $('rgBiz').focus();
+    if (!body.firstName.trim() || !body.lastName.trim()) return shake(err, 'Enter your first and last name'), $(body.firstName.trim() ? 'rgLast' : 'rgFirst').focus();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(body.email.trim())) return shake(err, 'Enter a valid email address'), $('rgEmail').focus();
+    const broken = RULES.filter(([, t]) => !t(body.password));
+    if (broken.length) return shake(err, 'The password needs: ' + broken.map(([l]) => l.charAt(0).toLowerCase() + l.slice(1)).join('; ')), $('rgPass').focus();
+    if (body.password !== body.confirm) return shake(err, 'The two passwords don’t match'), $('rgPass2').focus();
+    submitting($('rgBtn'), async () => {
+      try {
+        const r = await fetch('/api/owner/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) return shake(err, data.error || 'Something went wrong');
+        business = data.business;
+        $('rgPass').value = $('rgPass2').value = '';
+        $('doneTitle').textContent = `${business.name} is registered`;
+        $('doneCode').textContent = business.code;
+        $('inviteLink').value = `${location.origin}/?join=${business.code}`;
+        step('stDone');
+        FX.confetti?.($('onb'));
+      } catch { shake(err, 'No internet connection right now'); }
+    });
   });
-  // Never start with something already in the box (a browser restoring or filling it).
-  $('pin').value = '';
-  renderDots();
-  FX.typewriter($('rot'), ['in one place.', 'for both kitchens.', 'one PIN away.']);
+  const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast(text); } };
+  $('doneCopy').addEventListener('click', () => copy(business.code, 'Business ID'));
+  $('inviteCopy').addEventListener('click', () => copy($('inviteLink').value, 'Link'));
+  $('inviteWa').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(`Join ${business.name} on our supply list. Business ID: ${business.code}. Sign up here: ${$('inviteLink').value}`), '_blank', 'noopener'));
+  $('staffNow').addEventListener('click', () => { $('inviteBox').classList.remove('hidden'); $('staffNow').parentElement.classList.add('hidden'); });
+  $('staffLater').addEventListener('click', () => enter());
+  $('inviteDone').addEventListener('click', () => enter());
+
+  $('stSignin').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const err = $('siErr'); err.textContent = '';
+    if (!$('siEmail').value.trim() || !$('siPass').value) return shake(err, 'Enter your email and password');
+    submitting($('siBtn'), async () => {
+      try {
+        const r = await fetch('/api/owner/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('siEmail').value, password: $('siPass').value }) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) return shake(err, data.error || 'Something went wrong');
+        $('siPass').value = '';
+        $('onb').classList.add('done');
+        await new Promise(res => setTimeout(res, reduce ? 0 : 300));
+        enter();
+      } catch { shake(err, 'No internet connection right now'); }
+    });
+  });
+
+  function signedOut(msg = '') {
+    idle?.stop(); idle = null;
+    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked');
+    $('onb').classList.remove('done');
+    step('stSignin');
+    $('siErr').textContent = msg;
+  }
+  async function logout() {
+    try { await fetch('/api/owner/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {}
+    signedOut(); toast('Signed out');
+  }
+
+  FX.typewriter($('rot'), ['from one place.', 'with your whole team.', 'without the whiteboard.']);
   FX.parallax(document.querySelector('.lock .hero-bg'));
   FX.bubbles($('authWrap'), [
     ['🛒', 'Kitchen list arrived', '14 items · from the saved list'],
@@ -351,36 +475,28 @@
     ['💬', 'WhatsApp ready', 'one tap to share the list'],
   ]);
   $('logoutBtn').addEventListener('click', () => {
-    // Okta owners sign out of Okta. Everyone else: lock the portal (the PIN is asked again) and go back to the app.
-    if (me.user && !me.user.account && me.adminUsesOkta) { location.href = '/auth/logout'; return; }
-    logout(); location.href = '/';
+    if (me.adminUsesOkta && me.user && !me.user.account && !me.user.owner) { location.href = '/auth/logout'; return; } // Okta owners
+    logout();
   });
 
-  async function login() {
-    pin = $('pin').value.trim();
-    if (!pin && !token && !me.adminUsesOkta) { $('loginErr').textContent = 'Enter your PIN'; return; }
-    $('loginBtn').classList.add('loading');
+  /** Into the console: the owner is signed in. */
+  async function enter() {
     try {
-      const typed = pin.length;
       const r = await api('/api/admin/check');
-      // Remember how many digits the PIN has (on this device only), so the right number of dots shows next time.
-      if (typed) localStorage.setItem('admin-pin-len', String(typed));
-      // Lock again after a while without use (PIN only; Okta has its own sign-out).
+      business = r.business || null;
+      restaurants = (await api('/api/restaurants')).restaurants;
+      // Signed out after a while without use (Okta has its own sign-out).
       if (!me.adminUsesOkta && me.adminIdleMinutes && !idle) {
         idle = IdleTimer({
-          name: 'admin', minutes: me.adminIdleMinutes, label: 'locked',
+          name: 'admin', minutes: me.adminIdleMinutes, label: 'signed out',
           onKeepAlive: () => api('/api/admin/check'),
-          onTimeout: () => { logout(); $('loginErr').textContent = `Locked after ${IdleTimer.describe(me.adminIdleMinutes)} without use. Enter your PIN again.`; },
+          onTimeout: () => logout().then(() => { $('siErr').textContent = `Signed out after ${IdleTimer.describe(me.adminIdleMinutes)} without use. Please sign in again.`; }),
         });
-      }
-      // Unlock: the lock opens, then the portal slides in
-      if (!$('login').classList.contains('hidden') && !reduce) {
-        $('lockIco').textContent = '🔓'; $('pinCard').classList.add('done');
-        await new Promise(res => setTimeout(res, 450));
       }
       $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
-      $('pinWarn').classList.toggle('hidden', !r.defaultPin);
+      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }));
+      if (business) document.querySelector('header.top h1').textContent = business.name;
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
@@ -388,12 +504,7 @@
       await loadSuppliers(); await loadWeeks(); await loadItems();
       const last = localStorage.getItem('owner-tab');
       if (last && last !== 'list') document.querySelector(`#mainTabs [data-tab="${last}"]`)?.click();
-    } catch (e) {
-      $('loginErr').textContent = e.message;
-      $('pin').value = ''; renderDots(true);
-      $('pinCard').classList.remove('shake'); void $('pinCard').offsetWidth; $('pinCard').classList.add('shake');
-      if (navigator.vibrate) navigator.vibrate(120);
-    } finally { $('loginBtn').classList.remove('loading'); }
+    } catch (e) { if (!$('login').classList.contains('hidden')) return; toast(e.message); }
   }
 
   // ---- restaurant switch: CB | KCE | Both ----
@@ -426,7 +537,7 @@
     const ago = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
     $('boardStatus').replaceChildren(...(summary.boards || []).filter(b => b.items || b.sentAt).map(b => el('div', { className: 'banner ' + (b.unsent ? '' : 'ok') },
       el('div', {}, badge(b.restaurant), ' ', el('b', { textContent: b.unsent ? (b.sentAt ? `Board changed since it was sent (${b.items} item${b.items === 1 ? '' : 's'} on it)` : `Board: ${b.items} item${b.items === 1 ? '' : 's'}, not sent yet`) : '✓ Board sent' }),
-        el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & links".` })))));
+        el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & staff invite".` })))));
   }
   async function loadItems() {
     const r = await api('/api/admin/items'); items = r.items; renderItems();
@@ -452,7 +563,7 @@
     $('stSpendLbl').textContent = summary.unpriced ? `estimated spend (${summary.unpriced} without a price)` : 'estimated spend';
     renderPaid();
     const box = $('listBox');
-    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet${single() ? '' : ' for ' + viewName()} this week. Share the staff link (see "Order day & links").` })); return; }
+    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet${single() ? '' : ' for ' + viewName()} this week. Invite your staff with your business ID (see "Order day & staff invite").` })); return; }
     const hide = $('hideBought').checked;
     const cols = 6 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
@@ -1002,6 +1113,18 @@
         el('button', { className: 'shrink', textContent: 'WhatsApp', onclick: () => window.open('https://wa.me/?text=' + encodeURIComponent(msg + ' ' + url), '_blank', 'noopener') })));
     };
     const ssoGroups = me.sso;
+    if (business) {
+      const join = `${location.origin}/?join=${business.code}`;
+      $('shareBox').replaceChildren(
+        el('h3', { textContent: '👥 Invite your staff', style: 'margin:0 0 4px' }),
+        el('p', { className: 'muted', textContent: 'Staff create their account with your business ID, so they join your business and see only your board.' }),
+        el('label', { textContent: 'Your business ID' }),
+        el('div', { className: 'biz-id', style: 'margin-bottom:12px' }, el('code', { textContent: business.code }),
+          el('button', { className: 'shrink', textContent: 'Copy', onclick: async () => { await navigator.clipboard.writeText(business.code); toast('Business ID copied'); } })),
+        linkRow('Sign-up link with the ID filled in', join, `Join ${business.name} on our supply list (business ID ${business.code}):`),
+        el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
+      return;
+    }
     $('shareBox').replaceChildren(
       el('p', { textContent: ssoGroups
         ? (single() ? 'Staff sign in with Okta and go straight to the board. One link works for everyone.' : 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.')
@@ -1012,8 +1135,6 @@
   }
 
   // ---- wiring ----
-  $('loginBtn').addEventListener('click', login);
-  $('pin').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
   // Feature tiles: a little tilt towards the pointer
   document.querySelectorAll('.peek-tile').forEach(t => {
     t.addEventListener('pointermove', (e) => { if (reduce || e.pointerType !== 'mouse') return; const b = t.getBoundingClientRect(); t.style.setProperty('--rx', ((e.clientY - b.top) / b.height - .5) * -10 + 'deg'); t.style.setProperty('--ry', ((e.clientX - b.left) / b.width - .5) * 12 + 'deg'); });
@@ -1129,25 +1250,12 @@
   setInterval(() => { if (!$('app').classList.contains('hidden') && document.visibilityState === 'visible' && tab === 'list') loadSummary(true).catch(() => {}); }, 60000);
 
   (async () => {
-    restaurants = (await fetch('/api/restaurants').then(r => r.json())).restaurants;
     me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
-    if (me.adminPinLength) { localStorage.setItem('admin-pin-len', String(me.adminPinLength)); renderDots(); }
-    if (me.user) {
-      $('ssoLine').classList.remove('hidden');
-      // Accounts sign out on the home page; only Okta sessions go through /auth/logout.
-      const out = me.user.account ? '/?signout' : '/auth/logout';
-      $('ssoLine').replaceChildren(`Signed in as ${me.user.username ? '@' + me.user.username : me.user.email || me.user.name} · `, el('a', { href: out, textContent: 'Sign out' }));
-      $('headerLine').replaceChildren(`Admin portal · ${me.user.name} · `, el('a', { href: out, textContent: 'Sign out', style: 'color:inherit' }));
-    }
-    // Okta single sign-on: owners (ADMIN_EMAILS / ADMIN_GROUPS) skip the PIN.
-    if (me.adminUsesOkta) {
-      $('pinForm').classList.add('hidden');
-      if (me.isAdmin) return login();
-      $('loginErr').textContent = me.user ? `${me.user.email} is not allowed in the admin portal.` : 'Please sign in with Okta.';
-      return;
-    }
-    if (token) login(); // still unlocked in this tab, unless the token ran out
-    else if (matchMedia('(pointer: fine)').matches) $('pin').focus(); // a keyboard: type straight away
+    // Okta owners (when ADMIN_EMAILS / ADMIN_GROUPS are set) go straight in.
+    if (me.adminUsesOkta && me.isAdmin) return enter();
+    const o = await fetch('/api/owner/me').then(r => r.json()).catch(() => ({}));
+    if (o.owner) return enter();
+    if (o.expired) { step('stSignin', 'siEmail'); $('siErr').textContent = 'You were signed out after a while without use. Please sign in again.'; }
   })();
 })();
 </script>

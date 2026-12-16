@@ -8,7 +8,7 @@ const path = require('path');
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-test-'));
 process.env.DATA_DIR = DATA_DIR;
 process.env.KEEP_V1 = '1'; // tests are written around version 1.0 (CB, KCE and the uploaded item list)
-process.env.ADMIN_PIN = '9999';
+const { seedOwner, ownerCookie } = require('./test-owner');
 process.env.REQUIRE_LOGIN = 'off'; // accounts are tested in test-accounts.js
 
 // Data saved by the first version (one restaurant, sample items) must carry over to CB.
@@ -35,6 +35,7 @@ fs.writeFileSync(path.join(DATA_DIR, 'data.json'), JSON.stringify({
   for (const f of seen) assert.ok(copied.includes(f), `Dockerfile does not copy ${f}: the app would crash on Railway`);
 }
 
+seedOwner(process.env.DATA_DIR);
 const { createServer, nextWeekStart, autoSendBoards, localNow } = require('./server');
 
 const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
@@ -43,11 +44,12 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
   const server = createServer().listen(0);
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const OWNER = await ownerCookie(base);
   const call = async (p, opts = {}) => {
     const r = await fetch(base + p, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
     return { status: r.status, body: await r.json() };
   };
-  const admin = { 'X-Admin-Pin': '9999' };
+  const admin = { cookie: OWNER };
   const post = (p, body, headers = {}) => call(p, { method: 'POST', headers, body: JSON.stringify(body) });
   try {
     // next week always starts on a Monday after today
@@ -350,7 +352,7 @@ const weekStartOf1 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate
 
       // WhatsApp number for staff lists
       assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '12' }) })).status, 400);
-      assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: { 'X-Admin-Pin': 'nope' }, body: JSON.stringify({ kce: '+1 555 123 4567' }) })).status, 401);
+      assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', headers: { cookie: 'sl_owner=nope' }, body: JSON.stringify({ kce: '+1 555 123 4567' }) })).status, 401);
       await call('/api/admin/whatsapp', { method: 'PUT', headers: admin, body: JSON.stringify({ kce: '+1 (555) 123-4567' }) });
       assert.strictEqual((await call('/api/board?r=kce&week=' + wk)).body.whatsapp, '15551234567');
       assert.strictEqual((await call('/api/board?r=cb&week=' + wk)).body.whatsapp, null);

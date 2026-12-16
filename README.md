@@ -2,7 +2,26 @@
 
 Staff pick what the restaurant needs for next week on their phone. The owner gets **one combined shopping list** automatically: no more collecting lists by hand.
 
-## Two restaurants: CB and KCE
+## Version 2: businesses register in the admin console
+
+The app now starts from the **Admin console** (`/admin`). There is no PIN any more.
+
+1. A new owner picks **Commercial** (restaurants, cafés, kitchens) or **Household** (coming soon).
+2. Commercial opens a form: business name, owner first and last name, email, and a password of their choice.
+3. The password must follow a strict policy, checked in the browser and on the server:
+   - at least 12 characters (at most 128), with no spaces at the start or end;
+   - a lowercase letter, an uppercase letter, a number and a symbol;
+   - no character 4 times in a row;
+   - none of the owner's name, email or business name;
+   - no common password words.
+4. On registering, the business gets a random **business ID** such as `Y5XG-FQKB`. It is shown to the owner, saved in `data.json`, and always visible in the console header and under **Order day & staff invite**. The owner then chooses to add staff **now** (copy or WhatsApp the invite link `/?join=ID`) or **later**.
+5. Staff create their account on the home page with that business ID. Upper or lower case, with or without the dash, both work. Accounts made before version 2 are asked for the ID once after signing in.
+
+Each business only sees its own staff, lists, items, suppliers, spend, report, activity and settings. Owner passwords are stored only as a salted scrypt hash. The owner session expires after 30 minutes without use (`ADMIN_IDLE_MINUTES`). Wrong sign-ins and registrations are rate-limited. The `admin`/`admin` test account is retired.
+
+`ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.
+
+## Two restaurants: CB and KCE (version 1.0)
 
 - **One shared item list.** Each item is ticked for CB, KCE or both (owner page → **Manage items**). Staff only see their restaurant's items. It starts with the 74 items from the KCE grocery list, used by both.
 - **Staff** use one link. With Okta, their Okta group decides the restaurant (see below). Without Okta, they tap their restaurant the first time and the phone remembers it. Direct links `/cb` and `/kce` also work.
@@ -31,7 +50,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 - **Order-day reminder** (admin portal → Order day & links). Choose how many hours before the order goes out to remind staff (needs an order day). Within that time the staff app shows a countdown on the week card. Staff who tap **🔔 Remind me** also get a phone notification once per order (on iPhone, only after adding the app to the Home Screen; the app explains how). **Send a test** sends one now.
 - **Changing a sent list.** Staff can edit or delete a list for 1 hour after it was sent (`SENT_EDIT_MINUTES`); the list shows how many minutes are left, then Edit and Delete disappear and the server refuses changes. The owner can still change things in the admin portal.
 - **Session timeout.** Staff are signed out after 8 hours without using the app (`SESSION_IDLE_MINUTES`) and must sign in again after 7 days even if they use it daily (`SESSION_MAX_DAYS`). A minute before, the page shows "Still there?" with an *I'm still here* button. Saving items or tapping around keeps the session alive; the board's automatic refresh does not, so a phone left open on the board still times out. Anything on the board is saved first.
-- **Admin portal lock.** After the PIN is typed once, the browser keeps a short-lived unlock token (not the PIN). The portal locks itself after 15 minutes without use (`ADMIN_IDLE_MINUTES`), with the same one-minute warning. Changing `ADMIN_PIN` locks everyone out.
+- **Admin console timeout.** The owner is signed out after 30 minutes without use (`ADMIN_IDLE_MINUTES`), with the same one-minute warning.
 - A test account, username `admin` and password `admin`, is added once for trying the app. The owner page shows a warning while it exists; remove it under Staff accounts when you are done (it is not added again). `NO_TEST_ACCOUNT=1` skips it.
 - `REQUIRE_LOGIN=off` lets staff use the board without an account (name typed in), as before.
 - `SESSION_SECRET` signs sign-in cookies; without it a random key is created and kept in `data.json`.
@@ -47,7 +66,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 5. After order day, the page moves on to the board for the next order. Pages left open reload themselves when the app is updated.
 6. On a computer the page has three parts: a menu with categories on the left, items in the middle, and the board on the right. On a phone, the menu opens from ☰ and the board slides up.
 
-**Owner** (`/admin`, protected by a PIN)
+**Owner** (`/admin`, the owner's email and password)
 - **Shopping list:** every item added up across all staff (e.g. *Onions: 7 kg, Ravi (4), Anna (3)*), sorted by category, plus notes from staff.
 - Tick items off as you buy them. **Print** it, **copy** it as text, **send it on WhatsApp** to your supplier, or **download** it for Excel.
 - **Who sent lists:** see who has and hasn't sent a list; delete a wrong one.
@@ -64,16 +83,16 @@ Orders are for **next week** (the week starting next Monday). Staff can tap the 
 Needs [Node.js](https://nodejs.org) 18 or newer. There is nothing to install.
 
 ```bash
-ADMIN_PIN=your-secret-pin npm start
+npm start
 ```
 
 Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 
 | Setting      | What it does                                                  | Default  |
 |--------------|---------------------------------------------------------------|----------|
-| `ADMIN_PIN`  | PIN for the owner page. **Change it.**                        | `1234`   |
+| `V1_BUSINESS_ID` | Business ID allowed to bring back the version 1.0 item list | none |
 | `SENT_EDIT_MINUTES` | How long after sending staff can still edit or delete a list | `60` |
-| `ADMIN_IDLE_MINUTES` | Lock the admin portal after this many minutes without use | `15` |
+| `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `30` |
 | `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |
 | `SESSION_MAX_DAYS` | Sign staff in again after this many days regardless | `7` |
 | `STAFF_CODE` | Optional code staff must enter to send a list                  | none     |
@@ -86,7 +105,7 @@ An **About** page (ℹ️ in the staff menu) describes the app. The owner change
 
 ## Single sign-on with Okta (optional)
 
-With Okta turned on, staff sign in with their Okta account instead of typing their name, and you open the owner page with your Okta account instead of a PIN. Until the three `OKTA_` settings below are set, the app works as before.
+With Okta turned on, staff sign in with their Okta account instead of typing their name, and you open the owner page with your Okta account instead of the owner email and password. Until the three `OKTA_` settings below are set, the app works as before.
 
 **1. Create the app in Okta** (in your Okta Integrator org, e.g. `https://integrator-1234567.okta.com`)
 
@@ -116,18 +135,18 @@ With Okta turned on, staff sign in with their Okta account instead of typing the
 
 **Restaurants from Okta groups.** Create groups named `CB` and `KCE` in Okta (Directory → Groups) and add your staff. To use other group names, set `RESTAURANT_GROUPS`, e.g. `CB=CB Staff, KCE=KCE Staff`. Okta must send the groups with the sign-in: in the app's **Sign On** tab, edit **OpenID Connect ID Token** and set **Groups claim type** to *Filter*, **Groups claim filter** to `groups` *Matches regex* `.*`. Staff who sign in without a restaurant group can't send lists. To let a group open the owner page, set `ADMIN_GROUPS`, e.g. `Owners`.
 
-If `ADMIN_EMAILS` is empty, the owner page still asks for the PIN, after Okta sign-in. If you use the `default` authorization server instead, set the issuer to `https://<okta-domain>/oauth2/default`.
+If `ADMIN_EMAILS` is empty, the owner page still asks for the owner email and password. If you use the `default` authorization server instead, set the issuer to `https://<okta-domain>/oauth2/default`.
 
 ## Putting it online so staff can reach it
 
 Staff need to reach it from their phones, so it must run somewhere with a web address:
 
 - **Inside the restaurant only:** run it on any always-on computer on the restaurant Wi-Fi and share `http://<that-computer's-IP>:3000`.
-- **From anywhere:** deploy to a host such as Render, Railway, Fly.io or a small VPS with the included `Dockerfile`. Attach a persistent disk/volume at `/data` so lists survive restarts, and set `ADMIN_PIN` (and `STAFF_CODE` if you like) in the host's settings.
+- **From anywhere:** deploy to a host such as Render, Railway, Fly.io or a small VPS with the included `Dockerfile`. Attach a persistent disk/volume at `/data` so lists survive restarts, and set `SESSION_SECRET` (and `STAFF_CODE` if you like) in the host's settings.
 
 ```bash
 docker build -t supply-list .
-docker run -d -p 3000:3000 -v supply-data:/data -e ADMIN_PIN=your-secret-pin supply-list
+docker run -d -p 3000:3000 -v supply-data:/data supply-list
 ```
 
 ## Tests

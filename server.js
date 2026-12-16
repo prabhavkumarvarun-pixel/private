@@ -7,7 +7,7 @@
  *
  * Settings (environment variables):
  *   PORT        port to listen on (default 3000)
- *   ADMIN_PIN   PIN for the owner page (default 1234; change it!)
+ *   (No PIN any more: owners register their business and sign in with email + password.)
  *   STAFF_CODE  optional code staff must enter to submit (blank = none)
  *   DATA_DIR    where data.json is kept (default: the Railway volume if one is
  *               attached, otherwise ./data)
@@ -19,29 +19,26 @@ const path = require('path');
 const crypto = require('crypto');
 const auth = require('./auth');
 const accounts = require('./accounts');
+const owners = require('./owners');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
 const V1_ARCHIVE = 'v1-uploaded-list';
 const KEEP_V1_ITEMS = /^(1|on|true|yes)$/i.test(String(process.env.KEEP_V1 || process.env.KEEP_V1_ITEMS || '').trim());
-// Version 1.0 had two restaurants (CB and KCE). The new model has none in the app: everything runs
-// as one place, kept as a single internal "restaurant" so every feature works as before. CB and KCE
-// are archived (moved to db.archivedRestaurants; their boards and lists stay in the data).
-const PLACE = { id: 'board', name: 'Kitchen' };
+// Version 1.0 had two restaurants (CB and KCE); they are archived (moved to db.archivedRestaurants,
+// their boards and lists stay in the data). In version 2 every registered business is its own
+// internal "restaurant" (one board, its lists and settings), so every feature works per business.
+// V1_BUSINESS_ID: the business ID of the owner who may bring back the archived version 1.0 item list.
+const V1_BUSINESS_ID = String(process.env.V1_BUSINESS_ID || '').trim();
 
 const PORT = Number(process.env.PORT) || 3000;
-// Spaces, line breaks and quote marks copied into the Railway variable by mistake are ignored.
-const RAW_PIN = String(process.env.ADMIN_PIN ?? '');
-const ADMIN_PIN = RAW_PIN.trim().replace(/^(["'])(.*)\1$/, '$2').trim() || '1234';
 // Staff can change or delete a sent list only for this long after sending it (default 60 minutes).
 const SENT_EDIT_MINUTES = (() => { const n = Number(process.env.SENT_EDIT_MINUTES); return Number.isFinite(n) && n > 0 ? n : 60; })();
 const editUntil = (sub) => new Date(Date.parse(sub.submittedAt) + SENT_EDIT_MINUTES * 60000).toISOString();
 const canStillEdit = (sub) => Date.now() < Date.parse(editUntil(sub)) && sub.week >= thisWeekStart();
 const tooLateMsg = (what) => `This list was sent more than ${SENT_EDIT_MINUTES === 60 ? 'an hour' : SENT_EDIT_MINUTES + ' minutes'} ago, so it can't be ${what} any more. Ask the owner if something needs fixing.`;
-// The admin portal locks itself after this long without use (default 15 minutes).
-const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 15; })();
-// Ties admin unlock tokens to the current PIN: changing ADMIN_PIN locks everyone out.
-const PIN_TAG = require('crypto').createHash('sha256').update('admin-pin:' + ADMIN_PIN).digest('hex').slice(0, 16);
+// The admin console signs the owner out after this long without use (default 30 minutes).
+const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 30; })();
 const STAFF_CODE = String(process.env.STAFF_CODE || '');
 const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 // On Railway without a volume, data.json is wiped every time the app restarts or updates.
@@ -181,7 +178,12 @@ function migrate() {
     db.restaurants = [];
     changed = true;
   }
-  db.archivedRestaurants ||= [];
+  db.archivedRestaurants ||= []; db.businesses ||= []; db.owners ||= []; db.aboutBy ||= {};
+  // Version 2: staff join a business with its ID, so the shared admin/admin test account goes.
+  if (!KEEP_V1_ITEMS && !db.testAccountRetired) {
+    for (const u of db.users || []) if (u.test) { u.disabled = true; u.tokenVersion = (u.tokenVersion || 0) + 1; }
+    db.testAccountAdded = true; db.testAccountRetired = true; changed = true;
+  }
   if (KEEP_V1_ITEMS) {
     for (const r of RESTAURANTS) {
       if (!db.restaurants.some((x) => x.id === r.id)) { db.restaurants.push({ id: r.id, name: r.name }); changed = true; }
@@ -194,7 +196,6 @@ function migrate() {
       db.v1RestaurantsArchived = true;
       changed = true;
     }
-    if (!db.restaurants.length) { db.restaurants.push({ ...PLACE }); changed = true; }
   }
   // The first board version wrote "added by X" into each item's note and named the list
   // "Board (sent by X)". Keep who added it separately and show the sender's name.
@@ -260,6 +261,19 @@ function migrate() {
   }
   return changed;
 }
+/** A new business gets its own internal board: an id from its name, e.g. "spice-garden-3f9a". */
+function createPlace(business) {
+  const base = business.name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '') || 'business';
+  let id;
+  do id = `${base}-${crypto.randomBytes(2).toString('hex')}`;
+  while (db.restaurants.some((r) => r.id === id) || db.archivedRestaurants.some((r) => r.id === id));
+  db.restaurants.push({ id, name: business.name });
+  // The usual suppliers, with their websites, to start from (the owner can change them).
+  for (const ms of MAIN_SUPPLIERS) db.suppliers.push({ id: newId(), name: ms.name, whatsapp: '', note: '', website: ms.website, businessIds: [id] });
+  return id;
+}
+/** Suppliers of version 1.0 have no businessIds: they belong to the version 1.0 setup only. */
+const supplierIn = (x, rids) => (x.businessIds ? x.businessIds.some((r) => rids.includes(r)) : rids.some((r) => RESTAURANTS.some((v) => v.id === r) || r === 'board'));
 const findRestaurant = (id) => db.restaurants.find((r) => r.id === String(id || '').toLowerCase()) || null;
 const restaurantName = (id) => findRestaurant(id)?.name || id;
 
@@ -276,7 +290,6 @@ function send(res, status, body, headers = {}) {
 }
 const fail = (res, status, error) => send(res, status, { error });
 
-const pinFailures = new Map(); // address -> times of wrong admin PINs
 /** The visitor's address. Behind Railway's proxy it is the last one the proxy added. */
 function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -485,7 +498,7 @@ function weeklySpend(rids) {
 
 /** Restaurants this person may send lists for. null = any (no Okta groups to go by). */
 function allowedRestaurants(user) {
-  if (!user || !Array.isArray(user.restaurants) || db.restaurants.length <= 1) return null; // one place: everyone
+  if (!user || !Array.isArray(user.restaurants)) return null;
   return user.restaurants.filter((id) => findRestaurant(id));
 }
 
@@ -623,11 +636,11 @@ const isTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(
 // ---------- monthly report ----------
 const prevMonth = (m) => { const [y, mo] = m.split('-').map(Number); return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; };
 /** Spend and what was ordered in one month (weeks that start in it), per restaurant. */
-function monthReport(month, withPrev = true) {
+function monthReport(month, withPrev = true, rids = db.restaurants.map((r) => r.id)) {
   const weeks = new Set();
-  for (const x of db.submissions) if (x.week.startsWith(month)) weeks.add(x.week);
-  for (const k of Object.keys(db.spend)) { const w = k.split(':')[1]; if (w?.startsWith(month)) weeks.add(w); }
-  const restaurants = db.restaurants.map((r) => {
+  for (const x of db.submissions) if (rids.includes(x.restaurantId) && x.week.startsWith(month)) weeks.add(x.week);
+  for (const k of Object.keys(db.spend)) { const [r, w] = k.split(':'); if (rids.includes(r) && w?.startsWith(month)) weeks.add(w); }
+  const restaurants = db.restaurants.filter((r) => rids.includes(r.id)).map((r) => {
     const cats = {}, items = new Map();
     let estimated = 0, unpriced = 0, lists = 0, qty = 0, paid = null, missing = 0, short = 0;
     for (const w of [...weeks].sort()) {
@@ -656,14 +669,14 @@ function monthReport(month, withPrev = true) {
   });
   const out = { month, weeks: [...weeks].sort(), restaurants };
   if (withPrev) {
-    const prev = monthReport(prevMonth(month), false);
+    const prev = monthReport(prevMonth(month), false, rids);
     out.previous = { month: prev.month, restaurants: Object.fromEntries(prev.restaurants.map((r) => [r.id, { estimated: r.estimated, paid: r.paid, qty: r.qty, lists: r.lists }])) };
   }
   return out;
 }
-function reportMonths() {
+function reportMonths(rids) {
   const ms = new Set();
-  for (const x of db.submissions) ms.add(x.week.slice(0, 7));
+  for (const x of db.submissions) if (rids.includes(x.restaurantId)) ms.add(x.week.slice(0, 7));
   ms.add(isoDate(new Date()).slice(0, 7));
   return [...ms].sort().reverse();
 }
@@ -745,7 +758,10 @@ function reminderMessage(rid) {
 async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
-  const user = auth.getUser(req) || accounts.getUser(req);
+  // The owner (admin console) can also use the staff app for their own business.
+  const ownerSess = owners.session(req);
+  const owner = ownerSess?.owner || null;
+  const user = auth.getUser(req) || accounts.getUser(req) || (owner && { owner: true, id: owner.id, name: `${owner.firstName} ${owner.lastName}`, restaurants: [owner.businessId] });
   // Using the app keeps the session alive; background polling (X-Background) does not.
   if (user?.account && !req.headers['x-background']) accounts.refresh(req, res);
   const needLogin = () => send(res, 401, accounts.timedOut(req)
@@ -762,19 +778,21 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/config') {
     // With an order day set, staff start on the board for the next order still to be made.
     const rid = findRestaurant(url.searchParams.get('r'))?.id;
-    return send(res, 200, { version: VERSION, catalogVersion: catalogVersion(), sentEditMinutes: SENT_EDIT_MINUTES, about: db.about, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
+    return send(res, 200, { version: VERSION, catalogVersion: catalogVersion(), sentEditMinutes: SENT_EDIT_MINUTES, about: (rid && db.aboutBy[rid]) || db.about, nextWeek: (rid && orderWeekFor(rid)) || nextWeekStart(), firstWeek: thisWeekStart(), lastWeek: weekStartOf(thisWeekStart(), MAX_WEEKS_AHEAD), needsStaffCode: !!STAFF_CODE && !user });
   }
   if (m === 'GET' && p === '/api/restaurants') {
-    return send(res, 200, { restaurants: db.restaurants.map(({ id, name }) => ({ id, name })) });
+    // Only the business(es) this visitor belongs to: business names are never listed to strangers.
+    const allowed = allowedRestaurants(user);
+    const open = !user && !(auth.staffNeedsLogin() || accounts.REQUIRED);
+    const list = db.restaurants.filter((r) => (allowed ? allowed.includes(r.id) : open || (user && !user.account && !user.owner)));
+    return send(res, 200, { restaurants: list.map(({ id, name }) => ({ id, name })) });
   }
   if (m === 'GET' && p === '/api/me') {
     return send(res, 200, {
       sso: auth.enabled, staffNeedsLogin: auth.staffNeedsLogin() || accounts.REQUIRED, adminUsesOkta: auth.usesOktaForAdmin(),
       accounts: true, needsStaffCode: !!STAFF_CODE,
       sessionIdleMinutes: accounts.IDLE_MINUTES, adminIdleMinutes: ADMIN_IDLE_MINUTES,
-      // How many dots the PIN pad shows (the length only, never the PIN).
-      adminPinLength: auth.usesOktaForAdmin() ? null : ADMIN_PIN.length,
-      user: user && { email: user.account ? null : user.email, username: user.username || null, account: !!user.account, name: user.name, restaurants: allowedRestaurants(user) },
+      user: user && { email: user.account || user.owner ? null : user.email, username: user.username || null, account: !!user.account, owner: !!user.owner, name: user.name, restaurants: allowedRestaurants(user) },
       isAdmin: auth.usesOktaForAdmin() && auth.isAdminUser(user),
     });
   }
@@ -783,9 +801,16 @@ async function api(req, res, url) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
   const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
 
+  // Owners: register a business, sign in and out (the admin console).
+  if (p.startsWith('/api/owner/')) {
+    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
+    if (await owners.handle(req, res, m, p, body, ctx)) return;
+    return fail(res, 404, 'Not found');
+  }
+
   // Staff accounts: register, sign in, sign out
   if (m === 'POST' && p.startsWith('/api/account/')) {
-    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE) };
+    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE), findBusiness: owners.findByCode, businessName: (code) => owners.findByCode(code)?.name || null };
     if (await accounts.handle(req, res, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
@@ -799,7 +824,7 @@ async function api(req, res, url) {
       const last = db.submissions.filter((x) => x.restaurantId === r.id).sort((a, c) => c.submittedAt.localeCompare(a.submittedAt))[0];
       return { id: r.id, name: r.name, week, onBoard: b ? Object.keys(b.lines).length : 0, orderDay: db.orderDays[r.id] || null, lastSentAt: last?.submittedAt || null, lastSentBy: last?.employee || null };
     });
-    return send(res, 200, { restaurants: list });
+    return send(res, 200, { restaurants: list, linked: !!allowed?.length || !allowed });
   }
 
   // Phone notifications. The key and the message are public: a phone asks with its own
@@ -822,7 +847,7 @@ async function api(req, res, url) {
     if (!rid) return fail(res, 400, 'Unknown restaurant');
     const allowed = allowedRestaurants(user);
     if (allowed && !allowed.includes(rid)) {
-      return fail(res, 403, allowed.length ? `Your Okta account can only send lists for ${allowed.map(restaurantName).join(', ')}` : 'Your Okta account is not in a restaurant group. Ask the owner to add you.');
+      return fail(res, 403, user?.account ? 'Your account is not part of this business. Join with your business ID on the home page.' : allowed.length ? `Your Okta account can only send lists for ${allowed.map(restaurantName).join(', ')}` : 'Your Okta account is not in a restaurant group. Ask the owner to add you.');
     }
     // With Okta, the staff code isn't needed: the sign-in already proves who they are.
     const staffCodeOk = (code) => !STAFF_CODE || !!user || safeEqual(code || '', STAFF_CODE);
@@ -840,7 +865,7 @@ async function api(req, res, url) {
     }
     if (m === 'GET' && p === '/api/suppliers') {
       // Where staff can sign in to order: just names and websites.
-      return send(res, 200, { suppliers: db.suppliers.filter((x) => x.website).map(({ id, name, website }) => ({ id, name, website })) });
+      return send(res, 200, { suppliers: db.suppliers.filter((x) => x.website && supplierIn(x, [rid])).map(({ id, name, website }) => ({ id, name, website })) });
     }
     if (m === 'GET' && p === '/api/catalog') {
       const usual = usualAmounts(rid, orderWeekFor(rid) || nextWeekStart());
@@ -946,39 +971,36 @@ async function api(req, res, url) {
     return fail(res, 404, 'Not found');
   }
 
-  // Owner endpoints
-  if (auth.adminNeedsLogin() && !user) return send(res, 401, { error: 'Please sign in', login: true });
-  if (auth.usesOktaForAdmin()) {
+  // Owner endpoints: the signed-in owner, for their own business only.
+  let scope;
+  if (auth.usesOktaForAdmin() && user && !user.account && !user.owner) {
     if (!auth.isAdminUser(user)) return fail(res, 403, `${user.email} is not allowed in the admin portal`);
+    scope = db.restaurants.map((r) => r.id); // Okta owners (version 1.0 setup): every restaurant
   } else {
-    // PIN: after 10 wrong tries from one address, wait 15 minutes (stops guessing).
-    const ip = clientIp(req), now = Date.now();
-    const tries = (pinFailures.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
-    if (tries.length >= 10) return fail(res, 429, 'Too many wrong PINs. Wait 15 minutes and try again.');
-    // After the PIN is typed once the browser holds a short-lived unlock token instead,
-    // which runs out after ADMIN_IDLE_MINUTES without use.
-    const tok = req.headers['x-admin-token'];
-    const checked = tok ? accounts.checkToken(String(tok), { kind: 'admin', pin: PIN_TAG }) : null;
-    if (checked?.state === 'expired') return send(res, 401, { error: `Locked after ${ADMIN_IDLE_MINUTES} minutes without use. Enter your PIN again.`, expired: true });
-    if (checked?.state !== 'ok') {
-      if (!req.headers['x-admin-pin'] && tok) return send(res, 401, { error: 'Locked. Enter your PIN again.', expired: true });
-      if (!safeEqual(req.headers['x-admin-pin'] || '', ADMIN_PIN)) {
-        tries.push(now); pinFailures.set(ip, tries);
-        return fail(res, 401, tries.length >= 7 ? `Wrong PIN (${10 - tries.length} tries left)` : 'Wrong PIN');
-      }
-      pinFailures.delete(ip);
-    }
-    // A fresh token on every request the person made (not background refreshes).
-    if (!checked || !req.headers['x-background']) res.setHeader('X-Admin-Token', accounts.makeToken({ kind: 'admin', pin: PIN_TAG }, ADMIN_IDLE_MINUTES));
+    if (!owner) return send(res, 401, ownerSess?.expired
+      ? { error: `Signed out after ${ADMIN_IDLE_MINUTES} minutes without use. Please sign in again.`, owner: true, expired: true }
+      : { error: 'Please sign in', owner: true });
+    owners.refresh(req, res, ownerSess);
+    scope = (owner.restaurants || [owner.businessId]).filter((r) => findRestaurant(r));
   }
+  const inScope = (rid) => scope.includes(rid);
+  // Nothing outside the owner's business can be read or changed, whatever the request names.
+  for (const k of Object.keys(body)) if (findRestaurant(k) && !inScope(k)) return fail(res, 403, 'Not your business');
+  if (body.restaurant !== undefined && String(body.restaurant).toLowerCase() !== ALL && findRestaurant(body.restaurant) && !inScope(String(body.restaurant).toLowerCase())) return fail(res, 403, 'Not your business');
+  if (Array.isArray(body.restaurants) && body.restaurants.some((r) => !inScope(String(r).toLowerCase()))) return fail(res, 403, 'Not your business');
 
-  // ?r=cb, ?r=kce or ?r=all
-  const view = rParam === ALL ? ALL : findRestaurant(rParam)?.id;
+  // ?r=<business> (or "all" when an owner has several, as in the version 1.0 setup)
+  const coversAll = db.restaurants.every((r) => inScope(r.id));
+  const view = (!rParam || rParam === ALL) ? (scope.length === 1 ? scope[0] : coversAll ? ALL : null) : inScope(rParam) ? findRestaurant(rParam)?.id : null;
+  if (rParam && rParam !== ALL && findRestaurant(rParam) && !inScope(rParam)) return fail(res, 403, 'Not your business');
   const needView = () => { if (!view) fail(res, 400, 'Unknown restaurant'); return !!view; };
   /** Which restaurants an item is for, from the owner's ticks. */
-  const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter(Boolean))] : null);
+  const cleanRestaurants = (list) => (Array.isArray(list) ? [...new Set(list.map((x) => findRestaurant(x)?.id).filter((r) => r && inScope(r)))] : null);
 
-  if (m === 'GET' && p === '/api/admin/check') return send(res, 200, { ok: true, defaultPin: !auth.usesOktaForAdmin() && ADMIN_PIN === '1234', storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: accounts.hasTestAccount() });
+  if (m === 'GET' && p === '/api/admin/check') {
+    const business = owner ? owners.publicBusiness(owners.businessOf(owner)) : null;
+    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS && accounts.hasTestAccount() });
+  }
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
     const rids = restaurantsIn(view);
@@ -1029,24 +1051,29 @@ async function api(req, res, url) {
     if (!needView()) return;
     return send(res, 200, { restaurants: restaurantsIn(view).map((r) => ({ id: r, name: restaurantName(r) })), weeks: weeklySpend(restaurantsIn(view)) });
   }
-  if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(), required: accounts.REQUIRED });
+  if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(scope, coversAll), required: accounts.REQUIRED });
   if (m === 'DELETE' && p === '/api/admin/accounts') {
-    if (!accounts.remove(url.searchParams.get('id'))) return fail(res, 404, 'No such account');
+    if (!accounts.inBusiness(url.searchParams.get('id'), scope, coversAll) || !accounts.remove(url.searchParams.get('id'))) return fail(res, 404, 'No such account');
     return send(res, 200, { ok: true });
   }
   if (m === 'POST' && p === '/api/admin/accounts/password') {
+    if (!accounts.inBusiness(body.id, scope, coversAll)) return fail(res, 404, 'No such account');
     const err = await accounts.resetPassword(body.id, body.password);
     if (err) return fail(res, 400, err);
     return send(res, 200, { ok: true });
   }
+  if (m === 'GET' && p === '/api/admin/about') return send(res, 200, { about: (view !== ALL && db.aboutBy[view]) || db.about });
   if (m === 'PUT' && p === '/api/admin/about') {
+    // Each business has its own About text; the version 1.0 setup ("all") keeps the shared one.
+    const target = view && view !== ALL ? (db.aboutBy[view] ||= { ...db.about }) : db.about;
     for (const [k, max] of [['app', 1500], ['contact', 120]]) {
-      if (k in body) db.about[k] = String(body[k] ?? '').trim().slice(0, max);
+      if (k in body) target[k] = String(body[k] ?? '').trim().slice(0, max);
     }
     save();
-    return send(res, 200, { about: db.about });
+    return send(res, 200, { about: target });
   }
-  if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: db.orderDays, whatsapp: db.whatsapp });
+  const mine = (obj) => Object.fromEntries(Object.entries(obj).filter(([k]) => inScope(k)));
+  if (m === 'GET' && p === '/api/admin/order-days') return send(res, 200, { orderDays: mine(db.orderDays), whatsapp: mine(db.whatsapp) });
   if (m === 'PUT' && p === '/api/admin/whatsapp') {
     // { cb: "+1 555 123 4567" } → digits with country code; "" or null removes it
     for (const r of db.restaurants) {
@@ -1057,7 +1084,7 @@ async function api(req, res, url) {
       db.whatsapp[r.id] = digits;
     }
     save();
-    return send(res, 200, { whatsapp: db.whatsapp });
+    return send(res, 200, { whatsapp: mine(db.whatsapp) });
   }
   if (m === 'PUT' && p === '/api/admin/order-days') {
     // { cb: { day: 0-6 (Sunday = 0), time: "20:00", tz: "America/Toronto" } or null for "no automatic sending" }
@@ -1074,7 +1101,7 @@ async function api(req, res, url) {
       if (t.day === day && t.time >= v.time) db.autoSent[r.id] = t.date; else delete db.autoSent[r.id];
     }
     save();
-    return send(res, 200, { orderDays: db.orderDays });
+    return send(res, 200, { orderDays: mine(db.orderDays) });
   }
   if (m === 'POST' && p === '/api/admin/purchased') {
     const { week, key, value } = body;
@@ -1109,7 +1136,7 @@ async function api(req, res, url) {
   }
   if (m === 'POST' && p === '/api/admin/restore-lists') {
     const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
-    const back = db.deleted.filter((s) => ids.includes(s.id) && !db.submissions.some((x) => x.id === s.id));
+    const back = db.deleted.filter((s) => ids.includes(s.id) && inScope(s.restaurantId) && !db.submissions.some((x) => x.id === s.id));
     if (!back.length) return fail(res, 404, "Those lists can't be brought back");
     db.deleted = db.deleted.filter((s) => !back.includes(s));
     for (const { deletedAt, deletedBy, ...sub } of back) db.submissions.push(sub);
@@ -1120,7 +1147,7 @@ async function api(req, res, url) {
   let mm;
   if (m === 'DELETE' && (mm = p.match(/^\/api\/admin\/submissions\/([a-f0-9]+)$/))) {
     const before = db.submissions.length;
-    db.submissions = db.submissions.filter((s) => s.id !== mm[1]);
+    db.submissions = db.submissions.filter((s) => s.id !== mm[1] || !inScope(s.restaurantId));
     if (db.submissions.length === before) return fail(res, 404, 'Not found');
     save();
     return send(res, 200, { ok: true });
@@ -1136,18 +1163,18 @@ async function api(req, res, url) {
   }
   // Monthly report
   if (m === 'GET' && p === '/api/admin/report') {
-    const months = reportMonths();
+    const months = reportMonths(scope);
     const month = url.searchParams.get('month') || months[0];
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail(res, 400, 'Invalid month');
-    return send(res, 200, { months, ...monthReport(month) });
+    return send(res, 200, { months, ...monthReport(month, true, scope) });
   }
   // Order-day reminders
   if (p === '/api/admin/reminders') {
-    const phones = () => Object.fromEntries(db.restaurants.map((r) => [r.id, db.pushSubs.filter((x) => x.rid === r.id).length]));
-    if (m === 'GET') return send(res, 200, { reminders: db.reminders, phones: phones(), orderDays: db.orderDays });
+    const phones = () => Object.fromEntries(scope.map((r) => [r, db.pushSubs.filter((x) => x.rid === r).length]));
+    if (m === 'GET') return send(res, 200, { reminders: mine(db.reminders), phones: phones(), orderDays: mine(db.orderDays) });
     if (m === 'PUT') {
       for (const [r, h] of Object.entries(body)) {
-        if (!findRestaurant(r)) continue;
+        if (!findRestaurant(r) || !inScope(r)) continue;
         if (h == null || h === '' || h === 0) { delete db.reminders[r]; continue; }
         const n = Number(h);
         if (!(n >= 1 && n <= 72)) return fail(res, 400, 'Choose 1 to 72 hours before');
@@ -1155,7 +1182,7 @@ async function api(req, res, url) {
         delete db.reminded[r];
       }
       save();
-      return send(res, 200, { reminders: db.reminders, phones: phones() });
+      return send(res, 200, { reminders: mine(db.reminders), phones: phones() });
     }
   }
   if (m === 'POST' && p === '/api/admin/reminders/test') {
@@ -1166,15 +1193,16 @@ async function api(req, res, url) {
   }
   // Suppliers: who each item is bought from.
   if (p === '/api/admin/suppliers') {
-    const out = (x) => ({ ...x, items: db.items.filter((i) => i.active && i.supplierId === x.id).length });
-    if (m === 'GET') return send(res, 200, { suppliers: db.suppliers.map(out), suggestions: SUGGESTED_SUPPLIERS.filter((g) => !db.suppliers.some((x) => sameName(x.name, g.name))) });
+    const out = ({ businessIds, ...x }) => ({ ...x, items: db.items.filter((i) => i.active && i.supplierId === x.id).length });
+    const ours = db.suppliers.filter((x) => supplierIn(x, scope));
+    if (m === 'GET') return send(res, 200, { suppliers: ours.map(out), suggestions: SUGGESTED_SUPPLIERS.filter((g) => !ours.some((x) => sameName(x.name, g.name))) });
     if (m === 'POST') {
       const name = cleanStr(body.name, 80);
       const website = cleanUrl(body.website);
       if (website === null) return fail(res, 400, 'That website address does not look right, e.g. www.example.com');
       if (!name) return fail(res, 400, 'Supplier name is required');
-      if (db.suppliers.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
-      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website };
+      if (ours.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
+      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website, ...(!coversAll && { businessIds: [...scope] }) };
       db.suppliers.push(sup);
       save();
       return send(res, 200, { supplier: out(sup) });
@@ -1182,13 +1210,13 @@ async function api(req, res, url) {
   }
   const sm = p.match(/^\/api\/admin\/suppliers\/([a-f0-9]+)$/);
   if (sm) {
-    const sup = db.suppliers.find((x) => x.id === sm[1]);
+    const sup = db.suppliers.find((x) => x.id === sm[1] && supplierIn(x, scope));
     if (!sup) return fail(res, 404, 'Not found');
     if (m === 'PUT') {
       if (body.name !== undefined) {
         const name = cleanStr(body.name, 80);
         if (!name) return fail(res, 400, 'Supplier name is required');
-        if (db.suppliers.some((x) => x !== sup && sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
+        if (db.suppliers.some((x) => x !== sup && supplierIn(x, scope) && sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
         sup.name = name;
       }
       if (body.whatsapp !== undefined) sup.whatsapp = cleanPhone(body.whatsapp);
@@ -1199,7 +1227,7 @@ async function api(req, res, url) {
         sup.website = website;
       }
       save();
-      return send(res, 200, { supplier: sup });
+      return send(res, 200, { supplier: (({ businessIds, ...x }) => x)(sup) });
     }
     if (m === 'DELETE') {
       db.suppliers = db.suppliers.filter((x) => x !== sup);
@@ -1245,9 +1273,13 @@ async function api(req, res, url) {
     save();
     return send(res, 200, { delivery: db.deliveries[dk] || {}, carried: shortBy, carriedTo });
   }
-  if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active), archived: { [V1_ARCHIVE]: db.items.filter((i) => i.archived === V1_ARCHIVE).length } });
+  const itemIn = (i) => i.restaurants.some(inScope);
+  // The archived version 1.0 list belongs to the owner named by V1_BUSINESS_ID (or the version 1.0 setup).
+  const v1Owner = coversAll || (!!V1_BUSINESS_ID && owners.businesses().some((b) => inScope(b.id) && owners.normCode(b.code) === owners.normCode(V1_BUSINESS_ID)));
+  if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active && itemIn(i)), archived: { [V1_ARCHIVE]: v1Owner ? db.items.filter((i) => i.archived === V1_ARCHIVE).length : 0 } });
   // Bring back the archived version 1.0 item list (items with the same name already in use are skipped).
   if (m === 'POST' && p === '/api/admin/items/restore-archive') {
+    if (!v1Owner) return fail(res, 404, 'Nothing to bring back');
     const tag = String(body.archive || V1_ARCHIVE);
     let restored = 0;
     for (const i of db.items) {
@@ -1255,20 +1287,20 @@ async function api(req, res, url) {
       if (!db.items.some((x) => x.active && x !== i && sameName(x.name, i.name))) {
         i.active = true; restored++;
         // CB and KCE are archived too: the item then goes to the place there is now.
-        if (!i.restaurants.some((r) => findRestaurant(r))) i.restaurants = db.restaurants.map((r) => r.id);
+        if (!i.restaurants.some((r) => findRestaurant(r) && inScope(r))) i.restaurants = [...scope];
       }
       delete i.archived;
     }
-    if (restored) for (const r of db.restaurants) logActivity(r.id, 'Owner', 'items-restored', { n: restored });
+    if (restored) for (const r of scope) logActivity(r, 'Owner', 'items-restored', { n: restored });
     save();
     return send(res, 200, { restored });
   }
   if (m === 'POST' && p === '/api/admin/items') {
     const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = '';
-    const restaurants = cleanRestaurants(body.restaurants) ?? db.restaurants.map((r) => r.id);
+    const restaurants = cleanRestaurants(body.restaurants) ?? [...scope];
     if (!name) return fail(res, 400, 'Item name is required');
     if (!restaurants.length) return fail(res, 400, 'Pick at least one restaurant');
-    if (db.items.some((i) => sameName(i.name, name) && i.active)) return fail(res, 409, 'That item already exists');
+    if (db.items.some((i) => sameName(i.name, name) && i.active && itemIn(i))) return fail(res, 409, 'That item already exists');
     const price = cleanMoney(body.price);
     if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
     const item = { id: newId(), name, category, unit, restaurants, active: true, ...(price != null && { price }) };
@@ -1278,7 +1310,7 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, item });
   }
   if ((mm = p.match(/^\/api\/admin\/items\/([a-f0-9]+)$/))) {
-    const item = db.items.find((i) => i.id === mm[1]);
+    const item = db.items.find((i) => i.id === mm[1] && itemIn(i));
     if (!item) return fail(res, 404, 'Not found');
     if (m === 'PUT') {
       if (body.name !== undefined) item.name = cleanStr(body.name, 80) || item.name;
@@ -1296,7 +1328,7 @@ async function api(req, res, url) {
       if (body.active !== undefined) item.active = !!body.active;
       if (body.supplierId !== undefined) {
         if (!body.supplierId) delete item.supplierId;
-        else if (db.suppliers.some((x) => x.id === body.supplierId)) item.supplierId = body.supplierId;
+        else if (db.suppliers.some((x) => x.id === body.supplierId && supplierIn(x, scope))) item.supplierId = body.supplierId;
         else return fail(res, 400, 'Unknown supplier');
       }
       save();
@@ -1318,15 +1350,16 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || rel === '/login') rel = '/home.html'; // welcome page: sign in, register, pick a restaurant
   if (rel === '/admin') rel = '/admin.html';
-  if (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, ''))) rel = '/index.html'; // /cb, /kce
+  // The staff app: /board (whichever business you belong to) or a business's own address.
+  if (/^\/board\/?$/.test(rel) || (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, '')))) rel = '/index.html';
   const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   if (rel === '/index.html' && url.pathname.replace(/\//g, '') === 'index.html') return go('/');
   // Old links to an archived restaurant (e.g. /cb, /kce from version 1.0) open the board there is now.
   const slug = url.pathname.replace(/\//g, '').toLowerCase();
-  if (rel !== '/index.html' && db.archivedRestaurants?.some((r) => r.id === slug)) return go(db.restaurants.length === 1 ? '/' + db.restaurants[0].id : '/');
+  if (rel !== '/index.html' && db.archivedRestaurants?.some((r) => r.id === slug)) return go('/board');
   // Staff sign in on the home page (account or Okta) before seeing the board.
   if (rel.endsWith('.html')) accounts.refresh(req, res); // opening a page counts as using the app
-  if (rel === '/index.html' && !auth.getUser(req) && !accounts.getUser(req)) {
+  if (rel === '/index.html' && !auth.getUser(req) && !accounts.getUser(req) && !owners.session(req)?.owner) {
     if (accounts.REQUIRED) return go('/?next=' + encodeURIComponent(url.pathname) + (accounts.timedOut(req) ? '&timeout=1' : ''));
     if (auth.staffNeedsLogin()) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));
   }
@@ -1356,24 +1389,19 @@ function createServer() {
 }
 
 load();
-accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://') });
+accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
+owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });
 if (require.main === module) {
   // Check every minute whether it's order day and time to send the boards.
   setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } checkReminders().catch((e) => console.error(e)); }, 60 * 1000).unref();
   createServer().listen(PORT, () => {
     autoSendBoards();
     console.log(`Supply list running on http://localhost:${PORT}`);
-    console.log(`  Staff page: http://localhost:${PORT}/  (or ${db.restaurants.map((r) => '/' + r.id).join(', ')})`);
-    console.log(`  Owner page: http://localhost:${PORT}/admin`);
-    if (auth.enabled) {
-      console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
-      if (!auth.usesOktaForAdmin()) console.log('  Owner page still uses the PIN. Set ADMIN_EMAILS or ADMIN_GROUPS to use Okta for it.');
-    }
-    if (!auth.usesOktaForAdmin() && ADMIN_PIN === '1234') console.log('  WARNING: owner PIN is the default 1234. Set ADMIN_PIN to change it.');
-    if (!auth.usesOktaForAdmin()) {
-      // Never the PIN itself: only how long it is, to help spot a typo in the variable.
-      console.log(`  Owner PIN: ${RAW_PIN.trim() ? `set in ADMIN_PIN, ${ADMIN_PIN.length} characters${/^\d+$/.test(ADMIN_PIN) ? '' : ' (not only digits: type it on a keyboard)'}` : 'not set, using 1234'}${RAW_PIN !== ADMIN_PIN && RAW_PIN.trim() ? ' (extra spaces or quotes were ignored)' : ''}`);
-    }
+    console.log(`  Staff page: http://localhost:${PORT}/`);
+    console.log(`  Admin console: http://localhost:${PORT}/admin  (owners register their business there; no PIN)`);
+    console.log(`  Businesses registered: ${db.businesses.length}`);
+    if (process.env.ADMIN_PIN) console.log('  Note: ADMIN_PIN is no longer used. You can delete it.');
+    if (auth.enabled) console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
     console.log(`  Data file: ${DATA_FILE}`);
     if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');

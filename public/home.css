@@ -323,3 +323,29 @@ body.locked header.top, body.locked > main { display: none; }
 /* Shown on the sign-in card after a session timeout */
 .timeout-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 12px; background: #fff4dc; color: #6b4310; border: 1px solid #f3d595; font-size: .92rem; line-height: 1.4; }
 #authCard { scroll-margin-top: 96px; }
+
+/* ---------- admin console onboarding (version 2) ---------- */
+.onb { max-width: 460px; }
+.use-opt { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: none; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.use-opt:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 10px 24px -14px rgba(120, 20, 30, .45); }
+.use-opt .use-ico { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: var(--brand-soft, #fbe7e3); font-size: 1.4rem; }
+.use-opt b { display: block; font-size: 1.05rem; }
+.use-opt small { display: block; color: var(--muted); font-weight: 400; line-height: 1.35; margin-top: 2px; }
+.use-opt i { font-style: normal; color: var(--brand); font-weight: 800; font-size: 1.2rem; }
+.use-opt .soon { font-style: normal; font-size: .72rem; font-weight: 700; color: var(--muted); background: var(--bg); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+#optHousehold { opacity: .78; }
+.onb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 420px) { .onb .two { grid-template-columns: 1fr; } }
+.pw-rules { list-style: none; margin: -4px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; font-size: .78rem; color: var(--muted); }
+@media (max-width: 420px) { .pw-rules { grid-template-columns: 1fr; } }
+.pw-rules li.ok { color: #2f7d32; }
+.pw-rules li.no { color: #b3364f; }
+.done-ico { font-size: 2.4rem; text-align: center; animation: bump .5s; }
+#stDone h2 { text-align: center; }
+.biz-id { display: flex; gap: 8px; align-items: center; }
+.biz-id code { flex: 1; text-align: center; font-size: 1.6rem; font-weight: 800; letter-spacing: .12em; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px dashed var(--brand); color: var(--brand-dark); user-select: all; }
+.biz-id input { flex: 1; font-size: .85rem; }
+.small-h { margin: 6px 0 0; font-size: 1rem; }
+.invite { display: grid; gap: 10px; }
+.join-card { display: grid; gap: 10px; max-width: 440px; }
+.join-card label { display: grid; gap: 6px; font-weight: 600; }

@@ -20,7 +20,7 @@
   <div class="hnav-links">
     <a href="#how" class="hide-sm">How it works</a>
     <a href="#about" class="hide-sm">About</a>
-    <a href="/admin" class="nav-admin" title="Admin portal: shopping list, spend, items and settings">🛡️ <span class="hide-xs">Admin portal</span><span class="show-xs">Admin</span></a>
+    <a href="/admin" class="nav-admin" title="Admin console: register your business, shopping list, spend, items and settings">🛡️ <span class="hide-xs">Admin console</span><span class="show-xs">Admin</span></a>
     <span id="navUser"></span>
   </div>
 </nav>
@@ -69,6 +69,8 @@
 
       <form id="regForm" class="auth-form hidden" autocomplete="on" novalidate>
         <h2>Create your account</h2>
+        <label>Business ID <span class="muted">(ask the owner)</span><input id="rBiz" name="business-id" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required placeholder="e.g. ABCD-2345">
+          <span class="hint" id="rBizHint">The owner finds it in the admin console</span></label>
         <label>Your name <span class="muted">(shown on lists you add)</span><input id="rName" name="name" autocomplete="name" maxlength="60" required placeholder="e.g. Ravi Kumar"></label>
         <label>Username<input id="rUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required placeholder="e.g. ravi">
           <span class="hint" id="rUserHint">3–30 letters or numbers, no spaces</span></label>
@@ -80,6 +82,7 @@
         <p class="err" id="rErr" role="alert"></p>
         <button class="primary big" id="rBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
         <p class="muted small">Already have one? <a href="#" data-go="login">Sign in</a></p>
+        <p class="muted small">Own a business? <a href="/admin">Register it in the admin console →</a></p>
       </form>
 
       <div id="oktaBox" class="hidden">
@@ -185,7 +188,7 @@
     $('tabLogin').setAttribute('aria-selected', !reg); $('tabRegister').setAttribute('aria-selected', reg);
     $('authCard').classList.toggle('reg', reg);
     $('loginForm').classList.toggle('hidden', reg); $('regForm').classList.toggle('hidden', !reg);
-    (reg ? $('rName') : $('lUser')).focus({ preventScroll: true });
+    (reg ? ($('rBiz').value ? $('rName') : $('rBiz')) : $('lUser')).focus({ preventScroll: true });
   }
   $('tabLogin').onclick = () => showTab('login');
   $('tabRegister').onclick = () => showTab('register');
@@ -201,6 +204,15 @@
     b.textContent = i.type === 'password' ? '👁' : '🙈'; b.setAttribute('aria-label', i.type === 'password' ? 'Show password' : 'Hide password');
   }));
 
+  // Business ID: upper case, shown as ABCD-2345 as you type
+  const fmtBiz = (v) => { const c = v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); return c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; };
+  $('rBiz').addEventListener('input', () => {
+    const v = fmtBiz($('rBiz').value);
+    if (v !== $('rBiz').value) $('rBiz').value = v;
+    const ok = v.length === 9;
+    $('rBizHint').textContent = !v ? 'The owner finds it in the admin console' : ok ? '✓ Looks right' : '8 letters and numbers, like ABCD-2345';
+    $('rBizHint').className = 'hint' + (v && (ok ? ' good' : ' bad') || '');
+  });
   // Username: lower case, no spaces, as you type
   $('rUser').addEventListener('input', () => {
     const v = $('rUser').value.toLowerCase().replace(/\s+/g, '');
@@ -247,9 +259,10 @@
     submitForm(e, '/api/account/login', { username: $('lUser').value, password: $('lPass').value }, $('lErr'), $('lBtn'));
   });
   $('regForm').addEventListener('submit', (e) => {
+    if ($('rBiz').value.replace(/-/g, '').length !== 8) { e.preventDefault(); $('rErr').textContent = 'Enter your business ID (ask the owner)'; return $('rBiz').focus(); }
     if (!$('rName').value.trim()) { e.preventDefault(); $('rErr').textContent = 'Please enter your name'; return $('rName').focus(); }
     if ($('rPass').value.length < 8) { e.preventDefault(); $('rErr').textContent = 'Use at least 8 characters for the password'; return $('rPass').focus(); }
-    submitForm(e, '/api/account/register', { name: $('rName').value, username: $('rUser').value, password: $('rPass').value, code: $('rCode').value }, $('rErr'), $('rBtn'));
+    submitForm(e, '/api/account/register', { businessId: $('rBiz').value, name: $('rName').value, username: $('rUser').value, password: $('rPass').value, code: $('rCode').value }, $('rErr'), $('rBtn'));
   });
 
   // ---------- signed in: open the board ----------
@@ -287,6 +300,7 @@
     renderNav();
     let data;
     try { data = await api('/api/home'); } catch (e) { if (e.status === 401) return signedOut(); $('rcards').replaceChildren(el('p', { className: 'err', textContent: e.message })); return; }
+    if (!data.restaurants.length && data.linked === false && me.user?.account) return showJoin();
     if (!data.restaurants.length) { $('rcards').replaceChildren(el('div', { className: 'banner', textContent: "Your account hasn't been given access yet. Ask the owner." })); return; }
     const one = data.restaurants.length === 1; // the new model: one board, no restaurant names
     if (!one) $('pickQ').textContent = 'Which restaurant are you ordering for?';
@@ -308,6 +322,23 @@
       return a;
     }));
   }
+  // An account made before businesses had IDs joins one here.
+  function showJoin() {
+    $('pickQ').textContent = 'Join your business to start adding to its board.';
+    const inp = el('input', { placeholder: 'Business ID, e.g. ABCD-2345', maxLength: 12, autocomplete: 'off', ariaLabel: 'Business ID', value: fmtBiz(params.get('join') || '') });
+    inp.addEventListener('input', () => { const v = fmtBiz(inp.value); if (v !== inp.value) inp.value = v; });
+    const err = el('p', { className: 'err', role: 'alert' });
+    const btn = el('button', { className: 'primary big', type: 'submit' }, 'Join →');
+    const form = el('form', { className: 'card join-card', onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = '';
+      btn.disabled = true;
+      try { const r = await api('/api/account/join', { method: 'POST', body: JSON.stringify({ businessId: inp.value }) }); toast(`You joined ${r.business.name} 🎉`); signedIn(me.user); }
+      catch (x) { err.textContent = x.message; }
+      finally { btn.disabled = false; }
+    } }, el('label', {}, 'Business ID ', el('span', { className: 'muted', textContent: '(ask the owner; they find it in the admin console)' }), inp), err, btn);
+    $('rcards').replaceChildren(form);
+    inp.focus();
+  }
   function signedOut() {
     idle?.stop(); idle = null;
     me.user = null; document.body.classList.remove('in');
@@ -315,8 +346,8 @@
     renderNav();
   }
   async function signOut() {
-    if (me.user && !me.user.account && me.sso) { location.href = '/auth/logout'; return; }
-    try { await api('/api/account/logout', { method: 'POST', body: '{}' }); } catch {}
+    if (me.user && !me.user.account && !me.user.owner && me.sso) { location.href = '/auth/logout'; return; }
+    try { await api(me.user?.owner ? '/api/owner/logout' : '/api/account/logout', { method: 'POST', body: '{}' }); } catch {}
     history.replaceState(null, '', next ? '/?next=' + encodeURIComponent(next) : '/');
     signedOut();
     if (params.has('timeout')) timedOutNote(); else toast('Signed out. See you next time!');
@@ -408,7 +439,8 @@
       if (next) { location.replace(next); return; }
       signedIn(me.user);
     } else {
-      if (params.has('register')) showTab('register');
+      if (params.get('join')) { $('rBiz').value = fmtBiz(params.get('join')); $('rBiz').dispatchEvent(new Event('input')); showTab('register'); }
+      else if (params.has('register')) showTab('register');
       if (next) toast('Please sign in first');
     }
   }
