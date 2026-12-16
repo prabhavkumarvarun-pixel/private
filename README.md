@@ -17,6 +17,17 @@ The app now starts from the **Admin console** (`/admin`). There is no PIN any mo
 4. On registering, the business gets a random **business ID** such as `Y5XG-FQKB`. It is shown to the owner, saved in `data.json`, and always visible in the console header and under **Order day & staff invite**. The owner then chooses to add staff **now** (copy or WhatsApp the invite link `/?join=ID`) or **later**.
 5. Staff create their account on the home page with that business ID. Upper or lower case, with or without the dash, both work. Accounts made before version 2 are asked for the ID once after signing in.
 
+6. Then: **Do you have your inventory list handy?** Upload it now, add items manually, or later.
+
+### Add inventory
+
+Admin console → **Add inventory** (also offered right after registering, and in a banner while the business has no items) gives two ways:
+
+- **Upload a file**: an Excel workbook (.xlsx) or a CSV file, up to 5 MB and 5,000 rows. One item per row with a column for the item name; category, price and supplier columns are optional. The columns are found from their headings (for example *Item*, *Product* or *Description*; *Category*, *Group* or *Type*; *Price*, *Cost* or *Unit price*; *Supplier* or *Vendor*), even below a title row, and can be changed before saving. A preview marks each row New, Already on your list, or Repeated; untick any row. Items already on the list are skipped, or updated (category, price, supplier) when that box is ticked. A supplier name that is not on the list yet is added to Suppliers. Old .xls and Numbers files get a message saying how to save them as .xlsx or CSV. A CSV template can be downloaded from the page.
+- **Add manually**: rows of item name, category, price and supplier; Enter jumps to the next row.
+
+Imports show in **Activity**. Staff see the new items straight away.
+
 Each business only sees its own staff, lists, items, suppliers, spend, report, activity and settings. Owner passwords are stored only as a salted scrypt hash. The owner session expires after 30 minutes without use (`ADMIN_IDLE_MINUTES`). Wrong sign-ins and registrations are rate-limited. The `admin`/`admin` test account is retired.
 
 `ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.

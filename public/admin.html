@@ -108,8 +108,18 @@
           <div id="inviteBox" class="hidden invite">
             <p class="small">Send your staff this link. It opens sign-up with your business ID filled in:</p>
             <div class="biz-id"><input readonly id="inviteLink" aria-label="Staff sign-up link"><button type="button" class="shrink" id="inviteCopy">Copy</button></div>
-            <div class="two"><button type="button" id="inviteWa">💬 WhatsApp</button><button type="button" class="primary" id="inviteDone">Go to the console →</button></div>
+            <div class="two"><button type="button" id="inviteWa">💬 WhatsApp</button><button type="button" class="primary" id="inviteDone">Next →</button></div>
           </div>
+        </div>
+
+        <!-- 4. Inventory: upload a list now, type it in, or later -->
+        <div id="stInv" class="auth-form hidden">
+          <div class="done-ico" aria-hidden="true">📦</div>
+          <h2>Do you have your inventory list handy?</h2>
+          <p class="muted small">Add the items your business stocks, so your staff can start ordering from them. You can always add more later under <b>Add inventory</b>.</p>
+          <button type="button" class="use-opt" id="invUploadNow"><span class="use-ico" aria-hidden="true">📄</span><span><b>Yes, upload it now</b><small>An Excel (.xlsx) or CSV file. You check it before anything is saved.</small></span><i aria-hidden="true">→</i></button>
+          <button type="button" class="use-opt" id="invManualNow"><span class="use-ico" aria-hidden="true">✍️</span><span><b>Add items manually</b><small>Type in item names, categories and prices.</small></span><i aria-hidden="true">→</i></button>
+          <button type="button" id="invLater">I'll add it later</button>
         </div>
       </div>
       </div>
@@ -124,6 +134,8 @@
     <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
 
+    <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>
+
     <div class="adm">
     <div class="adm-back" id="sideBack" hidden></div>
     <nav class="adm-nav no-print" id="mainTabs" aria-label="Admin sections">
@@ -137,6 +149,7 @@
       <button data-tab="report"><span aria-hidden="true">📊</span>Monthly report</button>
       <button data-tab="activity"><span aria-hidden="true">🕘</span>Activity</button>
       <p class="adm-group">Settings</p>
+      <button data-tab="inventory"><span aria-hidden="true">📥</span>Add inventory</button>
       <button data-tab="items"><span aria-hidden="true">🏷️</span>Manage items</button>
       <button type="button" class="adm-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks"><span aria-hidden="true">🚚</span>Suppliers<i class="adm-chev" aria-hidden="true">›</i></button>
       <div class="adm-sub" id="supLinks" hidden>
@@ -230,8 +243,62 @@
     </section>
 
     <!-- Items -->
+    <section id="tab-inventory" class="hidden">
+      <div class="card">
+        <h2 class="inv-h">Add inventory</h2>
+        <p class="muted small" style="margin-top:0">Add the items your business stocks. Staff pick from them when something runs low.</p>
+        <div class="inv-opts">
+          <button type="button" class="use-opt" id="invPickUpload" aria-pressed="false"><span class="use-ico" aria-hidden="true">📄</span><span><b>Upload a file</b><small>Excel (.xlsx) or CSV</small></span><i aria-hidden="true">→</i></button>
+          <button type="button" class="use-opt" id="invPickManual" aria-pressed="false"><span class="use-ico" aria-hidden="true">✍️</span><span><b>Add manually</b><small>Type items in, several at a time</small></span><i aria-hidden="true">→</i></button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="invUpload">
+        <h3 class="inv-h3">Upload your inventory list</h3>
+        <label class="drop" id="invDrop">
+          <input type="file" id="invFile" accept=".xlsx,.xlsm,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+          <span class="drop-ico" aria-hidden="true">📄</span>
+          <b id="invDropTxt">Choose a file or drop it here</b>
+          <small class="muted">Excel (.xlsx) or CSV, up to 5 MB. One item per row, with a column for the item name. Category, price and supplier columns are optional.</small>
+        </label>
+        <p class="small muted" style="margin:8px 0 0">Not sure how to lay it out? <a href="#" id="invTemplate">Download a template (CSV)</a></p>
+        <p class="err" id="invErr" role="alert"></p>
+        <div id="invPreview" class="hidden">
+          <p class="small" id="invFound"></p>
+          <div class="inv-map" id="invMap"></div>
+          <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0">
+            <label class="inline-check"><input type="checkbox" class="check" id="invUpdate"> Update items already on my list (category, price, supplier)</label>
+          </div>
+          <div class="inv-table" id="invTable"></div>
+          <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap">
+            <button type="button" class="shrink" id="invCancel">Choose another file</button>
+            <span></span>
+            <button type="button" class="primary shrink" id="invImport">Add items</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card hidden" id="invManual">
+        <h3 class="inv-h3">Add items manually</h3>
+        <p class="muted small" style="margin-top:0">Only the item name is needed. Empty rows are ignored.</p>
+        <div class="inv-table"><table class="inv-rows"><thead><tr><th>Item name</th><th>Category</th><th>Price</th><th>Supplier</th><th></th></tr></thead><tbody id="invRows"></tbody></table></div>
+        <datalist id="supList"></datalist>
+        <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap">
+          <button type="button" class="shrink" id="invMore">+ 5 more rows</button>
+          <span></span>
+          <button type="button" class="primary shrink" id="invSave">Save items</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="invDone">
+        <p id="invDoneTxt" style="margin:0 0 10px"></p>
+        <div class="row" style="gap:10px;flex-wrap:wrap"><button type="button" class="primary shrink" id="invSeeItems">See all items</button><button type="button" class="shrink" id="invAgain">Add more</button></div>
+      </div>
+    </section>
+
     <section id="tab-items" class="hidden">
       <div class="card">
+        <p class="small" style="margin:0 0 10px">📥 Have a list, or many items to add? <a href="#" id="itemsToInv">Upload a file or add several at once</a></p>
         <label>Add an item staff can pick</label>
         <div class="row" style="flex-wrap:wrap">
           <input id="newName" placeholder="Item name" style="min-width:160px">
@@ -354,7 +421,7 @@
 
   // ---- welcome: commercial or household, register, sign in ----
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STEPS = ['stStart', 'stSignin', 'stRegister', 'stDone'];
+  const STEPS = ['stStart', 'stSignin', 'stRegister', 'stDone', 'stInv'];
   function step(id, focus) {
     for (const x of STEPS) $(x).classList.toggle('hidden', x !== id);
     $('onb').classList.remove('bump'); void $('onb').offsetWidth; $('onb').classList.add('bump');
@@ -433,8 +500,13 @@
   $('inviteCopy').addEventListener('click', () => copy($('inviteLink').value, 'Link'));
   $('inviteWa').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(`Join ${business.name} on our supply list. Business ID: ${business.code}. Sign up here: ${$('inviteLink').value}`), '_blank', 'noopener'));
   $('staffNow').addEventListener('click', () => { $('inviteBox').classList.remove('hidden'); $('staffNow').parentElement.classList.add('hidden'); });
-  $('staffLater').addEventListener('click', () => enter());
-  $('inviteDone').addEventListener('click', () => enter());
+  $('staffLater').addEventListener('click', () => step('stInv'));
+  $('inviteDone').addEventListener('click', () => step('stInv'));
+  // After registering: add the inventory now (upload or by hand) or later.
+  const enterTo = async (mode) => { localStorage.setItem('owner-tab', 'list'); await enter(); if (mode) openInventory(mode); };
+  $('invUploadNow').addEventListener('click', () => enterTo('upload'));
+  $('invManualNow').addEventListener('click', () => enterTo('manual'));
+  $('invLater').addEventListener('click', () => enterTo(null));
 
   $('stSignin').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -541,6 +613,7 @@
   }
   async function loadItems() {
     const r = await api('/api/admin/items'); items = r.items; renderItems();
+    $('invEmpty').classList.toggle('hidden', items.length > 0 || tab === 'inventory');
     const n = (r.archived || {})['v1-uploaded-list'] || 0;
     $('archiveCard').classList.toggle('hidden', !n);
     $('archiveNote').textContent = `${n} item${n === 1 ? '' : 's'} from the list you uploaded are hidden from staff but kept safely. Bring them back any time.`;
@@ -1080,6 +1153,7 @@
       case 'delivery': return [e.status === 'ok' ? '✅' : e.status === 'missing' ? '❌' : e.status === 'short' ? '⚠️' : '↩️',
         e.status === 'ok' ? `${e.item} arrived` : e.status === 'missing' ? `${e.item} missing from the delivery, added to the next order` : e.status === 'short' ? `${e.item} short: ${fmtQty(e.got)} of ${fmtQty(e.ordered)} came` : `cleared the delivery mark on ${e.item}`];
       case 'items-restored': return ['📦', `brought back ${e.n} item${e.n === 1 ? '' : 's'} from the archived version 1.0 list`];
+      case 'items-imported': return ['📥', `added ${e.added} item${e.added === 1 ? '' : 's'}${e.updated ? ` and updated ${e.updated}` : ''} to the inventory ${e.how === 'manual' ? 'by hand' : 'from a file'}`];
       case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
       case 'item-removed': return ['🗂', `removed “${e.item}” from the item list`];
       default: return ['•', e.type];
@@ -1160,6 +1234,178 @@
   $('sideClose').addEventListener('click', () => side(false));
   $('sideBack').addEventListener('click', () => side(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('adm-on')) side(false); });
+
+  // ---- Add inventory: upload an Excel/CSV file, or type items in ----
+  let invData = null;            // the file read by the server: { headers, rows, map, sheet, total, truncated, filename }
+  const invOff = new Set();      // rows of the file the owner unticked
+  const INV_FIELDS = [['name', 'Item name'], ['category', 'Category'], ['price', 'Price'], ['supplier', 'Supplier']];
+  const invKey = (x) => x.trim().toLowerCase();
+  function openInventory(mode) {
+    document.querySelector('#mainTabs [data-tab="inventory"]').click();
+    invMode(mode);
+  }
+  function invMode(mode) {
+    $('invPickUpload').setAttribute('aria-pressed', String(mode === 'upload'));
+    $('invPickManual').setAttribute('aria-pressed', String(mode === 'manual'));
+    $('invUpload').classList.toggle('hidden', mode !== 'upload');
+    $('invManual').classList.toggle('hidden', mode !== 'manual');
+    $('invDone').classList.add('hidden');
+    if (mode === 'manual') {
+      if (!$('invRows').children.length) addInvRows(5);
+      $('supList').replaceChildren(...suppliers.map(x => el('option', { value: x.name })));
+      setTimeout(() => $('invRows').querySelector('input')?.focus({ preventScroll: true }), 60);
+    }
+    if (mode) $(mode === 'upload' ? 'invUpload' : 'invManual').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  }
+  $('invPickUpload').addEventListener('click', () => invMode('upload'));
+  $('invPickManual').addEventListener('click', () => invMode('manual'));
+  $('invEmptyBtn').addEventListener('click', () => openInventory(null));
+  $('itemsToInv').addEventListener('click', (e) => { e.preventDefault(); openInventory(null); });
+  $('invAgain').addEventListener('click', () => { $('invDone').classList.add('hidden'); window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); });
+  $('invSeeItems').addEventListener('click', () => document.querySelector('#mainTabs [data-tab="items"]').click());
+  $('invTemplate').addEventListener('click', (e) => {
+    e.preventDefault();
+    const csv = 'Item,Category,Price,Supplier\r\nOnions,Vegetables,12.50,Restaurant Depot\r\nBasmati rice 10 kg,Rice & grains,18.99,Costco\r\nPaper towels,Cleaning,,\r\n';
+    const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'inventory-template.csv' });
+    document.body.append(a); a.click(); a.remove();
+  });
+
+  // Upload: pick or drop a file, the server reads it, the owner checks it, then it is added.
+  const drop = $('invDrop');
+  $('invFile').addEventListener('change', () => { const f = $('invFile').files[0]; if (f) readInvFile(f); });
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (f) readInvFile(f); });
+  async function readInvFile(f) {
+    $('invErr').textContent = ''; $('invPreview').classList.add('hidden');
+    if (f.size > 5 * 1024 * 1024) { $('invFile').value = ''; return shake($('invErr'), 'That file is too large (up to 5 MB)'); }
+    $('invDropTxt').textContent = `Reading ${f.name}…`; drop.classList.add('busy');
+    try {
+      const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not open the file')); r.readAsDataURL(f); });
+      const r = await api('/api/admin/items/import/preview', { method: 'POST', body: JSON.stringify({ filename: f.name, data }) });
+      invData = { ...r, filename: f.name }; invOff.clear();
+      $('invDropTxt').textContent = `📎 ${f.name} (choose another)`;
+      $('invUpdate').checked = false;
+      renderInvMap(); renderInvTable();
+      $('invPreview').classList.remove('hidden');
+    } catch (e) { $('invDropTxt').textContent = 'Choose a file or drop it here'; shake($('invErr'), e.message); }
+    finally { drop.classList.remove('busy'); $('invFile').value = ''; }
+  }
+  function invRows() {
+    const { rows, map } = invData, seen = new Set(), have = new Set(items.map(i => invKey(i.name)));
+    return rows.map((r, row) => {
+      const get = (f) => map[f] >= 0 ? String(r[map[f]] || '').trim() : '';
+      const it = { row, name: get('name').slice(0, 80), category: get('category').slice(0, 60), price: get('price'), supplier: get('supplier').slice(0, 80) };
+      const k = invKey(it.name);
+      it.status = !k ? 'empty' : seen.has(k) ? 'repeat' : have.has(k) ? 'exists' : 'new';
+      if (k) seen.add(k);
+      return it;
+    });
+  }
+  const invPicked = (x) => !invOff.has(x.row) && (x.status === 'new' || (x.status === 'exists' && $('invUpdate').checked));
+  function renderInvMap() {
+    $('invMap').replaceChildren(...INV_FIELDS.map(([f, label]) => {
+      const sel = el('select', { ariaLabel: `Column for ${label}` },
+        ...(f === 'name' ? [] : [el('option', { value: '-1', textContent: '— none —' })]),
+        ...invData.headers.map((h, i) => el('option', { value: String(i), textContent: h })));
+      sel.value = String(invData.map[f]);
+      sel.addEventListener('change', () => { invData.map[f] = Number(sel.value); renderInvTable(); });
+      return el('label', {}, el('span', { textContent: label + (f === 'name' ? ' (needed)' : '') }), sel);
+    }));
+  }
+  function renderInvTable() {
+    const list = invRows();
+    const n = (s) => list.filter(x => x.status === s).length;
+    const picked = list.filter(invPicked).length;
+    $('invFound').textContent = `Found ${invData.total} row${invData.total === 1 ? '' : 's'} in ${invData.filename}${invData.sheet ? ` (sheet “${invData.sheet}”)` : ''}: ${n('new')} new, ${n('exists')} already on your list${n('repeat') ? `, ${n('repeat')} repeated` : ''}${n('empty') ? `, ${n('empty')} without a name` : ''}.${invData.truncated ? ` Only the first ${invData.rows.length} rows can be added at once.` : ''} Check the columns below match.`;
+    const LABEL = { new: ['New', 'st-new'], exists: [$('invUpdate').checked ? 'Will update' : 'Already on list', 'st-have'], repeat: ['Repeated', 'st-skip'], empty: ['No name', 'st-skip'] };
+    const SHOW = 300;
+    const tbody = el('tbody', {}, ...list.slice(0, SHOW).map(x => {
+      const can = x.status === 'new' || x.status === 'exists';
+      const c = el('input', { type: 'checkbox', className: 'check', checked: invPicked(x), disabled: !can || (x.status === 'exists' && !$('invUpdate').checked), ariaLabel: `Add ${x.name || 'row ' + (x.row + 1)}` });
+      c.addEventListener('change', () => { if (c.checked) invOff.delete(x.row); else invOff.add(x.row); updateInvBtn(); });
+      return el('tr', { className: can ? '' : 'skip' },
+        el('td', {}, c), el('td', { textContent: x.name || '—' }), el('td', { textContent: x.category || (x.name ? 'Other' : '') }),
+        el('td', { textContent: x.price }), el('td', { textContent: x.supplier }),
+        el('td', {}, el('span', { className: 'st ' + LABEL[x.status][1], textContent: LABEL[x.status][0] })));
+    }));
+    $('invTable').replaceChildren(el('table', { className: 'inv-rows' },
+      el('thead', {}, el('tr', {}, el('th', {}), ...['Item name', 'Category', 'Price', 'Supplier', ''].map(h => el('th', { textContent: h })))), tbody),
+      ...(list.length > SHOW ? [el('p', { className: 'muted small', textContent: `Showing the first ${SHOW} of ${list.length} rows. All ticked rows are added.` })] : []));
+    updateInvBtn(picked);
+  }
+  function updateInvBtn(k = invRows().filter(invPicked).length) {
+    $('invImport').textContent = k ? `Add ${k} item${k === 1 ? '' : 's'}` : 'Nothing to add';
+    $('invImport').disabled = !k;
+  }
+  $('invUpdate').addEventListener('change', () => renderInvTable());
+  $('invCancel').addEventListener('click', () => { invData = null; $('invPreview').classList.add('hidden'); $('invDropTxt').textContent = 'Choose a file or drop it here'; $('invFile').click(); });
+  $('invImport').addEventListener('click', () => submitting($('invImport'), async () => {
+    const update = $('invUpdate').checked;
+    const list = invRows().filter(invPicked).map(({ name, category, price, supplier }) => ({ name, category, price, supplier }));
+    if (!list.length) return toast('Tick at least one item');
+    try {
+      const r = await api('/api/admin/items/import', { method: 'POST', body: JSON.stringify({ items: list, update, how: 'file' }) });
+      invData = null; $('invPreview').classList.add('hidden'); $('invDropTxt').textContent = 'Choose a file or drop it here';
+      await afterImport(r);
+    } catch (e) { toast(e.message); }
+  }));
+
+  // Manually: rows of name, category, price and supplier.
+  function addInvRows(k) {
+    for (let i = 0; i < k; i++) {
+      const inp = (cls, ph, max, label, list) => { const x = el('input', { className: cls, placeholder: ph, maxLength: max, ariaLabel: label }); if (list) x.setAttribute('list', list); return x; };
+      const price = inp('m-price money', '$', 12, 'Price'); price.inputMode = 'decimal';
+      const rm = el('button', { type: 'button', className: 'm-rm', textContent: '✕', ariaLabel: 'Remove this row', title: 'Remove this row' });
+      const tr = el('tr', {}, el('td', {}, inp('m-name', 'e.g. Onions', 80, 'Item name')), el('td', {}, inp('m-cat', 'e.g. Vegetables', 60, 'Category', 'catList')),
+        el('td', {}, price), el('td', {}, inp('m-sup', 'Optional', 80, 'Supplier', 'supList')), el('td', {}, rm));
+      rm.addEventListener('click', () => { tr.remove(); if (!$('invRows').children.length) addInvRows(1); });
+      $('invRows').append(tr);
+    }
+  }
+  // Enter moves to the next row's name (adding a row at the end).
+  $('invRows').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    const tr = e.target.closest('tr');
+    if (!tr.nextElementSibling) addInvRows(1);
+    tr.nextElementSibling.querySelector('.m-name').focus();
+  });
+  $('invMore').addEventListener('click', () => { addInvRows(5); });
+  $('invSave').addEventListener('click', () => submitting($('invSave'), async () => {
+    const rows = [...$('invRows').children].map(tr => ({
+      name: tr.querySelector('.m-name').value.trim(), category: tr.querySelector('.m-cat').value.trim(),
+      price: tr.querySelector('.m-price').value.trim(), supplier: tr.querySelector('.m-sup').value.trim(),
+    })).filter(x => x.name);
+    if (!rows.length) return toast('Type at least one item name');
+    const bad = rows.find(x => x.price && !(Number(x.price.replace(/[$,\s]/g, '')) >= 0));
+    if (bad) return toast(`Check the price of ${bad.name}, e.g. 12.50`);
+    const have = new Set(items.map(i => invKey(i.name)));
+    const dup = rows.filter(x => have.has(invKey(x.name)));
+    if (dup.length && !confirm(`${dup.map(x => x.name).slice(0, 5).join(', ')}${dup.length > 5 ? '…' : ''} ${dup.length === 1 ? 'is' : 'are'} already on your list and will be skipped. Save the others?`)) return;
+    try {
+      const r = await api('/api/admin/items/import', { method: 'POST', body: JSON.stringify({ items: rows, update: false, how: 'manual' }) });
+      $('invRows').replaceChildren();
+      await afterImport(r);
+    } catch (e) { toast(e.message); }
+  }));
+  async function afterImport(r) {
+    await loadSuppliers(); await loadItems();
+    const s = (k) => k === 1 ? '' : 's';
+    const parts = [`✅ Added ${r.added} item${s(r.added)}`];
+    if (r.updated) parts.push(`updated ${r.updated}`);
+    if (r.skipped) parts.push(`skipped ${r.skipped} already on your list or repeated`);
+    let txt = parts.join(', ') + '.';
+    if (r.suppliersAdded) txt += ` ${r.suppliersAdded} new supplier${s(r.suppliersAdded)} added to Suppliers.`;
+    txt += ` You now have ${items.length} item${s(items.length)}; staff can pick them straight away.`;
+    $('invDoneTxt').replaceChildren(txt, ...(r.problems?.length ? [el('br'), el('small', { className: 'muted', textContent: r.problems.join(' · ') })] : []));
+    $('invUpload').classList.add('hidden'); $('invManual').classList.add('hidden');
+    $('invPickUpload').setAttribute('aria-pressed', 'false'); $('invPickManual').setAttribute('aria-pressed', 'false');
+    $('invDone').classList.remove('hidden');
+    $('invDone').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    toast(`Added ${r.added} item${s(r.added)}`);
+  }
+
   document.querySelectorAll('#mainTabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     localStorage.setItem('owner-tab', tab);
@@ -1167,7 +1413,9 @@
     side(false);
     window.scrollTo(0, 0);
     document.querySelectorAll('#mainTabs button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
-    for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'inventory', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    $('invEmpty').classList.toggle('hidden', items.length > 0 || tab === 'inventory');
+    $('weekSel').closest('.card').classList.toggle('hidden', tab === 'inventory');
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
     if (tab === 'people') loadAccounts().catch(e => toast(e.message));
     if (tab === 'about') loadAbout().catch(e => toast(e.message));

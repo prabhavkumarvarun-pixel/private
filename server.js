@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const auth = require('./auth');
 const accounts = require('./accounts');
 const owners = require('./owners');
+const importer = require('./importer');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -298,15 +299,21 @@ function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);
   return xff.length ? xff[xff.length - 1] : req.socket.remoteAddress || '';
 }
-function readBody(req) {
+function readBody(req, max = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); return; }
+      if (size > max) {
+        // Answer "too large" first, then stop reading (cut off if it keeps coming).
+        if (!chunks.tooBig) { chunks.tooBig = true; chunks.length = 0; reject(Object.assign(new Error(max > MAX_BODY ? 'That file is too large (up to 5 MB)' : 'Request too large'), { status: 413 })); }
+        if (size > max + 20 * 1024 * 1024) req.destroy();
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (chunks.tooBig) return;
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
       catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
@@ -799,7 +806,9 @@ async function api(req, res, url) {
     });
   }
 
-  let body = m === 'GET' || m === 'HEAD' ? {} : await readBody(req);
+  // An uploaded inventory file is larger than other requests: only for a signed-in owner or admin.
+  const bigBody = p.startsWith('/api/admin/items/import') && (owner || user) ? (p.endsWith('/preview') ? 7 * 1024 * 1024 : 2 * 1024 * 1024) : MAX_BODY;
+  let body = m === 'GET' || m === 'HEAD' ? {} : await readBody(req, bigBody);
   if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
   const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
 
@@ -1296,6 +1305,67 @@ async function api(req, res, url) {
     if (restored) for (const r of scope) logActivity(r, 'Owner', 'items-restored', { n: restored });
     save();
     return send(res, 200, { restored });
+  }
+  // Add inventory from a file: read it and guess the columns (nothing is saved yet).
+  if (m === 'POST' && p === '/api/admin/items/import/preview') {
+    const data = typeof body.data === 'string' ? body.data.replace(/^data:[^,]*,/, '') : '';
+    if (!data) return fail(res, 400, 'Choose an Excel (.xlsx) or CSV file');
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length > 5 * 1024 * 1024) return fail(res, 413, 'That file is too large (up to 5 MB)');
+    let parsed;
+    try { parsed = importer.parse(buf, cleanStr(body.filename, 200)); }
+    catch (e) { return fail(res, e.status || 400, e.status ? e.message : 'This file could not be read. Upload an Excel (.xlsx) or CSV file.'); }
+    if (!parsed.rows.length) return fail(res, 400, 'The file is empty');
+    const { header, map } = importer.guessColumns(parsed.rows);
+    const width = parsed.rows[0].length;
+    const headers = header >= 0 ? parsed.rows[header].map((h, i) => h || `Column ${i + 1}`) : Array.from({ length: width }, (_, i) => `Column ${i + 1}`);
+    const rows = parsed.rows.slice(header + 1);
+    return send(res, 200, { sheet: parsed.sheet, headers, hasHeader: header >= 0, map, rows: rows.slice(0, importer.MAX_ROWS), total: rows.length, truncated: rows.length > importer.MAX_ROWS });
+  }
+  // Add many items at once (from a file or typed in). Items already on the list are skipped, or updated when asked.
+  if (m === 'POST' && p === '/api/admin/items/import') {
+    const list = Array.isArray(body.items) ? body.items : [];
+    if (!list.length) return fail(res, 400, 'No items to add');
+    if (list.length > importer.MAX_ROWS) return fail(res, 400, `Up to ${importer.MAX_ROWS} items at a time`);
+    const restaurants = [...scope].filter((r) => findRestaurant(r));
+    if (!restaurants.length) return fail(res, 400, 'Register your business first');
+    const ours = () => db.suppliers.filter((x) => supplierIn(x, scope));
+    let added = 0, updated = 0, skipped = 0, suppliersAdded = 0;
+    const seen = new Set(), problems = [];
+    for (const [n, raw] of list.entries()) {
+      if (!raw || typeof raw !== 'object') { skipped++; continue; }
+      const name = cleanStr(raw.name, 80);
+      if (!name) { skipped++; continue; }
+      if (seen.has(name.toLowerCase())) { skipped++; continue; }
+      seen.add(name.toLowerCase());
+      const category = cleanStr(raw.category, 60);
+      let price = cleanMoney(raw.price);
+      if (price === undefined) { problems.push(`${name}: price "${String(raw.price).slice(0, 20)}" left blank`); price = null; }
+      let supplierId;
+      const supName = cleanStr(raw.supplier, 80);
+      if (supName) {
+        let sup = ours().find((x) => sameName(x.name, supName));
+        if (!sup) {
+          sup = { id: newId(), name: supName, whatsapp: '', note: '', website: '', ...(!coversAll && { businessIds: [...scope] }) };
+          db.suppliers.push(sup); suppliersAdded++;
+        }
+        supplierId = sup.id;
+      }
+      const existing = db.items.find((i) => i.active && itemIn(i) && sameName(i.name, name));
+      if (existing) {
+        if (!body.update) { skipped++; continue; }
+        if (category) existing.category = category;
+        if (price != null) existing.price = price;
+        if (supplierId) existing.supplierId = supplierId;
+        updated++; continue;
+      }
+      if (db.items.filter((i) => i.active && itemIn(i)).length >= 10000) { problems.push(`Stopped at row ${n + 1}: up to 10,000 items`); break; }
+      db.items.push({ id: newId(), name, category: category || 'Other', unit: '', restaurants: [...restaurants], active: true, ...(price != null && { price }), ...(supplierId && { supplierId }) });
+      added++;
+    }
+    if (added || updated) for (const r of restaurants) logActivity(r, 'Owner', 'items-imported', { added, updated, how: body.how === 'manual' ? 'manual' : 'file' });
+    save();
+    return send(res, 200, { added, updated, skipped, suppliersAdded, problems: problems.slice(0, 20) });
   }
   if (m === 'POST' && p === '/api/admin/items') {
     const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = '';

@@ -327,7 +327,7 @@ body.locked header.top, body.locked > main { display: none; }
 /* ---------- admin console onboarding (version 2) ---------- */
 .onb { max-width: 460px; }
 .use-opt { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: none; transition: border-color .15s, transform .15s, box-shadow .15s; }
-.use-opt:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 10px 24px -14px rgba(120, 20, 30, .45); }
+@media (hover: hover) { .use-opt:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 10px 24px -14px rgba(120, 20, 30, .45); } }
 .use-opt .use-ico { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: var(--brand-soft, #fbe7e3); font-size: 1.4rem; }
 .use-opt b { display: block; font-size: 1.05rem; }
 .use-opt small { display: block; color: var(--muted); font-weight: 400; line-height: 1.35; margin-top: 2px; }
@@ -349,3 +349,37 @@ body.locked header.top, body.locked > main { display: none; }
 .invite { display: grid; gap: 10px; }
 .join-card { display: grid; gap: 10px; max-width: 440px; }
 .join-card label { display: grid; gap: 6px; font-weight: 600; }
+
+/* ---------- Add inventory (upload a file or type items in) ---------- */
+.inv-h { margin: 0 0 4px; font-size: 1.25rem; }
+.inv-h3 { margin: 0 0 10px; font-size: 1.05rem; }
+.inv-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .inv-opts { grid-template-columns: 1fr; } }
+.use-opt[aria-pressed="true"] { border-color: var(--brand); background: #fff7f5; box-shadow: 0 0 0 2px rgba(158, 27, 50, .18); }
+#stInv .use-opt { margin-bottom: 10px; }
+#stInv #invLater { width: 100%; margin-top: 2px; }
+#stInv h2 { text-align: center; }
+.drop { position: relative; display: grid; justify-items: center; gap: 6px; text-align: center; padding: 26px 16px; border: 2px dashed var(--line); border-radius: 16px; background: #fffaf7; cursor: pointer; transition: border-color .15s, background .15s; }
+.drop:hover, .drop.over { border-color: var(--brand); background: #fff3ef; }
+.drop.busy { opacity: .7; pointer-events: none; }
+.drop input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.drop .drop-ico { font-size: 2rem; }
+.drop small { max-width: 460px; line-height: 1.4; }
+.inv-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 4px; }
+@media (max-width: 720px) { .inv-map { grid-template-columns: 1fr 1fr; } }
+.inv-map label { display: grid; gap: 4px; font-size: .82rem; font-weight: 600; margin: 0; }
+.inline-check { display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 500; margin: 0; white-space: normal; flex: 1 1 auto; min-width: 0; }
+.inline-check input { flex: none; }
+.inv-table { overflow: auto; max-height: 440px; border: 1px solid var(--line); border-radius: 12px; }
+table.inv-rows { width: 100%; border-collapse: collapse; font-size: .9rem; }
+table.inv-rows th { position: sticky; top: 0; background: #faf5f0; text-align: left; font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 8px 10px; z-index: 1; }
+table.inv-rows td { padding: 6px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+table.inv-rows tr.skip td { color: var(--muted); }
+#invRows td { padding: 6px 6px; }
+#invRows input { min-width: 110px; margin: 0; }
+#invRows .m-price { min-width: 80px; max-width: 110px; }
+.m-rm { padding: 6px 10px; box-shadow: none; }
+.st { display: inline-block; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.st-new { background: #e3f4e4; color: #23692a; }
+.st-have { background: #fff1d6; color: #7a5310; }
+.st-skip { background: #eee; color: #777; }
