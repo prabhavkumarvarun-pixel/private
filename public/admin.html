@@ -207,6 +207,12 @@
         </div>
         <div id="itemsBox"></div>
       </div>
+      <div class="card hidden" id="archiveCard">
+        <div class="row" style="flex-wrap:wrap;align-items:center">
+          <div><b>📦 Archived: the version 1.0 item list</b><br><span class="muted" id="archiveNote"></span></div>
+          <button class="shrink" id="archiveRestoreBtn">Bring back</button>
+        </div>
+      </div>
     </section>
 
     <!-- Suppliers -->
@@ -415,7 +421,12 @@
       el('div', {}, badge(b.restaurant), ' ', el('b', { textContent: b.unsent ? (b.sentAt ? `Board changed since it was sent (${b.items} item${b.items === 1 ? '' : 's'} on it)` : `Board: ${b.items} item${b.items === 1 ? '' : 's'}, not sent yet`) : '✓ Board sent' }),
         el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & links".` })))));
   }
-  async function loadItems() { items = (await api('/api/admin/items')).items; renderItems(); }
+  async function loadItems() {
+    const r = await api('/api/admin/items'); items = r.items; renderItems();
+    const n = (r.archived || {})['v1-uploaded-list'] || 0;
+    $('archiveCard').classList.toggle('hidden', !n);
+    $('archiveNote').textContent = `${n} item${n === 1 ? '' : 's'} from the list you uploaded are hidden from staff but kept safely. Bring them back any time.`;
+  }
   let supSuggestions = [];
   async function loadSuppliers() { const r = await api('/api/admin/suppliers'); suppliers = r.suppliers; supSuggestions = r.suggestions || []; renderSuppliers(); renderSupLinks(); renderSuggestions(); }
   const supName = (id) => suppliers.find(x => x.id === id)?.name || null;
@@ -949,6 +960,7 @@
       case 'clear-sent': return ['🗑', `cleared the list: ${e.n} sent list${e.n === 1 ? '' : 's'} removed${wk}`];
       case 'delivery': return [e.status === 'ok' ? '✅' : e.status === 'missing' ? '❌' : e.status === 'short' ? '⚠️' : '↩️',
         e.status === 'ok' ? `${e.item} arrived` : e.status === 'missing' ? `${e.item} missing from the delivery, added to the next order` : e.status === 'short' ? `${e.item} short: ${fmtQty(e.got)} of ${fmtQty(e.ordered)} came` : `cleared the delivery mark on ${e.item}`];
+      case 'items-restored': return ['📦', `brought back ${e.n} item${e.n === 1 ? '' : 's'} from the archived version 1.0 list`];
       case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
       case 'item-removed': return ['🗂', `removed “${e.item}” from the item list`];
       default: return ['•', e.type];
@@ -1088,6 +1100,14 @@
   $('csvBtn').addEventListener('click', () => {
     const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: `shopping-list-${view}-${summary.week}.csv` });
     document.body.append(a); a.click(); a.remove();
+  });
+  $('archiveRestoreBtn').addEventListener('click', async () => {
+    const ok = await confirmBox({ title: 'Bring back the version 1.0 item list?',
+      body: el('p', { textContent: 'Staff will see these items again in both restaurants. Items you have added since with the same name are left as they are.' }),
+      ok: 'Yes, bring them back' });
+    if (!ok) return;
+    try { const r = await api('/api/admin/items/restore-archive', { method: 'POST', body: JSON.stringify({ archive: 'v1-uploaded-list' }) }); await loadItems(); toast(`Brought back ${r.restored} item${r.restored === 1 ? '' : 's'}`); }
+    catch (e) { toast(e.message); }
   });
   $('addItemBtn').addEventListener('click', async () => {
     const body = { name: $('newName').value, category: $('newCat').value,

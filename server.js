@@ -20,6 +20,10 @@ const crypto = require('crypto');
 const auth = require('./auth');
 const accounts = require('./accounts');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
+// The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
+// active instead; the automated tests use that, since they are written around that list.
+const V1_ARCHIVE = 'v1-uploaded-list';
+const KEEP_V1_ITEMS = /^(1|on|true|yes)$/i.test(String(process.env.KEEP_V1_ITEMS || '').trim());
 
 const PORT = Number(process.env.PORT) || 3000;
 // Spaces, line breaks and quote marks copied into the Railway variable by mistake are ignored.
@@ -219,6 +223,16 @@ function migrate() {
       else db.suppliers.push({ id: newId(), name: ms.name, whatsapp: '', note: '', website: ms.website });
     }
     db.mainSuppliersAdded = true;
+    changed = true;
+  }
+  // Version 1.0 used the item list the owner uploaded (STARTER + EXTRA_ITEMS). For version 2 the
+  // owner scrapped it: those items are hidden and tagged, never erased, so they can be brought back.
+  if (!db.v1ListArchived && !KEEP_V1_ITEMS) {
+    const names = [...STARTER, ...EXTRA_ITEMS].flatMap(([, ...list]) => list.map(([name]) => name));
+    for (const i of db.items) {
+      if (i.active && names.some((n) => sameName(n, i.name))) { i.active = false; i.archived = V1_ARCHIVE; }
+    }
+    db.v1ListArchived = true;
     changed = true;
   }
   // Everything is ordered by the box or bag, so items have no units (kg, litres…): just a number.
@@ -1215,7 +1229,20 @@ async function api(req, res, url) {
     save();
     return send(res, 200, { delivery: db.deliveries[dk] || {}, carried: shortBy, carriedTo });
   }
-  if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active) });
+  if (m === 'GET' && p === '/api/admin/items') return send(res, 200, { items: db.items.filter((i) => i.active), archived: { [V1_ARCHIVE]: db.items.filter((i) => i.archived === V1_ARCHIVE).length } });
+  // Bring back the archived version 1.0 item list (items with the same name already in use are skipped).
+  if (m === 'POST' && p === '/api/admin/items/restore-archive') {
+    const tag = String(body.archive || V1_ARCHIVE);
+    let restored = 0;
+    for (const i of db.items) {
+      if (i.archived !== tag) continue;
+      if (!db.items.some((x) => x.active && x !== i && sameName(x.name, i.name))) { i.active = true; restored++; }
+      delete i.archived;
+    }
+    if (restored) for (const r of db.restaurants) logActivity(r.id, 'Owner', 'items-restored', { n: restored });
+    save();
+    return send(res, 200, { restored });
+  }
   if (m === 'POST' && p === '/api/admin/items') {
     const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other', unit = '';
     const restaurants = cleanRestaurants(body.restaurants) ?? db.restaurants.map((r) => r.id);

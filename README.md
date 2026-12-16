@@ -135,3 +135,14 @@ docker run -d -p 3000:3000 -v supply-data:/data -e ADMIN_PIN=your-secret-pin sup
 ```bash
 npm test
 ```
+
+## Version 1.0 and the archived item list
+
+Version 1.0 is saved on the `release/v1.0` branch (and as the `v1.0` tag in local copies).
+
+After 1.0 the item list the owner uploaded (the KCE grocery list plus the extra items) was
+archived for a new approach. Those items are **not deleted**: they stay in `data.json` with
+`active: false` and `archived: "v1-uploaded-list"`, hidden from staff and from Manage items.
+Items the owner added by hand stay as they are. To bring the list back, open
+**Admin portal → Manage items → Archived: the version 1.0 item list → Bring back**
+(or `POST /api/admin/items/restore-archive`). The tests run with `KEEP_V1_ITEMS=1`.

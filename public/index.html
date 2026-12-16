@@ -483,7 +483,7 @@
         el('span', { className: 'emoji', textContent: emojiFor(cat), style: `--hue:${hueFor(cat)}` }), el('span', { className: 'cat-name', textContent: cat }),
         el('small', { textContent: `${nodes.length}` }), el('span', { className: 'n hidden' }), el('span', { className: 'chev', ariaHidden: 'true', textContent: '›' }))),
       el('div', { className: 'grid' }, ...nodes))));
-    if (!groups.size) box.append(el('div', { className: 'card muted', textContent: `No items match "${$('search').value}". Add it below 👇` }));
+    if (!groups.size) box.append(el('div', { className: 'card muted', textContent: $('search').value.trim() ? `No items match "${$('search').value.trim()}". Add it below 👇` : 'The item list is empty for now. Add what you need below 👇' }));
     box.append(el('section', { className: 'cat' }, el('div', { className: 'grid' }, customTile())));
     // Categories: chips on phones, a list in the left panel on big screens
     const cats = [...groups.keys()];
