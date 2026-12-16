@@ -37,6 +37,8 @@ const { createServer } = require('./server');
     assert.deepStrictEqual(places.map((x) => x.id), ['board']);
     assert.strictEqual((await call('/api/catalog?r=cb')).status, 400, 'CB is no longer open');
     assert.ok((await fetch(base + '/board')).ok, 'the staff app');
+    const out = await fetch(base + '/auth/logout', { redirect: 'manual' });
+    assert.strictEqual(out.headers.get('location'), '/?signout', 'without Okta, sign-out goes to the home page');
     const old = await fetch(base + '/cb', { redirect: 'manual' });
     assert.strictEqual(old.headers.get('location'), '/board', 'old CB links open the board');
     const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'), 'utf8'));

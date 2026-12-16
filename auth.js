@@ -133,6 +133,8 @@ function errorPage(res, status, message) {
 
 // ---------- routes: /auth/login, /auth/callback, /auth/logout ----------
 async function handle(req, res, url) {
+  // Without Okta, signing out is done on the home page (accounts): send old or stray links there.
+  if (!enabled && url.pathname === '/auth/logout') return redirect(res, '/?signout', []);
   if (!enabled) return errorPage(res, 404, 'Single sign-on is not set up.');
   const meta = await metadata();
 

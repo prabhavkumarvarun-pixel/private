@@ -351,8 +351,9 @@
     ['💬', 'WhatsApp ready', 'one tap to share the list'],
   ]);
   $('logoutBtn').addEventListener('click', () => {
-    if (me.user) { location.href = '/auth/logout'; return; } // signed in with Okta
-    logout(); toast('Logged out'); $('pin').focus();
+    // Okta owners sign out of Okta. Everyone else: lock the portal (the PIN is asked again) and go back to the app.
+    if (me.user && !me.user.account && me.adminUsesOkta) { location.href = '/auth/logout'; return; }
+    logout(); location.href = '/';
   });
 
   async function login() {
@@ -1133,8 +1134,10 @@
     if (me.adminPinLength) { localStorage.setItem('admin-pin-len', String(me.adminPinLength)); renderDots(); }
     if (me.user) {
       $('ssoLine').classList.remove('hidden');
-      $('ssoLine').replaceChildren(`Signed in as ${me.user.email || me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out' }));
-      $('headerLine').replaceChildren(`Admin portal · ${me.user.name} · `, el('a', { href: '/auth/logout', textContent: 'Sign out', style: 'color:inherit' }));
+      // Accounts sign out on the home page; only Okta sessions go through /auth/logout.
+      const out = me.user.account ? '/?signout' : '/auth/logout';
+      $('ssoLine').replaceChildren(`Signed in as ${me.user.username ? '@' + me.user.username : me.user.email || me.user.name} · `, el('a', { href: out, textContent: 'Sign out' }));
+      $('headerLine').replaceChildren(`Admin portal · ${me.user.name} · `, el('a', { href: out, textContent: 'Sign out', style: 'color:inherit' }));
     }
     // Okta single sign-on: owners (ADMIN_EMAILS / ADMIN_GROUPS) skip the PIN.
     if (me.adminUsesOkta) {
