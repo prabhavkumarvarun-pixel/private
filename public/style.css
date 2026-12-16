@@ -629,7 +629,7 @@ body:has(.adm) main { max-width: 1240px; }
 .adm-group { margin: 10px 10px 4px; font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .adm-group:first-of-type { margin-top: 2px; }
 .adm-head, .adm-open, .adm-back { display: none; }
-@media (max-width: 899px) {
+@media (max-width: 999px) {
   .adm { display: block; }
   .adm-nav { position: fixed; top: 0; bottom: 0; left: 0; width: min(290px, 84vw); z-index: 95; border-radius: 0 18px 18px 0; border: 0; padding: max(14px, env(safe-area-inset-top)) 12px 20px; overflow-y: auto; transform: translateX(-105%); transition: transform .25s ease; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
   body.adm-on .adm-nav { transform: none; }
@@ -777,3 +777,40 @@ body:has(.adm) main { max-width: 1240px; }
   #sideWho .who-card { padding: 8px 16px 10px; }
 }
 @media (min-width: 1000px) { header.top .inner.wide { max-width: none; } }
+
+/* ---------- admin console laid out like the staff app: menu attached to the left edge ---------- */
+.adm-nav button[data-tab], .adm-exp { min-height: 34px; padding: 5px 10px; gap: 10px; border-radius: 8px; font-size: .9rem; font-weight: 500; line-height: 1.2; }
+.adm-nav button[data-tab]:hover, .adm-exp:hover, .adm-link:hover { background: rgba(60, 60, 62, .07); }
+.adm-nav button[data-tab].active { background: var(--brand-soft); color: var(--brand-dark); font-weight: 650; box-shadow: inset 3px 0 0 var(--brand); }
+.adm-group { margin: 12px 10px 3px; font-size: .66rem; }
+.adm-sub { margin: 0 0 2px 19px; padding-left: 6px; border-left: 1px solid var(--line); }
+.adm-nav .adm-sub button[data-tab] { min-height: 30px; padding: 4px 8px; font-size: .85rem; }
+.adm-link { margin-top: 8px; padding: 8px 10px; font-size: .9rem; color: var(--ink); font-weight: 500; border-top: 1px solid var(--line); border-radius: 0; }
+@media (min-width: 1000px) {
+  header.top .inner.wide { max-width: none; }
+  body:has(.adm) main { max-width: none; margin: 0; padding: 0; }
+  .adm { grid-template-columns: 232px minmax(0, 1fr); gap: 0; min-height: calc(100vh - 100px); }
+  .adm-nav { position: sticky; top: 0; height: 100vh; max-height: 100vh; overflow-y: auto; align-self: start;
+    background: var(--card); border: 0; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 6px 8px 12px; gap: 1px; }
+  .adm-main { padding: 16px 24px 40px; width: 100%; max-width: 1180px; justify-self: center; }
+}
+@media (max-width: 999px) {
+  .adm-nav { width: 268px; max-width: 82vw; border-radius: 0; border-right: 1px solid var(--line); background: var(--card); box-shadow: 6px 0 24px rgba(0, 0, 0, .16); padding: 0 8px 14px; }
+  .adm-head { position: sticky; top: 0; z-index: 2; background: var(--card); margin: 0 -8px 4px; padding: max(8px, env(safe-area-inset-top)) 8px 8px 16px; border-bottom: 1px solid var(--line); font-size: .95rem; }
+  .adm-x { width: 32px; height: 32px; border-radius: 8px; background: transparent; font-size: .95rem; box-shadow: none; }
+  .adm-x:hover { background: rgba(60, 60, 62, .08); }
+  .adm-nav button[data-tab], .adm-exp { min-height: 38px; padding: 6px 10px; font-size: .95rem; }
+}
+
+/* collapsible groups in the admin panel */
+.adm-nav .adm-group { display: flex; align-items: center; gap: 6px; width: 100%; margin: 6px 0 1px; padding: 7px 10px; border: 0; border-radius: 8px; background: none; box-shadow: none; min-height: 0;
+  font: inherit; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); cursor: pointer; text-align: left; }
+.adm-nav .adm-group:first-of-type { margin-top: 2px; }
+.adm-nav .adm-group:hover { background: rgba(60, 60, 62, .07); color: var(--ink); }
+.adm-nav .adm-group .adm-chev { font-size: 1rem; }
+.adm-grp { display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; }
+.adm-grp[hidden] { display: none; }
+.adm-grp:not([hidden]) { animation: grp-open .18s ease both; }
+@keyframes grp-open { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .adm-grp:not([hidden]) { animation: none; } }
+.adm-sub[hidden] { display: none; }

@@ -11,17 +11,18 @@
 </head>
 <body class="locked">
 <header class="top">
-  <div class="inner">
+  <div class="inner wide">
     <div class="monogram">🛒</div>
     <div>
       <h1>Weekly shopping list</h1>
       <p id="headerLine">Admin console · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
+    <a class="logout-btn admin-btn hidden" id="staffAppBtn" href="/board" title="Open the staff app for your business">🧺 <span class="ab-long">Staff app</span><span class="ab-short">Staff</span></a>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
 </header>
 
-<!-- First page: what's inside, and the PIN pad -->
+<!-- First page: what's inside, then register or sign in -->
 <section id="login" class="lock">
   <nav class="hnav">
     <a class="brand" href="/"><span class="brand-ico" aria-hidden="true">🛡️</span> <span class="brand-txt">Admin console</span></a>
@@ -130,25 +131,24 @@
 <main>
 
   <div id="app" class="hidden">
-    <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
-    <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
-    <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
-
-    <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>
-
     <div class="adm">
     <div class="adm-back" id="sideBack" hidden></div>
     <nav class="adm-nav no-print" id="mainTabs" aria-label="Admin sections">
       <div class="adm-head"><b>Admin console</b><button type="button" class="adm-x" id="sideClose" aria-label="Close menu">✕</button></div>
-      <p class="adm-group">Each week</p>
+      <button type="button" class="adm-group" aria-expanded="false" aria-controls="grpWeek">Each week<i class="adm-chev" aria-hidden="true">›</i></button>
+      <div class="adm-grp" id="grpWeek" hidden>
       <button data-tab="list" class="active"><span aria-hidden="true">🛒</span>Shopping list</button>
       <button data-tab="delivery"><span aria-hidden="true">📦</span>Delivery check</button>
       <button data-tab="people"><span aria-hidden="true">👥</span>Who sent lists</button>
-      <p class="adm-group">Money &amp; history</p>
+      </div>
+      <button type="button" class="adm-group" aria-expanded="false" aria-controls="grpMoney">Money &amp; history<i class="adm-chev" aria-hidden="true">›</i></button>
+      <div class="adm-grp" id="grpMoney" hidden>
       <button data-tab="spend"><span aria-hidden="true">💰</span>Weekly spend</button>
       <button data-tab="report"><span aria-hidden="true">📊</span>Monthly report</button>
       <button data-tab="activity"><span aria-hidden="true">🕘</span>Activity</button>
-      <p class="adm-group">Settings</p>
+      </div>
+      <button type="button" class="adm-group" aria-expanded="false" aria-controls="grpSettings">Settings<i class="adm-chev" aria-hidden="true">›</i></button>
+      <div class="adm-grp" id="grpSettings" hidden>
       <button data-tab="inventory"><span aria-hidden="true">📥</span>Add inventory</button>
       <button data-tab="items"><span aria-hidden="true">🏷️</span>Manage items</button>
       <button type="button" class="adm-exp" id="supToggle" aria-expanded="false" aria-controls="supLinks"><span aria-hidden="true">🚚</span>Suppliers<i class="adm-chev" aria-hidden="true">›</i></button>
@@ -158,9 +158,14 @@
       </div>
       <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; staff invite</button>
       <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
+      </div>
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
     </nav>
     <div class="adm-main">
+    <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
+    <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
+    <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
+    <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>
     <button type="button" class="adm-open no-print" id="sideOpen" aria-controls="mainTabs" aria-expanded="false"><span class="adm-burger" aria-hidden="true">☰</span><span id="sideCurrent">🛒 Shopping list</span><span class="adm-more">Menu</span></button>
 
     <div class="card no-print">
@@ -527,7 +532,7 @@
 
   function signedOut(msg = '') {
     idle?.stop(); idle = null;
-    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); document.body.classList.add('locked');
+    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); $('staffAppBtn').classList.add('hidden'); document.body.classList.add('locked');
     $('onb').classList.remove('done');
     step('stSignin');
     $('siErr').textContent = msg;
@@ -565,7 +570,7 @@
           onTimeout: () => logout().then(() => { $('siErr').textContent = `Signed out after ${IdleTimer.describe(me.adminIdleMinutes)} without use. Please sign in again.`; }),
         });
       }
-      $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden');
+      $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
       $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }));
       if (business) document.querySelector('header.top h1').textContent = business.name;
@@ -1230,6 +1235,24 @@
   // Closed until clicked; clicking again closes it.
   const supOpen = (open) => { $('supLinks').hidden = !open; $('supToggle').setAttribute('aria-expanded', String(open)); };
   $('supToggle').addEventListener('click', () => supOpen($('supLinks').hidden));
+  // Groups in the left panel (Each week, Money & history, Settings) open on click and are remembered.
+  // The group of the section on screen is always open.
+  const grpState = (() => { try { return JSON.parse(localStorage.getItem('owner-groups') || '{}'); } catch { return {}; } })();
+  function grpOpen(btn, open, remember = true) {
+    const box = $(btn.getAttribute('aria-controls'));
+    box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (remember) { grpState[box.id] = open; localStorage.setItem('owner-groups', JSON.stringify(grpState)); }
+  }
+  document.querySelectorAll('#mainTabs .adm-group').forEach(b => {
+    grpOpen(b, !!grpState[b.getAttribute('aria-controls')], false);
+    b.addEventListener('click', () => grpOpen(b, $(b.getAttribute('aria-controls')).hidden));
+  });
+  function revealTab(btn) {
+    const box = btn?.closest('.adm-grp');
+    if (box && box.hidden) grpOpen(document.querySelector(`#mainTabs [aria-controls="${box.id}"]`), true, false);
+    if (btn?.closest('#supLinks')) supOpen(true);
+  }
+  revealTab(document.querySelector('#mainTabs button[data-tab].active'));
   $('sideOpen').addEventListener('click', () => side(true));
   $('sideClose').addEventListener('click', () => side(false));
   $('sideBack').addEventListener('click', () => side(false));
@@ -1409,6 +1432,7 @@
   document.querySelectorAll('#mainTabs button[data-tab]').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     localStorage.setItem('owner-tab', tab);
+    revealTab(b);
     $('sideCurrent').textContent = (b.classList.contains('adm-subtab') ? '🚚' : b.querySelector('span').textContent) + '  ' + b.lastChild.textContent.trim();
     side(false);
     window.scrollTo(0, 0);
