@@ -32,21 +32,40 @@ const { createServer } = require('./server');
   };
   const A = (p, opts = {}) => call(p, { ...opts, headers: { 'X-Admin-Pin': '9999' } });
   try {
-    let names = (await call('/api/catalog?r=cb')).body.items.map((i) => i.name);
-    assert.deepStrictEqual(names, ['Saffron'], 'uploaded items hidden, hand-added kept');
-    let r = await A('/api/admin/items');
-    assert.deepStrictEqual(r.body.items.map((i) => i.name), ['Saffron']);
-    assert.strictEqual(r.body.archived['v1-uploaded-list'], 1);
+    // CB and KCE are archived, not erased. The app runs as one place, with no restaurant to pick.
+    const places = (await call('/api/restaurants')).body.restaurants;
+    assert.deepStrictEqual(places.map((x) => x.id), ['board']);
+    assert.strictEqual((await call('/api/catalog?r=cb')).status, 400, 'CB is no longer open');
+    assert.ok((await fetch(base + '/board')).ok, 'the staff app');
+    const old = await fetch(base + '/cb', { redirect: 'manual' });
+    assert.strictEqual(old.headers.get('location'), '/board', 'old CB links open the board');
     const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'), 'utf8'));
+    assert.deepStrictEqual(saved.archivedRestaurants.map((x) => x.id).sort(), ['cb', 'kce'], 'kept in the database');
+    assert.ok(saved.archivedRestaurants.every((x) => x.archived === 'v1-uploaded-list'));
+
+    // The uploaded items are archived and kept too.
+    let r = await A('/api/admin/items');
+    assert.deepStrictEqual(r.body.items.map((i) => i.name), ['Saffron'], 'only the hand-added item is left');
+    assert.strictEqual(r.body.archived['v1-uploaded-list'], 1);
     const milk = saved.items.find((i) => i.name === 'Milk');
     assert.ok(milk && milk.active === false && milk.archived === 'v1-uploaded-list', 'kept in the database');
-    assert.ok(saved.items.filter((i) => i.archived).every((i) => !i.active));
+    assert.deepStrictEqual((await call('/api/catalog?r=board')).body.items, [], "Saffron was CB's: archived with it");
 
+    // Everything works on the one board: add an item, send the board, see it on the owner's list.
+    r = await A('/api/admin/items', { method: 'POST', body: { name: 'Rice', category: 'Dry Goods' } });
+    assert.deepStrictEqual(r.body.item.restaurants, ['board']);
+    const week = (await call('/api/config?r=board')).body.nextWeek;
+    const rice = (await call('/api/catalog?r=board')).body.items.find((i) => i.name === 'Rice');
+    assert.strictEqual((await call('/api/submit', { method: 'POST', body: { restaurant: 'board', employee: 'Asha', week, items: [{ itemId: rice.id, qty: 3 }] } })).status, 200);
+    const sum = (await A(`/api/admin/summary?r=board&week=${week}`)).body;
+    assert.strictEqual(sum.rows[0].name, 'Rice');
+    assert.strictEqual(sum.rows[0].total, 3);
+
+    // Bringing back the uploaded items puts them on the one board.
     assert.strictEqual((await call('/api/admin/items/restore-archive', { method: 'POST', body: {} })).status, 401, 'owner only');
     r = await A('/api/admin/items/restore-archive', { method: 'POST', body: { archive: 'v1-uploaded-list' } });
-    assert.ok(r.body.restored >= 1);
-    names = (await call('/api/catalog?r=cb')).body.items.map((i) => i.name);
-    assert.ok(names.includes('Milk') && names.includes('Saffron'));
+    assert.strictEqual(r.body.restored, 1);
+    assert.ok((await call('/api/catalog?r=board')).body.items.some((i) => i.name === 'Milk'));
     assert.strictEqual((await A('/api/admin/items')).body.archived['v1-uploaded-list'], 0);
     console.log('All archive tests passed');
   } finally {

@@ -23,7 +23,11 @@ const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./cata
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
 const V1_ARCHIVE = 'v1-uploaded-list';
-const KEEP_V1_ITEMS = /^(1|on|true|yes)$/i.test(String(process.env.KEEP_V1_ITEMS || '').trim());
+const KEEP_V1_ITEMS = /^(1|on|true|yes)$/i.test(String(process.env.KEEP_V1 || process.env.KEEP_V1_ITEMS || '').trim());
+// Version 1.0 had two restaurants (CB and KCE). The new model has none in the app: everything runs
+// as one place, kept as a single internal "restaurant" so every feature works as before. CB and KCE
+// are archived (moved to db.archivedRestaurants; their boards and lists stay in the data).
+const PLACE = { id: 'board', name: 'Kitchen' };
 
 const PORT = Number(process.env.PORT) || 3000;
 // Spaces, line breaks and quote marks copied into the Railway variable by mistake are ignored.
@@ -177,8 +181,20 @@ function migrate() {
     db.restaurants = [];
     changed = true;
   }
-  for (const r of RESTAURANTS) {
-    if (!db.restaurants.some((x) => x.id === r.id)) { db.restaurants.push({ id: r.id, name: r.name }); changed = true; }
+  db.archivedRestaurants ||= [];
+  if (KEEP_V1_ITEMS) {
+    for (const r of RESTAURANTS) {
+      if (!db.restaurants.some((x) => x.id === r.id)) { db.restaurants.push({ id: r.id, name: r.name }); changed = true; }
+    }
+  } else {
+    if (!db.v1RestaurantsArchived) {
+      const v1 = new Set(RESTAURANTS.map((r) => r.id));
+      for (const r of db.restaurants.filter((x) => v1.has(x.id))) db.archivedRestaurants.push({ ...r, archived: V1_ARCHIVE, archivedAt: new Date().toISOString() });
+      db.restaurants = db.restaurants.filter((x) => !v1.has(x.id));
+      db.v1RestaurantsArchived = true;
+      changed = true;
+    }
+    if (!db.restaurants.length) { db.restaurants.push({ ...PLACE }); changed = true; }
   }
   // The first board version wrote "added by X" into each item's note and named the list
   // "Board (sent by X)". Keep who added it separately and show the sender's name.
@@ -469,7 +485,7 @@ function weeklySpend(rids) {
 
 /** Restaurants this person may send lists for. null = any (no Okta groups to go by). */
 function allowedRestaurants(user) {
-  if (!user || !Array.isArray(user.restaurants)) return null;
+  if (!user || !Array.isArray(user.restaurants) || db.restaurants.length <= 1) return null; // one place: everyone
   return user.restaurants.filter((id) => findRestaurant(id));
 }
 
@@ -719,7 +735,7 @@ function reminderMessage(rid) {
   const b = getBoard(rid, orderWeekFor(rid) || nextWeekStart());
   const n = b ? Object.keys(b.lines).length : 0;
   return {
-    title: mins == null ? `${r?.name || 'Supply list'}: time to add what's running low` : `⏰ ${r?.name || ''} order goes out in ${leftText(mins)}`,
+    title: mins == null ? `${db.restaurants.length > 1 && r?.name || 'Supply list'}: time to add what's running low` : `⏰ ${db.restaurants.length > 1 && r?.name ? r.name + ' order' : 'The order'} goes out in ${leftText(mins)}`,
     body: `${n ? `${n} item${n === 1 ? ' is' : 's are'} on the list so far.` : 'Nothing is on the list yet.'} Add anything that's running low before it's sent.`,
     url: '/' + rid,
   };
@@ -1236,7 +1252,11 @@ async function api(req, res, url) {
     let restored = 0;
     for (const i of db.items) {
       if (i.archived !== tag) continue;
-      if (!db.items.some((x) => x.active && x !== i && sameName(x.name, i.name))) { i.active = true; restored++; }
+      if (!db.items.some((x) => x.active && x !== i && sameName(x.name, i.name))) {
+        i.active = true; restored++;
+        // CB and KCE are archived too: the item then goes to the place there is now.
+        if (!i.restaurants.some((r) => findRestaurant(r))) i.restaurants = db.restaurants.map((r) => r.id);
+      }
       delete i.archived;
     }
     if (restored) for (const r of db.restaurants) logActivity(r.id, 'Owner', 'items-restored', { n: restored });
@@ -1301,6 +1321,9 @@ function serveStatic(req, res, url) {
   if (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, ''))) rel = '/index.html'; // /cb, /kce
   const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   if (rel === '/index.html' && url.pathname.replace(/\//g, '') === 'index.html') return go('/');
+  // Old links to an archived restaurant (e.g. /cb, /kce from version 1.0) open the board there is now.
+  const slug = url.pathname.replace(/\//g, '').toLowerCase();
+  if (rel !== '/index.html' && db.archivedRestaurants?.some((r) => r.id === slug)) return go(db.restaurants.length === 1 ? '/' + db.restaurants[0].id : '/');
   // Staff sign in on the home page (account or Okta) before seeing the board.
   if (rel.endsWith('.html')) accounts.refresh(req, res); // opening a page counts as using the app
   if (rel === '/index.html' && !auth.getUser(req) && !accounts.getUser(req)) {

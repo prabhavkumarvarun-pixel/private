@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-timeout-'));
-process.env.KEEP_V1_ITEMS = '1'; // tests are written around the version 1.0 item list
+process.env.KEEP_V1 = '1'; // tests are written around version 1.0 (CB, KCE and the uploaded item list)
 process.env.ADMIN_PIN = '9999';
 process.env.SESSION_IDLE_MINUTES = '0.05'; // 3 seconds
 process.env.ADMIN_IDLE_MINUTES = '0.05';

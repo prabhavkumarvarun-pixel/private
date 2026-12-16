@@ -37,7 +37,7 @@ const b64u = (x) => Buffer.from(x).toString('base64url');
   issuer = `http://127.0.0.1:${okta.address().port}`;
 
   Object.assign(process.env, {
-    KEEP_V1_ITEMS: '1',
+    KEEP_V1: '1',
     DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'supply-sso-')),
     OKTA_ISSUER: issuer, OKTA_CLIENT_ID: 'cid', OKTA_CLIENT_SECRET: 'csecret',
     ADMIN_EMAILS: 'Owner@Example.com', ADMIN_GROUPS: 'Owners', APP_URL: 'http://localhost:3000', STAFF_CODE: '1111',

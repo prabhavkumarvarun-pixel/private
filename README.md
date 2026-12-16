@@ -145,4 +145,14 @@ archived for a new approach. Those items are **not deleted**: they stay in `data
 `active: false` and `archived: "v1-uploaded-list"`, hidden from staff and from Manage items.
 Items the owner added by hand stay as they are. To bring the list back, open
 **Admin portal → Manage items → Archived: the version 1.0 item list → Bring back**
-(or `POST /api/admin/items/restore-archive`). The tests run with `KEEP_V1_ITEMS=1`.
+(or `POST /api/admin/items/restore-archive`).
+
+The two restaurants (CB and KCE) were archived the same way: they moved to
+`archivedRestaurants` in `data.json`, with all their boards, sent lists, spend and activity.
+The app now runs as one place with no restaurant anywhere in the staff app or the Admin portal
+(internally a single board with the id `board`, so the staff app is at `/board`; old `/cb` and
+`/kce` links open it). Every feature works as before. Bringing CB and KCE back means moving them
+from `archivedRestaurants` to `restaurants` in `data.json`; the restaurant switch and labels
+come back on their own when there is more than one.
+
+The tests run with `KEEP_V1=1`, which keeps the version 1.0 setup (CB, KCE and the item list).

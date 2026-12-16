@@ -166,7 +166,7 @@
   }
   const wide = matchMedia('(min-width: 1000px)');
 
-  // Which restaurant: from Okta groups, the address (/cb, /kce), or what this phone chose last time.
+  // Which board: the only one, or (with several restaurants) from Okta groups, the address or the last choice.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
@@ -597,7 +597,7 @@
       $('sheetTitle').textContent = (phoneView ? 'Saved list' : '🧺 Board') + n;
       $('sheetWeek').replaceChildren(
         !phoneView && view === 'saved' ? el('button', { className: 'chip board-back', textContent: '← Add items', onclick: () => showView('order') }) : '',
-        phoneView ? el('div', { className: 'saved-how' }, `Everyone at ${RNAME} adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone at the restaurant shares this board',
+        phoneView ? el('div', { className: 'saved-how' }, `Everyone adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone shares this board',
         el('div', { className: 'saved-when' }, '⏰ ' + scheduleText()),
         board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
       $('submitBtn').textContent = phoneView ? 'Send the saved list now' : 'Send board to the owner';
@@ -711,7 +711,7 @@
         el('h2', { textContent: 'About this app' }),
         ...paras(a.app),
         el('ul', { className: 'about-list' },
-          el('li', { textContent: '📝 One shared board per restaurant, instead of the kitchen whiteboard' }),
+          el('li', { textContent: '📝 One shared board, instead of the kitchen whiteboard' }),
           el('li', { textContent: '📅 Sent to the owner automatically on order day' }),
           el('li', { textContent: '📋 Every sent list kept, can be changed for an hour after sending, and shared on WhatsApp' }),
           el('li', { textContent: '📱 Made for phones first' })),
@@ -958,7 +958,7 @@
     const box = $('history');
     const back = el('button', { className: 'chip', textContent: '← Back to the board', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
     const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 Sent lists' }),
-      el('p', { className: 'muted', textContent: 'Everything sent to the owner for this restaurant, newest first. Tap a list to open it.' }));
+      el('p', { className: 'muted', textContent: 'Everything sent to the owner, newest first. Tap a list to open it.' }));
     if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: 'Nothing has been sent yet.' }))); return; }
     const rows = myLists.map((l) => {
       // A sent list can be changed (or deleted) for an hour after sending, while its week is on.
@@ -1026,7 +1026,7 @@
   // ---------- WhatsApp ----------
   /** A sent list as a WhatsApp message, grouped by category. */
   function waText(l) {
-    const out = [`*${RNAME} order* – week of ${fmtWeek(l.week)}`, `Sent by ${l.employee}, ${fmtWhen(l.submittedAt)}`];
+    const out = [`*${document.body.dataset.places === '1' ? 'Order' : RNAME + ' order'}* – week of ${fmtWeek(l.week)}`, `Sent by ${l.employee}, ${fmtWhen(l.submittedAt)}`];
     const order = new Map(catalog.map((i, n) => [i.id, n]));
     const items = [...l.items].sort((a, b) => (order.get(a.itemId) ?? 1e9) - (order.get(b.itemId) ?? 1e9));
     let cat = null;
@@ -1084,7 +1084,7 @@
   function showPicker(restaurants, message) {
     document.body.classList.add('picking');
     $('order').classList.add('hidden');
-    $('title').textContent = message ? 'No restaurant' : 'Which restaurant are you at?';
+    $('title').textContent = message ? 'No access yet' : 'Which restaurant are you at?';
     $('weekLabel').textContent = 'Weekly order';
     const box = $('picker'); box.classList.remove('hidden');
     if (message) box.append(el('div', { className: 'banner', textContent: message }));
@@ -1111,17 +1111,24 @@
     }
     // With Okta groups, staff only see their own restaurant(s).
     const allowed = me.user?.restaurants ? restaurants.filter(r => me.user.restaurants.includes(r.id)) : restaurants;
-    if (!allowed.length) return showPicker([], `Your Okta account (${me.user.email}) isn't in a restaurant group yet. Ask the owner to add you.`);
+    if (!allowed.length) return showPicker([], `Your Okta account (${me.user.email}) hasn't been given access yet. Ask the owner to add you.`);
     const saved = localStorage.getItem('supply-restaurant');
-    const rest = allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || (allowed.length === 1 ? allowed[0] : null);
+    const rest = allowed.length === 1 ? allowed[0] : allowed.find(r => r.id === PATH_RID) || (!PICK && allowed.find(r => r.id === saved)) || null;
     if (!rest) { location.replace('/'); return; } // the home page lets them pick
     RID = rest.id; RNAME = rest.name; WEEK_KEY = 'supply-week-' + RID;
     localStorage.setItem('supply-restaurant', RID);
     history.replaceState({ view: 'order' }, '', '/' + RID);
-    $('mono').textContent = rest.name;
-    $('title').textContent = `${rest.name}: what do we need?`;
-    document.title = rest.name + ' – order for next week';
-    if (allowed.length > 1) $('changeLink').append(el('a', { href: '/', textContent: 'Change restaurant' }));
+    // One place (the new model): no restaurant names anywhere. Several (version 1.0 data): as before.
+    if (allowed.length > 1) {
+      $('mono').textContent = rest.name;
+      $('title').textContent = `${rest.name}: what do we need?`;
+      document.title = rest.name + ' – order for next week';
+      $('changeLink').append(el('a', { href: '/', textContent: 'Change restaurant' }));
+    } else {
+      document.body.dataset.places = '1';
+      $('title').textContent = 'What do we need?';
+      document.title = 'Order for next week';
+    }
     if (me.user) {
       // Signed in (account or Okta): the name comes from the account and can't be changed here.
       $('employee').value = me.user.name;
@@ -1208,7 +1215,7 @@
       if (editing) return toast('Save or cancel the list you are editing first');
       if (!Object.keys(cart).length) return toast('The board is already empty');
       if (!myName()) return askName();
-      if (!confirm('Clear the whole board? This removes it for everyone at this restaurant.')) return;
+      if (!confirm('Clear the whole board? This removes it for everyone.')) return;
       pending.clear(); noteDirty = false;
       try { applyBoard(await api('/api/board', { method: 'POST', body: JSON.stringify({ restaurant: RID, week, employee: myName(), code: $('code').value.trim(), clear: true }) }), true); toast('Board cleared'); }
       catch (e) { toast(e.message); }

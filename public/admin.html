@@ -32,11 +32,11 @@
     <div class="hero-bg" aria-hidden="true"><span>📊</span><span>🧾</span><span>💰</span><span>📅</span><span>🛒</span><span>📦</span><span>💬</span><span>✅</span></div>
     <div class="hero-in">
       <div class="hero-copy">
-        <p class="eyebrow">CB &amp; KCE · Admin portal</p>
+        <p class="eyebrow">Admin portal</p>
         <h1>Everything behind the board,<br><span class="rot" id="rot">in one place.</span></h1>
         <p class="lead">One combined shopping list from both kitchens, what you spend each week, and the settings that keep orders arriving on time.</p>
         <div class="peek">
-          <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Both restaurants, combined and tickable</small></div>
+          <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Combined and tickable</small></div>
           <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
           <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, set prices</small></div>
           <div class="peek-tile"><span>📅</span><b>Order day</b><small>Auto-send time &amp; WhatsApp</small></div>
@@ -106,8 +106,8 @@
     <button type="button" class="adm-open no-print" id="sideOpen" aria-controls="mainTabs" aria-expanded="false"><span class="adm-burger" aria-hidden="true">☰</span><span id="sideCurrent">🛒 Shopping list</span><span class="adm-more">Menu</span></button>
 
     <div class="card no-print">
-      <label>Restaurant</label>
-      <div class="tabs" id="viewBtns" style="margin-bottom:10px"></div>
+      <div id="viewPick"><label>Restaurant</label>
+      <div class="tabs" id="viewBtns" style="margin-bottom:10px"></div></div>
       <div class="row">
         <div>
           <label for="weekSel">Week</label>
@@ -144,7 +144,7 @@
     <section id="tab-delivery" class="hidden">
       <div class="card">
         <h2 style="margin:0 0 4px">📦 Delivery check</h2>
-        <p class="muted" style="margin:0">When the order arrives, mark each item. Anything <b>missing</b> or <b>short</b> is added to that restaurant's next order board automatically, so nobody has to remember it.</p>
+        <p class="muted" style="margin:0">When the order arrives, mark each item. Anything <b>missing</b> or <b>short</b> is added to the next order board automatically, so nobody has to remember it.</p>
       </div>
       <div id="deliveryBox"></div>
     </section>
@@ -173,7 +173,7 @@
           <input id="actSearch" type="search" placeholder="Search an item or a name…" style="min-width:180px">
           <select id="actWho" class="shrink" style="width:auto"><option value="">Everyone</option></select>
         </div>
-        <p class="muted" style="margin:8px 0 0">Who added, changed or removed what, and when. Restaurant filter at the top.</p>
+        <p class="muted" style="margin:8px 0 0">Who added, changed or removed what, and when.</p>
       </div>
       <div class="card" id="activityBox"></div>
     </section>
@@ -193,8 +193,8 @@
           <input id="newCat" placeholder="Category" list="catList" style="min-width:140px">
         </div>
         <div class="row" style="margin-top:8px;flex-wrap:wrap">
-          <span class="shrink muted">For:</span>
-          <span id="newFor" class="shrink row" style="gap:14px"></span>
+          <span id="newForRow" class="shrink row" style="gap:8px"><span class="shrink muted">For:</span>
+          <span id="newFor" class="shrink row" style="gap:14px"></span></span>
           <span></span>
           <button class="primary shrink" id="addItemBtn">Add</button>
         </div>
@@ -261,8 +261,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-  /** Coloured restaurant label, e.g. CB / KCE */
-  const badge = (id, text) => el('span', { className: 'rbadge r-' + id, textContent: text ?? rName(id) });
+  /** Coloured restaurant label (only when there are several restaurants) */
+  const badge = (id, text) => single() ? (text != null ? el('span', { textContent: text }) : null) : el('span', { className: 'rbadge r-' + id, textContent: text ?? rName(id) });
+  // The new model runs as one place: then nothing about restaurants is shown anywhere.
+  const single = () => restaurants.length <= 1;
+  const pre = (r) => single() ? '' : `${pre(r)}`;
   /** Animate a number counting up to its new value. */
   function countTo(node, to, suffix = '') {
     const from = Number(node.dataset.v || 0); node.dataset.v = to;
@@ -294,6 +297,7 @@
   const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
   const isAll = () => view === 'all';
   const viewName = () => isAll() ? 'Both restaurants' : rName(view);
+  const labelCell = (id) => single() ? [] : [el('b', {}, badge(id))];
 
   function toast(msg) { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
   async function api(path, opts = {}) {
@@ -340,10 +344,10 @@
   FX.typewriter($('rot'), ['in one place.', 'for both kitchens.', 'one PIN away.']);
   FX.parallax(document.querySelector('.lock .hero-bg'));
   FX.bubbles($('authWrap'), [
-    ['🛒', 'KCE list arrived', '14 items · from the saved list'],
+    ['🛒', 'Kitchen list arrived', '14 items · from the saved list'],
     ['💰', 'This week so far', 'estimated spend updated'],
     ['📅', 'Order day set', 'Thursday 6:00 pm · sends itself'],
-    ['👥', 'New staff account', 'Asha joined CB'],
+    ['👥', 'New staff account', 'Asha joined the team'],
     ['💬', 'WhatsApp ready', 'one tap to share the list'],
   ]);
   $('logoutBtn').addEventListener('click', () => {
@@ -394,13 +398,15 @@
   // ---- restaurant switch: CB | KCE | Both ----
   function renderViewBtns() {
     if (view !== 'all' && !restaurants.some(r => r.id === view)) view = 'all';
+    if (single() && restaurants.length) view = restaurants[0].id;
+    $('viewPick').classList.toggle('hidden', single());
     const opts = [...restaurants.map(r => [r.id, r.name]), ['all', 'Both combined']];
     $('viewBtns').replaceChildren(...opts.map(([id, name]) => {
       const b = el('button', { textContent: name, className: 'r-' + id + (id === view ? ' active' : '') });
       b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().then(() => tab === 'spend' ? loadSpend() : tab === 'activity' ? loadActivity() : null).catch(e => toast(e.message)); });
       return b;
     }));
-    document.querySelector('header.top h1').textContent = 'Weekly shopping list · ' + viewName();
+    document.querySelector('header.top h1').textContent = single() ? 'Weekly shopping list' : 'Weekly shopping list · ' + viewName();
   }
 
   async function loadWeeks() {
@@ -435,7 +441,7 @@
   function renderList() {
     const { rows, submissions } = summary;
     const split = isAll();
-    $('printTitle').textContent = `${viewName()}: shopping list, week of ${fmtWeek(summary.week)}`;
+    $('printTitle').textContent = `${single() ? 'Shopping list' : viewName() + ': shopping list'}, week of ${fmtWeek(summary.week)}`;
     const bought = rows.filter(r => r.purchased).length;
     countTo($('stItems'), rows.length);
     countTo($('stPeople'), submissions.length);
@@ -445,7 +451,7 @@
     $('stSpendLbl').textContent = summary.unpriced ? `estimated spend (${summary.unpriced} without a price)` : 'estimated spend';
     renderPaid();
     const box = $('listBox');
-    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet for ${viewName()} this week. Share the staff link (see "Order day & links").` })); return; }
+    if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet${single() ? '' : ' for ' + viewName()} this week. Share the staff link (see "Order day & links").` })); return; }
     const hide = $('hideBought').checked;
     const cols = 6 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
@@ -478,7 +484,7 @@
         ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
         el('td', { className: 'price-cell' }, moneyInput(r.price, `Price of one ${r.name}`, async (price) => {
           await api('/api/admin/price', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, price }) });
-          toast(price == null ? 'Price removed' : `${r.name}: ${fmtMoney(price)} each`); await loadSummary();
+          toast(price == null ? 'Price removed' : `${pre(r)}${fmtMoney(price)} each`); await loadSummary();
         }), el('small', { className: 'muted', textContent: 'each' })),
         el('td', { className: 'qty', textContent: fmtMoney(r.cost) }),
         el('td', {}, who)));
@@ -502,7 +508,7 @@
   }
   /** One supplier's part of the list, as text to send them. */
   function supplierText(sid) {
-    const lines = [`Order from ${viewName()}, week of ${fmtWeek(summary.week)}`, ''];
+    const lines = [`Order${single() ? '' : ' from ' + viewName()}, week of ${fmtWeek(summary.week)}`, ''];
     for (const r of summary.rows) if (!r.purchased && (supName(r.supplierId) ? r.supplierId : '') === sid) lines.push(`- ${r.name}: ${fmtQty(r.total)}`);
     return lines.join('\n');
   }
@@ -540,8 +546,8 @@
       const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: rid, week: summary.week, key: r.key, status, got }) });
       summary.delivery[rid] = res.delivery;
       renderDelivery();
-      if (res.carried) toast(`${fmtQty(res.carried)} × ${r.name} added to ${rName(rid)}'s next order`);
-      else if (status === 'ok') toast(`${r.name}: arrived`);
+      if (res.carried) toast(`${fmtQty(res.carried)} × ${r.name} added to ${single() ? 'the' : rName(rid) + "'s"} next order`);
+      else if (status === 'ok') toast(`${pre(r)}arrived`);
       else if (!status) toast('Cleared');
     } catch (e) { toast(e.message); }
   }
@@ -622,10 +628,10 @@
     const rs = summary.restaurants;
     $('paidBox').replaceChildren(el('h3', { textContent: '💵 Actually paid this week', style: 'margin:0 0 4px;font-size:1rem' }),
       el('p', { className: 'muted', style: 'margin:0 0 10px', textContent: 'Optional: enter the total from the receipts, to compare with the estimate in "Weekly spend".' }),
-      ...rs.map(x => el('div', { className: 'row', style: 'max-width:420px;margin-bottom:6px;align-items:center' }, el('span', { className: 'shrink', style: 'width:60px' }, badge(x.id)),
-        moneyInput(summary.actual?.[x.id], `${x.name} paid this week`, async (amount) => {
+      ...rs.map(x => el('div', { className: 'row', style: 'max-width:420px;margin-bottom:6px;align-items:center' }, single() ? null : el('span', { className: 'shrink', style: 'width:60px' }, badge(x.id)),
+        moneyInput(summary.actual?.[x.id], single() ? 'Paid this week' : `${x.name} paid this week`, async (amount) => {
           await api('/api/admin/spend', { method: 'POST', body: JSON.stringify({ restaurant: x.id, week: summary.week, amount }) });
-          summary.actual[x.id] = amount; toast(amount == null ? 'Removed' : `${x.name}: ${fmtMoney(amount)} paid`);
+          summary.actual[x.id] = amount; toast(amount == null ? 'Removed' : `${pre(x)}${fmtMoney(amount)} paid`);
         }))));
   }
 
@@ -650,7 +656,7 @@
     const totEst = weeks.reduce((t, w) => t + (sum(w.estimated) || 0), 0), totAct = weeks.reduce((t, w) => t + (sum(w.actual) || 0), 0);
     const last4 = weeks.slice(0, 4).map(w => sum(w.actual) ?? sum(w.estimated)).filter(x => x != null);
     box.replaceChildren(
-      el('h3', { textContent: `Weekly spend · ${viewName()}`, style: 'margin:0 0 4px' }),
+      el('h3', { textContent: single() ? 'Weekly spend' : `Weekly spend · ${viewName()}`, style: 'margin:0 0 4px' }),
       el('p', { className: 'muted', style: 'margin:0 0 10px', textContent: 'Estimated = quantity × price for each item on that week\'s list. Actually paid = what you entered from the receipts. Set prices on the shopping list or under "Manage items".' }),
       el('div', { className: 'stats' },
         el('div', { className: 'stat' }, el('b', { textContent: last4.length ? fmtMoney(last4.reduce((a, b) => a + b, 0) / last4.length) : '–' }), el('span', { textContent: 'average per week (last 4)' })),
@@ -661,14 +667,14 @@
       el('button', { textContent: '⬇ Download Excel/CSV', style: 'margin-top:10px', onclick: () => {
         const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
         const out = [head.map(q).join(','), ...weeks.map(w => { const est = sum(w.estimated), act = sum(w.actual); return [w.week, ...(split ? rs.map(r => w.estimated[r.id] ?? '') : []), est ?? '', act ?? '', est != null && act != null ? (act - est).toFixed(2) : ''].map(q).join(','); })];
-        const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: `weekly-spend-${view}.csv` });
+        const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: single() ? 'weekly-spend.csv' : `weekly-spend-${view}.csv` });
         document.body.append(a); a.click(); a.remove();
       } }));
   }
 
   function listText() {
     const split = isAll();
-    const lines = [`${viewName()}: shopping list, week of ${fmtWeek(summary.week)}`];
+    const lines = [`${single() ? 'Shopping list' : viewName() + ': shopping list'}, week of ${fmtWeek(summary.week)}`];
     let cat = null;
     for (const r of summary.rows) {
       if (r.purchased) continue;
@@ -696,11 +702,11 @@
   // ---- People ----
   function renderPeople() {
     const box = $('peopleBox');
-    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card muted', textContent: `Nobody from ${viewName()} has sent a list for this week yet.` })); return; }
+    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card muted', textContent: `Nobody${single() ? '' : ' from ' + viewName()} has sent a list for this week yet.` })); return; }
     box.replaceChildren(...summary.submissions.map(s => {
       const del = el('button', { className: 'danger shrink', textContent: 'Delete' });
       del.addEventListener('click', async () => {
-        if (!confirm(`Delete ${s.employee}'s ${rName(s.restaurant)} list for this week?`)) return;
+        if (!confirm(`Delete ${s.employee}'s ${single() ? '' : rName(s.restaurant) + ' '}list for this week?`)) return;
         try { await api('/api/admin/submissions/' + s.id, { method: 'DELETE' }); toast('Deleted'); await loadWeeks(); } catch (e) { toast(e.message); }
       });
       return el('div', { className: 'card' },
@@ -713,6 +719,7 @@
 
   // ---- Items (one shared list; tick which restaurants use each item) ----
   function renderNewFor() {
+    $('newForRow').classList.toggle('hidden', single()); $('itemFilter').classList.toggle('hidden', single());
     $('newFor').replaceChildren(...restaurants.map(r => el('label', { className: 'row shrink', style: 'gap:6px;margin:0;color:var(--ink)' },
       el('input', { type: 'checkbox', className: 'check newFor', value: r.id, checked: true, style: 'width:auto' }), r.name)));
     $('itemFilter').replaceChildren(el('option', { value: '', textContent: 'All items' }),
@@ -736,7 +743,7 @@
         inp.addEventListener('change', () => save({ [key]: inp.value }, () => { inp.value = it[key]; }));
         return inp;
       };
-      const ticks = restaurants.map(r => {
+      const ticks = single() ? [] : restaurants.map(r => {
         const c = el('input', { type: 'checkbox', className: 'check', checked: it.restaurants.includes(r.id), ariaLabel: `${r.name} uses ${it.name}` });
         c.addEventListener('change', () => {
           const next = restaurants.filter(x => x.id === r.id ? c.checked : it.restaurants.includes(x.id)).map(x => x.id);
@@ -746,7 +753,7 @@
       });
       const rm = el('button', { className: 'danger', textContent: 'Remove' });
       rm.addEventListener('click', async () => {
-        if (!confirm(`Remove "${it.name}" for every restaurant?`)) return;
+        if (!confirm(single() ? `Remove "${it.name}"?` : `Remove "${it.name}" for every restaurant?`)) return;
         try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
       });
       const price = moneyInput(it.price, 'Price of one ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
@@ -755,10 +762,10 @@
       sup.addEventListener('change', () => save({ supplierId: sup.value || null }, () => { sup.value = it.supplierId || ''; }).then(loadSuppliers));
       tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), el('td', { style: 'min-width:120px' }, sup), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
-    const counts = restaurants.map(r => `${r.name}: ${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
-    $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
+    const counts = restaurants.map(r => `${pre(r)}${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
+    $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: single() ? `${items.length} item${items.length === 1 ? '' : 's'}. Changes save automatically.` : `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
       el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }), el('th', { textContent: 'Supplier' }),
-        ...restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' })), el('th'))), tbody));
+        ...(single() ? [] : restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' }))), el('th'))), tbody));
   }
 
   // ---- Order day: when each board is sent automatically ----
@@ -776,13 +783,13 @@
       const saveBtn = el('button', { className: 'primary', textContent: 'Save' });
       saveBtn.addEventListener('click', async () => {
         const v = day.value === '' ? null : { day: Number(day.value), time: time.value || '20:00', tz };
-        try { await api('/api/admin/order-days', { method: 'PUT', body: JSON.stringify({ [r.id]: v }) }); toast(v ? `${r.name}: sent every ${DAYS[v.day]} at ${time.value}` : `${r.name}: no automatic sending`); }
+        try { await api('/api/admin/order-days', { method: 'PUT', body: JSON.stringify({ [r.id]: v }) }); toast(v ? `${pre(r)}sent every ${DAYS[v.day]} at ${time.value}` : `${pre(r)}no automatic sending`); }
         catch (e) { toast(e.message); }
       });
-      return el('div', { className: 'od-row' }, el('b', {}, badge(r.id)), day, time, saveBtn);
+      return el('div', { className: 'od-row', style: single() ? 'grid-template-columns:1fr 120px auto' : '' }, ...labelCell(r.id), day, time, saveBtn);
     });
     $('orderDayBox').replaceChildren(el('h3', { textContent: '🗓 Order day', style: 'margin:0 0 4px' }),
-      el('p', { className: 'muted', textContent: `Staff add things to their restaurant's board during the week. On order day, at this time, the board is sent to you automatically (if staff haven't sent it already). Time zone: ${tz}.` }),
+      el('p', { className: 'muted', textContent: `Staff add things to the board during the week. On order day, at this time, the board is sent to you automatically (if staff haven't sent it already). Time zone: ${tz}.` }),
       ...rows,
       el('h3', { textContent: '💬 WhatsApp', style: 'margin:18px 0 4px' }),
       el('p', { className: 'muted', textContent: "After sending the board, staff can also send the list on WhatsApp. Enter your WhatsApp number (with country code) and it opens straight to your chat; leave it empty and staff pick the chat themselves." }),
@@ -790,10 +797,10 @@
         const inp = el('input', { type: 'tel', placeholder: 'e.g. +1 555 123 4567', value: whatsapp?.[r.id] ? '+' + whatsapp[r.id] : '', ariaLabel: r.name + ' WhatsApp number' });
         const b = el('button', { className: 'primary', textContent: 'Save' });
         b.addEventListener('click', async () => {
-          try { await api('/api/admin/whatsapp', { method: 'PUT', body: JSON.stringify({ [r.id]: inp.value }) }); toast(inp.value.trim() ? `${r.name}: WhatsApp number saved` : `${r.name}: staff pick the chat`); }
+          try { await api('/api/admin/whatsapp', { method: 'PUT', body: JSON.stringify({ [r.id]: inp.value }) }); toast(inp.value.trim() ? `${pre(r)}WhatsApp number saved` : `${pre(r)}staff pick the chat`); }
           catch (e) { toast(e.message); }
         });
-        return el('div', { className: 'od-row', style: 'grid-template-columns:70px 1fr auto' }, el('b', {}, badge(r.id)), inp, b);
+        return el('div', { className: 'od-row', style: `grid-template-columns:${single() ? '' : '70px '}1fr auto` }, ...labelCell(r.id), inp, b);
       }),
       el('div', { id: 'reminderBox' }));
     renderReminders(orderDays).catch(e => toast(e.message));
@@ -816,11 +823,11 @@
     const subs = summary?.submissions || [];
     const week = $('weekSel').value;
     if (!subs.length) return toast('There is no list to clear for this week');
-    const where = isAll() ? 'CB and KCE' : rName(view);
+    const where = single() ? 'this week\'s' : isAll() ? restaurants.map(r => r.name).join(' and ') : rName(view);
     const people = [...new Set(subs.map(s => s.employee))];
     const items = subs.reduce((t, s) => t + s.items.length, 0);
     const ok = await confirmBox({
-      title: `Clear the ${where} list?`,
+      title: single() ? 'Clear this week\'s list?' : `Clear the ${where} list?`,
       body: el('div', {},
         el('p', { textContent: `This removes ${subs.length} list${subs.length === 1 ? '' : 's'} sent for the week of ${fmtWeek(week)} (${items} item line${items === 1 ? '' : 's'}):` }),
         el('ul', {}, ...people.map(p => el('li', { textContent: p }))),
@@ -852,7 +859,7 @@
       sel.value = reminders[r.id] ? String(reminders[r.id]) : '';
       sel.disabled = !orderDays[r.id];
       sel.addEventListener('change', async () => {
-        try { await api('/api/admin/reminders', { method: 'PUT', body: JSON.stringify({ [r.id]: sel.value ? Number(sel.value) : null }) }); toast(sel.value ? `${r.name}: staff are reminded ${sel.value} hours before` : `${r.name}: no reminder`); }
+        try { await api('/api/admin/reminders', { method: 'PUT', body: JSON.stringify({ [r.id]: sel.value ? Number(sel.value) : null }) }); toast(sel.value ? `${pre(r)}staff are reminded ${sel.value} hours before` : `${pre(r)}no reminder`); }
         catch (e) { toast(e.message); }
       });
       const n = phones[r.id] || 0;
@@ -861,7 +868,7 @@
         try { const x = await api('/api/admin/reminders/test', { method: 'POST', body: JSON.stringify({ restaurant: r.id }) }); toast(`Sent to ${x.sent} phone${x.sent === 1 ? '' : 's'}${x.failed ? ` (${x.failed} could not be reached)` : ''}`); }
         catch (e) { toast(e.message); }
       });
-      return el('div', { className: 'od-row', style: 'grid-template-columns:70px 1fr auto auto;align-items:center' }, el('b', {}, badge(r.id)), sel,
+      return el('div', { className: 'od-row', style: `grid-template-columns:${single() ? '' : '70px '}1fr auto auto;align-items:center` }, ...labelCell(r.id), sel,
         el('span', { className: 'muted', style: 'white-space:nowrap', textContent: orderDays[r.id] ? `📱 ${n} phone${n === 1 ? '' : 's'}` : 'Set an order day first' }), test);
     });
     $('reminderBox').replaceChildren(el('h3', { textContent: '⏰ Remind staff before order day', style: 'margin:18px 0 4px' }),
@@ -890,7 +897,7 @@
     if (!report.weeks.length) { box.replaceChildren(el('div', { className: 'card' }, el('p', { className: 'muted', style: 'margin:0', textContent: `Nothing was ordered in ${monthName(report.month)}.` }))); return; }
     const total = (k) => R.reduce((t, r) => t + (r[k] || 0), 0);
     const tiles = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card rep-tile' },
-      el('div', { className: 'rep-tile-head' }, badge(r.id), el('b', { textContent: r.name })),
+      single() ? null : el('div', { className: 'rep-tile-head' }, badge(r.id), el('b', { textContent: r.name })),
       el('div', { className: 'rep-big', textContent: fmtMoney(r.estimated) }), el('div', { className: 'muted' }, 'estimated spend ', change(r.estimated, prev[r.id]?.estimated)),
       el('dl', { className: 'rep-dl' },
         el('dt', { textContent: 'Paid (receipts)' }), el('dd', { textContent: r.paid == null ? 'not entered' : fmtMoney(r.paid) }),
@@ -904,14 +911,14 @@
     const catTotal = (name) => R.reduce((t, r) => t + (catOf(r, name)?.cost || 0), 0);
     cats.sort((a, b) => catTotal(b) - catTotal(a));
     const maxCat = Math.max(1, ...cats.map(catTotal));
-    const catTable = el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Category' }), ...R.map(r => el('th', { className: 'qty' }, badge(r.id))), el('th', { className: 'qty', textContent: 'Total' }), el('th', { textContent: '' }))),
+    const catTable = el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Category' }), ...(single() ? [] : R.map(r => el('th', { className: 'qty' }, badge(r.id)))), el('th', { className: 'qty', textContent: 'Total' }), el('th', { textContent: '' }))),
       el('tbody', {}, ...cats.map(name => el('tr', {}, el('td', { textContent: name }),
-        ...R.map(r => { const c = catOf(r, name); return el('td', { className: 'qty', textContent: c ? (c.cost ? fmtMoney(c.cost) : `${fmtQty(c.qty)} items`) : '–' }); }),
+        ...(single() ? [] : R.map(r => { const c = catOf(r, name); return el('td', { className: 'qty', textContent: c ? (c.cost ? fmtMoney(c.cost) : `${fmtQty(c.qty)} items`) : '–' }); })),
         el('td', { className: 'qty', textContent: fmtMoney(catTotal(name)) }),
         el('td', { style: 'width:30%' }, el('div', { className: 'rep-bar' }, el('i', { style: `width:${(catTotal(name) / maxCat * 100).toFixed(1)}%` })))))),
-      el('tfoot', {}, el('tr', {}, el('td', { textContent: 'Total', style: 'font-weight:700' }), ...R.map(r => el('td', { className: 'qty', textContent: fmtMoney(r.estimated) })), el('td', { className: 'qty', textContent: fmtMoney(total('estimated')) }), el('td'))));
+      el('tfoot', {}, el('tr', {}, el('td', { textContent: 'Total', style: 'font-weight:700' }), ...(single() ? [] : R.map(r => el('td', { className: 'qty', textContent: fmtMoney(r.estimated) }))), el('td', { className: 'qty', textContent: fmtMoney(total('estimated')) }), el('td'))));
     const tops = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card' },
-      el('h3', { style: 'margin:0 0 8px;font-size:1rem' }, '🏆 Most ordered · ', badge(r.id)),
+      el('h3', { style: 'margin:0 0 8px;font-size:1rem' }, '🏆 Most ordered', ...(single() ? [] : [' · ', badge(r.id)])),
       r.top.length ? el('ol', { className: 'rep-top' }, ...r.top.map(t => el('li', {}, el('span', { textContent: t.name }), el('b', { textContent: fmtQty(t.qty) }), el('small', { className: 'muted', textContent: t.cost ? fmtMoney(t.cost) : '' })))) : el('p', { className: 'muted', textContent: 'Nothing ordered.' }))));
     box.replaceChildren(el('h2', { className: 'print-title', style: 'display:block;margin:4px 2px 10px', textContent: `Monthly report · ${monthName(report.month)}` }), tiles,
       el('div', { className: 'card' }, el('h3', { style: 'margin:0 0 8px;font-size:1rem', textContent: '🧾 Spend by category' }), el('div', { className: 'table-scroll' }, catTable),
@@ -926,7 +933,7 @@
     for (const [k, label] of [['estimated', 'Estimated spend'], ['paid', 'Paid (receipts)'], ['lists', 'Lists sent'], ['qty', 'Items ordered'], ['missing', 'Missing in deliveries'], ['short', 'Short in deliveries']]) out.push([label, ...R.map(r => r[k] ?? '')].map(q).join(','));
     out.push('', ['Category', ...R.map(r => r.name + ' spend'), ...R.map(r => r.name + ' quantity')].map(q).join(','));
     for (const name of [...new Set(R.flatMap(r => r.categories.map(c => c.name)))]) out.push([name, ...R.map(r => r.categories.find(c => c.name === name)?.cost ?? ''), ...R.map(r => r.categories.find(c => c.name === name)?.qty ?? '')].map(q).join(','));
-    for (const r of R) { out.push('', [`Most ordered: ${r.name}`, 'Quantity', 'Estimated cost'].map(q).join(',')); for (const t of r.top) out.push([t.name, t.qty, t.cost || ''].map(q).join(',')); }
+    for (const r of R) { out.push('', [single() ? 'Most ordered' : `Most ordered: ${r.name}`, 'Quantity', 'Estimated cost'].map(q).join(',')); for (const t of r.top) out.push([t.name, t.qty, t.cost || ''].map(q).join(',')); }
     const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: `monthly-report-${report.month}.csv` });
     document.body.append(a); a.click(); a.remove();
   }
@@ -996,10 +1003,10 @@
     const ssoGroups = me.sso;
     $('shareBox').replaceChildren(
       el('p', { textContent: ssoGroups
-        ? 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.'
-        : 'One link works for everyone: staff create an account (or sign in) on the home page, then tap their restaurant. You can also send each restaurant its own link.' }),
+        ? (single() ? 'Staff sign in with Okta and go straight to the board. One link works for everyone.' : 'Staff sign in with Okta and go straight to their restaurant, based on their Okta group. One link works for everyone.')
+        : single() ? 'One link works for everyone: staff create an account (or sign in) on the home page and go straight to the board.' : 'One link works for everyone: staff create an account (or sign in) on the home page, then tap their restaurant. You can also send each restaurant its own link.' }),
       linkRow('Link for all staff', location.origin + '/', 'Add things to the board here when they run low:'),
-      ...restaurants.map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Add things to the ${r.name} board here when they run low:`)),
+      ...(single() ? [] : restaurants).map(r => linkRow(`${r.name} only`, `${location.origin}/${r.id}`, `Add things to the ${r.name} board here when they run low:`)),
       el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
   }
 
@@ -1098,12 +1105,12 @@
   $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });
   $('waBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(listText()), '_blank', 'noopener'));
   $('csvBtn').addEventListener('click', () => {
-    const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: `shopping-list-${view}-${summary.week}.csv` });
+    const a = el('a', { href: URL.createObjectURL(new Blob([csv()], { type: 'text/csv' })), download: single() ? `shopping-list-${summary.week}.csv` : `shopping-list-${view}-${summary.week}.csv` });
     document.body.append(a); a.click(); a.remove();
   });
   $('archiveRestoreBtn').addEventListener('click', async () => {
     const ok = await confirmBox({ title: 'Bring back the version 1.0 item list?',
-      body: el('p', { textContent: 'Staff will see these items again in both restaurants. Items you have added since with the same name are left as they are.' }),
+      body: el('p', { textContent: 'Staff will see these items again. Items you have added since with the same name are left as they are.' }),
       ok: 'Yes, bring them back' });
     if (!ok) return;
     try { const r = await api('/api/admin/items/restore-archive', { method: 'POST', body: JSON.stringify({ archive: 'v1-uploaded-list' }) }); await loadItems(); toast(`Brought back ${r.restored} item${r.restored === 1 ? '' : 's'}`); }
