@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#9e1b32">
 <meta name="robots" content="noindex">
-<title>Admin console – weekly shopping list</title>
+<title>Admin console – inventory management</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
 </head>
@@ -33,8 +33,8 @@
     <div class="hero-in">
       <div class="hero-copy">
         <p class="eyebrow">Admin console</p>
-        <h1>Run your ordering<br><span class="rot" id="rot">from one place.</span></h1>
-        <p class="lead">Register your business, invite your staff with your business ID, and get one combined shopping list, weekly spend and the settings that keep orders arriving on time.</p>
+        <h1>Run your inventory<br><span class="rot" id="rot">from one place.</span></h1>
+        <p class="lead">Register your business, invite your staff with your business ID, and manage stock, suppliers, deliveries and spend in one place, with orders that go out on time.</p>
         <div class="peek">
           <div class="peek-tile"><span>🛒</span><b>Shopping list</b><small>Combined and tickable</small></div>
           <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
@@ -465,7 +465,7 @@
     signedOut(); toast('Signed out');
   }
 
-  FX.typewriter($('rot'), ['from one place.', 'with your whole team.', 'without the whiteboard.']);
+  FX.typewriter($('rot'), ['from one place.', 'with your whole team.', 'across every supplier.']);
   FX.parallax(document.querySelector('.lock .hero-bg'));
   FX.bubbles($('authWrap'), [
     ['🛒', 'Kitchen list arrived', '14 items · from the saved list'],

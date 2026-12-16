@@ -1,7 +1,7 @@
 {
   "name": "Supply List",
   "short_name": "Supply List",
-  "description": "The kitchen's shared weekly shopping list.",
+  "description": "Inventory management: one live stock list, orders by supplier, deliveries and spend.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fbf6f0",

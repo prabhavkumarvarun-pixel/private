@@ -1,6 +1,6 @@
-# Weekly Supply List for the Restaurant
+# Supply List: inventory management
 
-Staff pick what the restaurant needs for next week on their phone. The owner gets **one combined shopping list** automatically: no more collecting lists by hand.
+An inventory management system for restaurants and other businesses. Staff record low stock from any phone on **one live stock list**. On order day the owner gets the order automatically, sorted by category and supplier. The owner also tracks suppliers, deliveries, spend and every change from the **Admin console**.
 
 ## Version 2: businesses register in the admin console
 
@@ -57,7 +57,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 
 ## How it works
 
-**Staff**: one shared **board** per restaurant, in place of the kitchen whiteboard. Staff open the link on any phone; no app or account is needed.
+**Staff**: one shared stock list (the **board**) per business. Staff open the link on any phone; no app or account is needed.
 1. They type their name once, and the phone remembers it.
 2. During the week, when something runs low, they tap it (**+ / −**, searchable, grouped by category). It is saved straight away on the restaurant's board, and everyone at that restaurant sees the same board, including who added each item. They can add a note per item ("Amul brand", "large size"), add something that's not on the list, or leave a note for the owner.
 3. On **order day**, anyone taps **Send board to the owner**. If you set an order day and time (owner page → *Order day & links*), the board is also sent automatically then. Once sent, the board is cleared for what's needed next.

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Restaurant Supply List
+ * Supply List: inventory management
  * Staff pick what their restaurant needs for next week; the owner gets one
  * shopping list per restaurant, or both combined. No external dependencies:
  * Node's built-in http server and a JSON file for storage.
@@ -110,8 +110,9 @@ function catalogVersion() {
   for (const i of db.items) if (i.active) h.update(`${i.id}|${i.name}|${i.unit}|${i.category}|${i.restaurants.join(',')}\n`);
   return h.digest('hex').slice(0, 12);
 }
+const OLD_ABOUT_APP = 'Supply List replaces the kitchen whiteboard. Everyone adds what is running low to one shared board from their phone, and on order day the list goes to the owner automatically, sorted and ready for shopping. No more photos of the whiteboard, lost messages or forgotten items.';
 const DEFAULT_ABOUT = {
-  app: 'Supply List replaces the kitchen whiteboard. Everyone adds what is running low to one shared board from their phone, and on order day the list goes to the owner automatically, sorted and ready for shopping. No more photos of the whiteboard, lost messages or forgotten items.',
+  app: 'Supply List is inventory management for your business. Your team records what is running low from any phone on one live stock list, and on order day the order goes to the owner automatically, sorted by category and supplier. Deliveries, spend and every change are tracked, so nothing is forgotten or ordered twice.',
   contact: '',
 };
 
@@ -162,6 +163,8 @@ function migrate() {
   db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.activity ||= []; db.reminders ||= {}; db.reminded ||= {}; db.pushSubs ||= []; db.about ||= { ...DEFAULT_ABOUT };
   // The founder section was removed from the app: drop its stored details too.
   for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
+  // The old default About text (the kitchen whiteboard) becomes the inventory one, unless it was edited.
+  for (const a of [db.about, ...Object.values(db.aboutBy || {})]) if (a && a.app === OLD_ABOUT_APP) { a.app = DEFAULT_ABOUT.app; changed = true; }
   if (!Array.isArray(db.restaurants)) {
     const first = RESTAURANTS[0].id;
     const used = new Set(db.submissions.flatMap((s) => s.items.map((l) => l.itemId)));
@@ -503,8 +506,7 @@ function allowedRestaurants(user) {
 }
 
 // ---------- the board: one shared list per restaurant and week ----------
-// Staff add things during the week as they run out (like writing on the kitchen
-// whiteboard). On order day the board is sent to the owner, by a person or automatically.
+// Staff add things during the week as stock runs low. On order day the board is sent to the owner, by a person or automatically.
 const BOARD_KEY = 'board'; // employeeKey of a list that came from the board
 const boardId = (rid, week) => `${rid}:${week}`;
 const getBoard = (rid, week) => db.boards[boardId(rid, week)] || null;
