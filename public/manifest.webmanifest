@@ -4,7 +4,7 @@
   "description": "Inventory management: one live stock list, orders by supplier, deliveries and spend.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fbf6f0",
-  "theme_color": "#9e1b32",
+  "background_color": "#f5f5f4",
+  "theme_color": "#2f3437",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

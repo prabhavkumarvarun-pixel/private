@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#9e1b32">
+<meta name="theme-color" content="#2f3437">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
@@ -1043,7 +1043,7 @@
   const waButton = (l, label = '💬 Send on WhatsApp', style = '') => el('a', { className: 'wa-btn', href: waUrl(l), target: '_blank', rel: 'noopener', textContent: label, style });
 
   function celebrate(n, sentList) {
-    const colors = ['#9e1b32', '#e8891d', '#2e7d4f', '#f2c14e', '#1f6f78'];
+    const colors = ['#2f3437', '#8b9096', '#2e7d4f', '#c8c5c0', '#1f6f78'];
     const overlay = el('div', { className: 'done-overlay', role: 'dialog', ariaLabel: 'List sent' });
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       for (let i = 0; i < 70; i++) overlay.append(el('i', { className: 'confetti', style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-duration:${1.6 + Math.random() * 1.8}s;animation-delay:${Math.random() * .4}s;transform:rotate(${Math.random() * 360}deg)` }));
