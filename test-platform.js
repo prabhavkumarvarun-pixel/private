@@ -153,6 +153,63 @@ const { createServer } = require('./server');
     assert.strictEqual((await pcall('move', { id: ravi.id, businessCode: shop.code })).status, 200);
     assert.strictEqual((await pcall('password', { id: ravi.id, password: 'curry-leaves-9' })).status, 200);
 
+    // ---- one business: accounts, inventory, orders, suppliers, activity ----
+    assert.strictEqual((await call(`/api/platform/business/${shop.code}`, { cookie: shop.cookie })).status, 401, 'owners may not');
+    assert.strictEqual((await call('/api/platform/business/ZZZZ-ZZZZ', { cookie: pa })).status, 404);
+    // The owner adds an item and staff put it on the board, as usual.
+    await call('/api/admin/items', { method: 'POST', cookie: shop.cookie, body: { name: 'Basmati rice', category: 'Dry goods', price: '24.5' } });
+    r = await call(`/api/platform/business/${shop.code.toLowerCase().replace('-', '')}`, { cookie: pa });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    let d = r.body;
+    assert.deepStrictEqual([d.business.name, d.business.code, d.owner.name, d.owner.email], ['Corner Cafe', shop.code, 'Maya Rao', 'sam@example.com']);
+    assert.ok(d.business.createdAt && d.owner.createdAt);
+    assert.deepStrictEqual(d.staff.map((u) => u.username), ['ravi']);
+    assert.deepStrictEqual(d.items.map((i) => [i.name, i.category, i.price]), [['Basmati rice', 'Dry goods', 24.5]]);
+    assert.ok(Array.isArray(d.lists) && Array.isArray(d.suppliers) && d.board.week && Array.isArray(d.activity));
+    assert.ok(!/"(hash|salt|tokenVersion)"/.test(JSON.stringify(d)), 'no secrets');
+    const rice = d.items[0].id;
+    // Manage inventory.
+    const bz = (sub, method, body) => call(`/api/platform/business/${shop.code}${sub}`, { method, body, cookie: pa });
+    assert.strictEqual((await bz('/items', 'POST', { name: '' })).status, 400);
+    assert.strictEqual((await bz('/items', 'POST', { name: 'basmati RICE' })).status, 409);
+    assert.strictEqual((await bz('/items', 'POST', { name: 'Ghee', price: 'lots' })).status, 400);
+    r = await bz('/items', 'POST', { name: 'Ghee', category: 'Dairy', price: '9.99' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const ghee = r.body.item.id;
+    assert.strictEqual((await bz(`/items/${ghee}`, 'PUT', { name: 'Basmati rice' })).status, 409);
+    r = await bz(`/items/${ghee}`, 'PUT', { name: 'Desi ghee', price: '' });
+    assert.deepStrictEqual([r.status, r.body.item.name, r.body.item.price], [200, 'Desi ghee', undefined]);
+    // The owner and staff see the change.
+    let ownerItems = (await call('/api/admin/items', { cookie: shop.cookie })).body.items.map((i) => i.name).sort();
+    assert.deepStrictEqual(ownerItems, ['Basmati rice', 'Desi ghee']);
+    assert.strictEqual((await bz(`/items/${rice}`, 'DELETE')).status, 200);
+    ownerItems = (await call('/api/admin/items', { cookie: shop.cookie })).body.items.map((i) => i.name);
+    assert.deepStrictEqual(ownerItems, ['Desi ghee']);
+    assert.strictEqual((await bz(`/items/${rice}`, 'PUT', { name: 'x' })).status, 404, 'removed');
+    // Another business's item can't be reached through this one.
+    const bossItem = (await call('/api/admin/items', { method: 'POST', cookie: boss.cookie, body: { name: 'Boss salt', category: 'Dry goods' } })).body.item.id;
+    assert.strictEqual((await bz(`/items/${bossItem}`, 'DELETE')).status, 404);
+    // Manage accounts: add a staff account to this business.
+    r = await bz('/staff', 'POST', { name: 'Neha Shah', username: 'neha', password: 'curry-leaves-9' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.account.addedBy, 'Supply List support');
+    const nc = (await call('/api/account/login', { method: 'POST', body: { username: 'neha', password: 'curry-leaves-9' } })).cookie;
+    assert.deepStrictEqual((await call('/api/me', { cookie: nc })).body.user.restaurants, [shop.id]);
+    assert.strictEqual((await bz('/staff', 'POST', { name: 'Neha 2', username: 'neha', password: 'curry-leaves-9' })).status, 409);
+    // Everything is in the business's activity, and in the platform's activity.
+    d = (await call(`/api/platform/business/${shop.code}`, { cookie: pa })).body;
+    const types = d.activity.map((a) => a.type);
+    for (const t of ['item-added', 'item-changed', 'item-removed', 'staff-support']) assert.ok(types.includes(t), t);
+    assert.ok(d.activity.some((a) => a.type === 'item-changed' && /was “Ghee”/.test(a.changes)));
+    r = await call('/api/platform/activity', { cookie: pa });
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.body.activity.some((a) => a.business?.code === shop.code && a.type === 'item-removed'));
+    assert.ok(r.body.activity.some((a) => a.business?.code === boss.code && a.type === 'item-added'));
+    assert.strictEqual((await call('/api/platform/activity', { cookie: shop.cookie })).status, 401);
+    // Clean up for the rest of the test.
+    const nehaId = d.staff.find((u) => u.username === 'neha').id;
+    assert.strictEqual((await pcall('delete', { id: nehaId, confirm: 'neha' })).status, 200);
+
     // ---- backups ----
     r = await call('/api/platform/backups', { cookie: pa });
     assert.deepStrictEqual([r.status, r.body.where, r.body.keep.daily], [200, 'file', 14]);

@@ -844,8 +844,102 @@ async function platformStaff(action, body) {
   return [200, { ok: true }];
 }
 
+/** A business by its business ID (closed ones too): the platform can look at any. */
+const platformFind = (code) => { const n = owners.normCode(code); return n.length === 8 ? db.businesses.find((b) => owners.normCode(b.code) === n) || null : null; };
+const staffRow = (u) => ({ id: u.id, name: u.name || '', username: u.username, createdAt: u.createdAt || null, lastLoginAt: u.lastLoginAt || null, disabled: !!u.disabled, suspendedBy: u.disabled ? u.suspendedBy || null : null, addedBy: u.addedBy || null, test: !!u.test });
+/** Everything about one business: owner, staff, inventory, suppliers, sent lists, what's on the board, activity. */
+function platformBusinessDetail(b) {
+  const rid = b.id;
+  const o = db.owners.find((x) => x.id === b.ownerId) || db.owners.find((x) => x.businessId === rid);
+  const suppliers = db.suppliers.filter((x) => supplierIn(x, [rid]));
+  const supName = new Map(suppliers.map((x) => [x.id, x.name]));
+  const items = db.items.filter((i) => i.active && (i.restaurants || []).includes(rid))
+    .map((i) => ({ id: i.id, name: i.name, category: i.category || 'Other', price: i.price ?? null, supplier: supName.get(i.supplierId) || null }))
+    .sort((a, c) => a.category.localeCompare(c.category) || a.name.localeCompare(c.name));
+  const nameOf = new Map(db.items.map((i) => [i.id, i.name]));
+  const lists = db.submissions.filter((x) => x.restaurantId === rid).sort((a, c) => c.submittedAt.localeCompare(a.submittedAt)).slice(0, 200)
+    .map((x) => ({ id: x.id, week: x.week, by: x.employee, submittedAt: x.submittedAt, note: x.note || '', items: x.items.map((l) => ({ name: l.name || nameOf.get(l.itemId) || 'Item', qty: l.qty, note: l.note || '', by: l.by || '' })) }));
+  const week = orderWeekFor(rid) || nextWeekStart();
+  const board = getBoard(rid, week);
+  const staff = (db.users || []).filter((u) => u.businessId === rid && !(u.test && u.disabled)).map(staffRow).sort((a, c) => a.name.localeCompare(c.name));
+  return {
+    business: { id: rid, code: b.code, name: b.name, type: b.type, createdAt: b.createdAt || null, closed: !!b.closed, orderDay: db.orderDays[rid] || null },
+    owner: o ? { name: `${o.firstName} ${o.lastName}`, email: o.email, createdAt: o.createdAt || null, lastLoginAt: o.lastLoginAt || null } : null,
+    staff, items,
+    suppliers: suppliers.map((x) => ({ id: x.id, name: x.name, whatsapp: x.whatsapp || '', website: x.website || '', note: x.note || '', items: items.filter((i) => i.supplier === x.name).length })),
+    board: { week, lines: board ? Object.values(board.lines).map((l) => ({ name: l.name || nameOf.get(l.itemId) || 'Item', qty: l.qty, note: l.note || '', by: l.by || '' })) : [] },
+    lists,
+    activity: db.activity.filter((a) => a.rid === rid).slice(0, 300),
+  };
+}
+/** The platform looks after one business: add staff, add / change / remove items. Returns [status, body]. */
+async function platformBusiness(m, b, sub, body) {
+  const rid = b.id;
+  if (m === 'GET' && sub === '') return [200, platformBusinessDetail(b)];
+  if (m === 'POST' && sub === '/staff') {
+    const r = await accounts.addAccount({ name: body.name, username: body.username, password: body.password, businessId: rid, addedBy: SUPPORT });
+    if (r.error) return [r.status, { error: r.error }];
+    logActivity(rid, SUPPORT, 'staff-support', { what: 'added', staff: r.user.name });
+    save();
+    return [200, { account: r.user }];
+  }
+  const here = (i) => i.active && (i.restaurants || []).includes(rid);
+  if (m === 'POST' && sub === '/items') {
+    const name = cleanStr(body.name, 80), category = cleanStr(body.category, 60) || 'Other';
+    if (!name) return [400, { error: 'Item name is required' }];
+    if (db.items.some((i) => here(i) && sameName(i.name, name))) return [409, { error: 'That item already exists' }];
+    const price = cleanMoney(body.price);
+    if (price === undefined) return [400, { error: 'Enter a price, e.g. 12.50' }];
+    const item = { id: newId(), name, category, unit: '', restaurants: [rid], active: true, ...(price != null && { price }) };
+    db.items.push(item);
+    logActivity(rid, SUPPORT, 'item-added', { item: name });
+    save();
+    return [200, { item }];
+  }
+  const im = /^\/items\/([a-f0-9]+)$/.exec(sub);
+  if (im) {
+    const item = db.items.find((i) => i.id === im[1] && here(i));
+    if (!item) return [404, { error: 'That item is not in this business' }];
+    if (m === 'PUT') {
+      const before = { name: item.name, category: item.category, price: item.price ?? null };
+      const name = body.name !== undefined ? cleanStr(body.name, 80) : item.name;
+      if (!name) return [400, { error: 'Item name is required' }];
+      if (!sameName(name, item.name) && db.items.some((i) => i !== item && here(i) && sameName(i.name, name))) return [409, { error: 'Another item already has that name' }];
+      let price = item.price ?? null;
+      if (body.price !== undefined) { price = cleanMoney(body.price); if (price === undefined) return [400, { error: 'Enter a price, e.g. 12.50' }]; }
+      item.name = name;
+      if (body.category !== undefined) item.category = cleanStr(body.category, 60) || 'Other';
+      if (price == null) delete item.price; else item.price = price;
+      const changes = [before.name !== item.name && `was “${before.name}”`, before.category !== item.category && `category ${item.category}`, before.price !== (item.price ?? null) && `price ${item.price ?? 'none'}`].filter(Boolean).join(', ');
+      if (changes) logActivity(rid, SUPPORT, 'item-changed', { item: item.name, changes });
+      save();
+      return [200, { item }];
+    }
+    if (m === 'DELETE') {
+      item.active = false; // hidden, like the admin console does: old lists still show it
+      logActivity(rid, SUPPORT, 'item-removed', { item: item.name });
+      save();
+      return [200, { ok: true }];
+    }
+  }
+  return [404, { error: 'Not found' }];
+}
+
 async function platformApi(req, res, m, p, body) {
   if (m === 'GET' && p === '/api/platform/overview') return send(res, 200, platformOverview());
+  const bm = /^\/api\/platform\/business\/([A-Za-z0-9-]{8,9})(\/[\w/-]*)?$/.exec(p);
+  if (bm) {
+    const b = platformFind(bm[1]);
+    if (!b) return fail(res, 404, 'No business has that ID');
+    const [status, out] = await platformBusiness(m, b, bm[2] || '', body);
+    return send(res, status, out);
+  }
+  // Everything happening on the platform, newest first (each business's activity, together).
+  if (m === 'GET' && p === '/api/platform/activity') {
+    const biz = new Map(db.businesses.map((b) => [b.id, { name: b.name, code: b.code }]));
+    const limit = Math.min(1000, Math.max(1, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 300));
+    return send(res, 200, { activity: db.activity.slice(0, limit).map((a) => ({ ...a, business: biz.get(a.rid) || null })) });
+  }
   const sm = /^\/api\/platform\/staff\/(suspend|password|move|delete)$/.exec(p);
   if (m === 'POST' && sm) { const [status, out] = await platformStaff(sm[1], body); return send(res, status, out); }
   if (m === 'GET' && p === '/api/platform/backups') return send(res, 200, { backups: await backups.list(), keep: backups.KEEP, where: store.enabled ? 'database' : 'file' });

@@ -37,6 +37,38 @@
   a.btn:hover { border-color: var(--brand-2); }
   .err { color: var(--danger); font-size: .9rem; margin: 8px 0 0; } .err:empty { display: none; }
   dialog label { display: block; font-weight: 600; margin-top: 10px; } dialog input { margin-top: 6px; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f6f6f5; }
+  .open-btn { padding: 6px 12px; font-size: .88rem; white-space: nowrap; }
+  .back { margin: 0 0 10px; } .back a { color: var(--ink); font-weight: 600; text-decoration: none; }
+  .biz-card h2 { margin: 0 0 4px; font-size: 1.4rem; }
+  .biz-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin-top: 12px; }
+  .biz-meta div span { display: block; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+  .biz-meta div b { font-weight: 600; }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .opt { display: flex; gap: 12px; align-items: center; text-align: left; padding: 14px; border-radius: 14px; background: #fff; }
+  .opt .oi { font-size: 1.6rem; }
+  .opt b { display: block; font-size: 1rem; }
+  .opt small { color: var(--muted); font-size: .82rem; }
+  .opt.main { border-width: 1.5px; }
+  .opt.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .opt.on small { color: rgba(255,255,255,.75); }
+  .panel-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+  .panel-head h3 { margin: 0; font-size: 1.1rem; }
+  .owner-box { display: flex; gap: 14px; align-items: center; }
+  .owner-box .av { width: 44px; height: 44px; border-radius: 50%; background: #efefee; display: grid; place-items: center; font-weight: 800; }
+  tr.cat td { background: var(--bg); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+  details.list { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  details.list summary { cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+  details.list summary b { flex: 1 1 auto; }
+  details.list ul { margin: 8px 0 0; padding-left: 20px; }
+  .act { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .act:last-child { border-bottom: 0; }
+  .act .ai { width: 26px; text-align: center; flex: none; }
+  .act .at { flex: 1; min-width: 0; }
+  .act .when { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+  .act .biz { font-size: .8rem; color: var(--muted); }
+  .act .biz a { color: inherit; }
   .link-btn { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .small-btn { padding: 6px 12px; font-size: .88rem; }
   tr.off td { color: var(--muted); }
@@ -101,6 +133,7 @@
   </div>
 
   <div id="app" class="hidden">
+   <div id="home">
     <div class="stats">
       <div class="stat"><b id="tBiz">0</b><span>businesses</span></div>
       <div class="stat"><b id="tStaff">0</b><span>active staff accounts</span></div>
@@ -111,6 +144,7 @@
     <div class="tabs" role="tablist">
       <button class="active" data-tab="biz" role="tab" aria-selected="true">🏢 Businesses</button>
       <button data-tab="staff" role="tab" aria-selected="false">👥 Staff</button>
+      <button data-tab="activity" role="tab" aria-selected="false">📜 Activity</button>
       <button data-tab="backups" role="tab" aria-selected="false">💾 Backups</button>
     </div>
 
@@ -120,7 +154,7 @@
         <button id="bizCsv" type="button">⬇ Download CSV</button>
       </div>
       <div class="card tbl"><table>
-        <thead><tr><th>Business</th><th>Business ID</th><th>Owner</th><th class="n">Staff</th><th class="n">Items</th><th class="n">Lists</th><th>Registered</th><th>Last active</th></tr></thead>
+        <thead><tr><th>Business</th><th>Business ID</th><th>Owner</th><th>Registered</th><th class="n">Staff</th><th class="n">Items</th><th class="n">Lists</th><th>Last active</th><th></th></tr></thead>
         <tbody id="bizBody"></tbody>
       </table></div>
     </section>
@@ -137,6 +171,14 @@
       </table></div>
     </section>
 
+    <section id="tab-activity" class="hidden">
+      <div class="pf-bar">
+        <div class="search-wrap"><input type="search" id="actSearch" placeholder="Search who, item or business" aria-label="Search activity"></div>
+        <select id="actBiz" aria-label="Business" style="width:auto;max-width:100%"><option value="">All businesses</option></select>
+      </div>
+      <div class="card" id="actList"></div>
+    </section>
+
     <section id="tab-backups" class="hidden">
       <div class="card">
         <h2 style="margin:0 0 4px">💾 Backups</h2>
@@ -148,6 +190,16 @@
         <tbody id="bkBody"></tbody>
       </table></div>
     </section>
+   </div>
+
+   <!-- One business: everything about it -->
+   <div id="bizView" class="hidden">
+     <p class="back"><a href="#" id="bizBack">← All businesses</a></p>
+     <div class="card biz-card" id="bizHead"></div>
+     <div class="stats" id="bizStats"></div>
+     <div class="options" id="bizOptions" role="tablist"></div>
+     <div id="bizPanel"></div>
+   </div>
   </div>
 </main>
 
@@ -177,6 +229,7 @@
   </form>
 </dialog>
 
+<script src="/activity-text.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -213,16 +266,17 @@
   function renderBiz() {
     const q = $('bizSearch').value.trim().toLowerCase();
     const list = data.businesses.filter((b) => !q || [b.name, b.code, b.owner?.name, b.owner?.email].some((x) => String(x || '').toLowerCase().includes(q)));
-    $('bizBody').replaceChildren(...(list.length ? list.map((b) => el('tr', {},
+    $('bizBody').replaceChildren(...(list.length ? list.map((b) => el('tr', { className: 'click', title: `Open ${b.name}`, onclick: (e) => { if (!e.target.closest('a, button')) openBiz(b.code); } },
       el('td', {}, el('b', { textContent: b.name }), b.closed ? el('span', { className: 'tag bad', textContent: 'closed' }) : null, b.type && b.type !== 'commercial' ? el('span', { className: 'tag', textContent: b.type }) : null),
       el('td', { className: 'code', textContent: b.code || '–' }),
       el('td', {}, b.owner ? el('div', { textContent: b.owner.name }) : '–', b.owner ? el('div', { className: 'sub' }, el('a', { href: 'mailto:' + b.owner.email, textContent: b.owner.email })) : null),
-      el('td', { className: 'n' }, b.staff ? Object.assign(el('button', { type: 'button', className: 'link-btn', textContent: `${b.staff} →`, title: `Show the staff of ${b.name}` }), { onclick: () => showStaffOf(b.code) }) : '0'),
+      el('td', { textContent: fmtDate(b.createdAt) }),
+      el('td', { className: 'n', textContent: b.staff }),
       el('td', { className: 'n', textContent: b.items }),
       el('td', { className: 'n', textContent: b.lists }),
-      el('td', { textContent: fmtDate(b.createdAt) }),
       el('td', { textContent: ago(b.lastActivityAt || b.owner?.lastLoginAt) }),
-    )) : [el('tr', {}, el('td', { colSpan: 8, className: 'empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' }))]));
+      el('td', { className: 'n' }, el('button', { type: 'button', className: 'open-btn', textContent: 'Open →', onclick: () => openBiz(b.code) })),
+    )) : [el('tr', {}, el('td', { colSpan: 9, className: 'empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' }))]));
   }
   function renderStaffBizOptions() {
     const sel = $('staffBiz'), keep = sel.value;
@@ -269,6 +323,7 @@
   $('actCancel').addEventListener('click', () => $('actDlg').close());
   const staffCall = (action, payload) => api('/api/platform/staff/' + action, { method: 'POST', body: JSON.stringify(payload) });
   const done = async (msg) => { toast(msg); await load(); };
+  const bizNameCode = () => (current ? { name: current.business.name, code: current.business.code } : null);
 
   function manage(u) {
     const who = u.name || u.username;
@@ -381,11 +436,195 @@
     } finally { $('restoreGo').disabled = false; }
   });
 
+  // ---- one business ----
+  let current = null, panel = 'accounts';
+  const OPTIONS = [
+    ['accounts', '👥', 'Manage accounts', 'The owner and staff', true],
+    ['inventory', '📦', 'Manage inventory', 'Items, prices, suppliers', true],
+    ['orders', '🧾', 'Orders', 'The board and sent lists'],
+    ['suppliers', '🚚', 'Suppliers', 'Who they buy from'],
+    ['activity', '📜', 'Activity', 'Everything that happened'],
+  ];
+  function openBiz(code, which) { if (which) panel = which; location.hash = '#b/' + encodeURIComponent(code); }
+  $('bizBack').addEventListener('click', (e) => { e.preventDefault(); location.hash = ''; });
+  async function loadBiz(code) {
+    try { current = await api('/api/platform/business/' + encodeURIComponent(code)); }
+    catch (e) { if (e.status === 401) return location.reload(); toast(e.message); location.hash = ''; return; }
+    renderBizView();
+  }
+  const reloadBiz = async () => { if (current) await loadBiz(current.business.code); };
+  function renderBizView() {
+    const { business: b, owner: o, staff, items, lists, board } = current;
+    $('headerLine').textContent = `${b.name} · ${b.code}`;
+    $('bizHead').replaceChildren(
+      el('h2', {}, b.name, b.closed ? el('span', { className: 'tag bad', textContent: 'closed' }) : null),
+      el('div', { className: 'code', textContent: b.code }),
+      el('div', { className: 'biz-meta' },
+        el('div', {}, el('span', { textContent: 'Registered by' }), el('b', { textContent: o ? o.name : '–' }), o ? el('div', { className: 'sub' }, el('a', { href: 'mailto:' + o.email, textContent: o.email })) : null),
+        el('div', {}, el('span', { textContent: 'Registered on' }), el('b', { textContent: fmtDate(b.createdAt) })),
+        el('div', {}, el('span', { textContent: 'Type' }), el('b', { textContent: b.type === 'commercial' ? 'Commercial' : (b.type || '–') })),
+        el('div', {}, el('span', { textContent: 'Owner last signed in' }), el('b', { textContent: o ? ago(o.lastLoginAt) : '–' }))));
+    const active = staff.filter((u) => !u.disabled && !u.test).length;
+    $('bizStats').replaceChildren(
+      ...[[active, 'staff accounts'], [items.length, 'items in the inventory'], [lists.length, 'lists sent'], [board.lines.length, 'on the board now']]
+        .map(([n, t]) => el('div', { className: 'stat' }, el('b', { textContent: n }), el('span', { textContent: t }))));
+    $('bizOptions').replaceChildren(...OPTIONS.map(([id, icon, label, sub, main]) => el('button', {
+      type: 'button', className: `opt${main ? ' main' : ''}${panel === id ? ' on' : ''}`, role: 'tab', ariaSelected: String(panel === id),
+      onclick: () => { panel = id; renderBizView(); } }, el('span', { className: 'oi', textContent: icon }), el('span', {}, el('b', { textContent: label }), el('small', { textContent: sub })))));
+    ({ accounts: renderAccounts, inventory: renderInventory, orders: renderOrders, suppliers: renderSuppliers, activity: renderBizActivity })[panel]();
+  }
+  const head = (title, ...right) => el('div', { className: 'panel-head' }, el('h3', { textContent: title }), el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, ...right));
+  const table = (cols, rows, empty) => el('div', { className: 'tbl' }, el('table', {},
+    el('thead', {}, el('tr', {}, ...cols.map(([t, cls]) => el('th', { textContent: t, className: cls || '' })))),
+    el('tbody', {}, ...(rows.length ? rows : [el('tr', {}, el('td', { colSpan: cols.length, className: 'empty', textContent: empty }))]))));
+
+  function renderAccounts() {
+    const { business: b, owner: o, staff } = current;
+    $('bizPanel').replaceChildren(
+      el('div', { className: 'card' }, head('Owner'),
+        o ? el('div', { className: 'owner-box' }, el('div', { className: 'av', textContent: o.name.split(' ').map((x) => x[0]).join('').slice(0, 2).toUpperCase() }),
+          el('div', {}, el('b', { textContent: o.name }), el('div', { className: 'sub' }, el('a', { href: 'mailto:' + o.email, textContent: o.email })),
+            el('div', { className: 'sub', textContent: `Registered ${fmtDate(o.createdAt)} · last signed in ${ago(o.lastLoginAt)}` })))
+          : el('p', { className: 'muted', textContent: 'No owner account.' })),
+      el('div', { className: 'card' },
+        head(`Staff accounts (${staff.filter((u) => !u.disabled).length}${staff.some((u) => u.disabled && !u.test) ? ` + ${staff.filter((u) => u.disabled && !u.test).length} suspended` : ''})`,
+          el('button', { type: 'button', className: 'primary', textContent: '＋ Add staff account', onclick: () => addStaffTo(b) })),
+        table([['Name'], ['Username'], ['Joined'], ['Last signed in'], ['', 'n']], staff.map((u) => el('tr', { className: u.disabled ? 'off' : '' },
+          el('td', {}, u.name || '–', u.test ? el('span', { className: 'tag', textContent: 'test account' }) : null,
+            u.disabled && !u.test ? el('span', { className: 'tag bad', textContent: u.suspendedBy === 'support' ? 'suspended by you' : 'suspended by owner' }) : null,
+            u.addedBy ? el('div', { className: 'sub', textContent: `added by ${u.addedBy}` }) : null),
+          el('td', { textContent: u.username }), el('td', { textContent: fmtDate(u.createdAt) }), el('td', { textContent: u.lastLoginAt ? ago(u.lastLoginAt) : 'not yet' }),
+          el('td', { className: 'n' }, u.test ? el('span', { className: 'sub', textContent: 'Set in Railway' }) : el('button', { type: 'button', className: 'small-btn', textContent: 'Manage', ariaLabel: `Manage ${u.name || u.username}`, onclick: () => manage({ ...u, business: bizNameCode() }) })))),
+          'No staff accounts yet. Staff join with the business ID, or add one here.')));
+  }
+  function addStaffTo(b) {
+    const name = el('input', { maxLength: 60, autocomplete: 'off', placeholder: 'e.g. Ravi Kumar' });
+    const user = el('input', { maxLength: 30, autocomplete: 'off', autocapitalize: 'none', spellcheck: false, placeholder: 'e.g. ravi' });
+    const pw = el('input', { autocomplete: 'off', spellcheck: false, placeholder: 'At least 8 characters' });
+    name.addEventListener('input', () => { if (!user.dataset.typed) user.value = name.value.trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''); });
+    user.addEventListener('input', () => { user.dataset.typed = '1'; });
+    ask({ title: `Add a staff account to ${b.name}`, text: 'Tell them the username and password; they sign in on the home page.',
+      body: [el('label', {}, 'Their name', name), el('label', {}, 'Username', user), el('label', {}, 'Password', pw)], ok: 'Add account',
+      go: async () => { const r = await api(`/api/platform/business/${b.code}/staff`, { method: 'POST', body: JSON.stringify({ name: name.value, username: user.value, password: pw.value }) }); await done(`Added ${r.account.name} to ${b.name}`); } });
+  }
+
+  let invQ = '';
+  function renderInventory() {
+    const { business: b, items } = current;
+    const search = el('input', { type: 'search', value: invQ, placeholder: 'Search items, categories or suppliers', ariaLabel: 'Search items' });
+    const body = el('div');
+    const draw = () => {
+      const q = invQ.trim().toLowerCase();
+      const shown = items.filter((i) => !q || [i.name, i.category, i.supplier].some((x) => String(x || '').toLowerCase().includes(q)));
+      const rows = []; let cat = null;
+      for (const i of shown) {
+        if (i.category !== cat) { cat = i.category; rows.push(el('tr', { className: 'cat' }, el('td', { colSpan: 4, textContent: cat }))); }
+        rows.push(el('tr', {}, el('td', { textContent: i.name }), el('td', { className: 'n', textContent: i.price != null ? i.price.toFixed(2) : '–' }), el('td', { textContent: i.supplier || '–' }),
+          el('td', { className: 'n' }, el('div', { className: 'bk-actions' },
+            el('button', { type: 'button', textContent: 'Edit', onclick: () => editItem(b, i) }),
+            el('button', { type: 'button', className: 'danger-btn', textContent: 'Remove', onclick: () => removeItem(b, i) })))));
+      }
+      body.replaceChildren(table([['Item'], ['Price', 'n'], ['Supplier'], ['', 'n']], rows, q ? 'No item matches.' : 'No items yet. The owner adds them in the admin console, or add one here.'));
+    };
+    search.addEventListener('input', () => { invQ = search.value; draw(); });
+    $('bizPanel').replaceChildren(el('div', { className: 'card' },
+      head(`Inventory (${items.length} item${items.length === 1 ? '' : 's'})`,
+        el('button', { type: 'button', textContent: '⬇ CSV', onclick: () => csv(`inventory-${b.code}`, [['Item', 'Category', 'Price', 'Supplier'], ...items.map((i) => [i.name, i.category, i.price ?? '', i.supplier || ''])]) }),
+        el('button', { type: 'button', className: 'primary', textContent: '＋ Add item', onclick: () => editItem(b, null) })),
+      el('div', { className: 'search-wrap', style: 'margin-bottom:10px' }, search), body));
+    draw();
+  }
+  function editItem(b, i) {
+    const cats = [...new Set(current.items.map((x) => x.category))].sort();
+    const name = el('input', { maxLength: 80, value: i?.name || '', autocomplete: 'off' });
+    const cat = el('input', { maxLength: 60, value: i?.category || '', autocomplete: 'off', placeholder: 'e.g. Dry goods' });
+    cat.setAttribute('list', 'catList');
+    const price = el('input', { inputMode: 'decimal', value: i?.price != null ? String(i.price) : '', autocomplete: 'off', placeholder: 'optional, e.g. 12.50' });
+    ask({ title: i ? `Edit ${i.name}` : `Add an item to ${b.name}`, text: i ? '' : 'It shows up for their staff straight away.',
+      body: [el('label', {}, 'Item name', name), el('label', {}, 'Category', cat), el('datalist', { id: 'catList' }, ...cats.map((c) => el('option', { value: c }))), el('label', {}, 'Price', price)],
+      ok: i ? 'Save' : 'Add item',
+      go: async () => {
+        const payload = JSON.stringify({ name: name.value, category: cat.value, price: price.value });
+        if (i) await api(`/api/platform/business/${b.code}/items/${i.id}`, { method: 'PUT', body: payload });
+        else await api(`/api/platform/business/${b.code}/items`, { method: 'POST', body: payload });
+        await done(i ? 'Item saved' : 'Item added');
+      } });
+  }
+  function removeItem(b, i) {
+    ask({ title: `Remove ${i.name}?`, text: 'It disappears from their inventory and boards. Lists already sent still show it.', ok: 'Remove', danger: true,
+      go: async () => { await api(`/api/platform/business/${b.code}/items/${i.id}`, { method: 'DELETE' }); await done(`${i.name} removed`); } });
+  }
+
+  const weekLabel = (w) => (w ? `week of ${new Date(w + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : '');
+  function renderOrders() {
+    const { board, lists } = current;
+    const line = (l) => el('li', {}, `${l.name} × ${l.qty}`, l.note ? el('span', { className: 'sub', textContent: ` · ${l.note}` }) : null, l.by ? el('span', { className: 'sub', textContent: ` · ${l.by}` }) : null);
+    $('bizPanel').replaceChildren(
+      el('div', { className: 'card' }, head(`On the board now (${weekLabel(board.week)})`),
+        board.lines.length ? el('ul', { style: 'margin:0;padding-left:20px' }, ...board.lines.map(line)) : el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing on the board yet.' })),
+      el('div', { className: 'card' }, head(`Sent lists (${lists.length})`),
+        lists.length ? el('div', {}, ...lists.map((x) => el('details', { className: 'list' },
+          el('summary', {}, el('b', { textContent: `${x.by || 'Someone'} · ${x.items.length} item${x.items.length === 1 ? '' : 's'}` }), el('span', { className: 'sub', textContent: `${fmtTime(x.submittedAt)} · ${weekLabel(x.week)}` })),
+          x.note ? el('p', { className: 'sub', textContent: `Note: ${x.note}` }) : null,
+          el('ul', {}, ...x.items.map(line)))))
+          : el('p', { className: 'muted', style: 'margin:0', textContent: 'No lists sent yet.' })));
+  }
+  function renderSuppliers() {
+    const { suppliers } = current;
+    $('bizPanel').replaceChildren(el('div', { className: 'card' }, head(`Suppliers (${suppliers.length})`),
+      table([['Supplier'], ['WhatsApp'], ['Website'], ['Items', 'n']], suppliers.map((x) => el('tr', {},
+        el('td', {}, el('b', { textContent: x.name }), x.note ? el('div', { className: 'sub', textContent: x.note }) : null),
+        el('td', { textContent: x.whatsapp || '–' }),
+        el('td', {}, x.website ? el('a', { href: /^https?:\/\//.test(x.website) ? x.website : 'https://' + x.website, target: '_blank', rel: 'noopener noreferrer', textContent: x.website.replace(/^https?:\/\//, '') }) : '–'),
+        el('td', { className: 'n', textContent: x.items }))), 'No suppliers yet.')));
+  }
+  function actRow(a, withBiz) {
+    const [icon, text] = window.activityText(a);
+    return el('div', { className: 'act' }, el('span', { className: 'ai', textContent: icon }),
+      el('div', { className: 'at' }, el('div', {}, el('b', { textContent: a.who }), ' ', text),
+        withBiz && a.business ? el('div', { className: 'biz' }, el('a', { href: '#b/' + encodeURIComponent(a.business.code), textContent: `${a.business.name} · ${a.business.code}` })) : null),
+      el('span', { className: 'when', textContent: fmtTime(a.at), title: a.at }));
+  }
+  function renderBizActivity() {
+    const { activity } = current;
+    $('bizPanel').replaceChildren(el('div', { className: 'card' }, head(`Activity (${activity.length}${activity.length >= 300 ? '+' : ''})`),
+      activity.length ? el('div', {}, ...activity.map((a) => actRow(a, false))) : el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing yet.' })));
+  }
+
+  // ---- everything happening, every business ----
+  let allActivity = [];
+  async function loadActivity() {
+    try { allActivity = (await api('/api/platform/activity?limit=1000')).activity; } catch (e) { return toast(e.message); }
+    const sel = $('actBiz'), keep = sel.value;
+    sel.replaceChildren(el('option', { value: '', textContent: 'All businesses' }), ...[...data.businesses].sort((a, b) => a.name.localeCompare(b.name)).map((b) => el('option', { value: b.code, textContent: `${b.name} · ${b.code}` })));
+    sel.value = keep;
+    renderActivity();
+  }
+  function renderActivity() {
+    const q = $('actSearch').value.trim().toLowerCase(), biz = $('actBiz').value;
+    const shown = allActivity.filter((a) => (!biz || a.business?.code === biz) && (!q || [a.who, a.item, a.staff, a.note, a.business?.name, a.business?.code, window.activityText(a)[1]].some((x) => String(x || '').toLowerCase().includes(q)))).slice(0, 400);
+    $('actList').replaceChildren(...(shown.length ? shown.map((a) => actRow(a, true)) : [el('p', { className: 'muted', style: 'margin:0', textContent: q || biz ? 'Nothing matches.' : 'Nothing has happened yet.' })]));
+  }
+  $('actSearch').addEventListener('input', renderActivity);
+  $('actBiz').addEventListener('change', renderActivity);
+
+  // #b/ABCD-EFGH opens a business (the browser's back button goes back to the list).
+  function route() {
+    if (!data) return;
+    const m = /^#b\/(.+)$/.exec(location.hash);
+    $('home').classList.toggle('hidden', !!m); $('bizView').classList.toggle('hidden', !m);
+    if (m) { const code = decodeURIComponent(m[1]); if (current?.business.code !== code) { current = null; $('bizPanel').replaceChildren(); } loadBiz(code); }
+    else { current = null; $('headerLine').textContent = `${data.totals.businesses} business${data.totals.businesses === 1 ? '' : 'es'} · ${data.totals.staff} staff`; }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+
   // ---- tabs ----
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs [data-tab]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
-    for (const t of ['biz', 'staff', 'backups']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    for (const t of ['biz', 'staff', 'activity', 'backups']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
     if (b.dataset.tab === 'backups') loadBackups();
+    if (b.dataset.tab === 'activity') loadActivity();
   }));
 
   // ---- signing in ----
@@ -436,6 +675,7 @@
     $('tStoreLbl').textContent = st.mode + (st.permanent === false ? ' (not permanent: no volume)' : '');
     $('headerLine').textContent = `${data.totals.businesses} business${data.totals.businesses === 1 ? '' : 'es'} · ${data.totals.staff} staff`;
     renderStaffBizOptions(); renderBiz(); renderStaff();
+    if (current) await reloadBiz(); else route();
   }
   load();
 })();

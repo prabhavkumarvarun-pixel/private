@@ -69,6 +69,16 @@ Each change shows in the business's Activity with the owner's name. An account s
 
 `/platform` shows every business on Supply List: its owner and their email, how many staff, items and lists it has, when it registered and was last active. It also lists every staff account. Both lists can be searched and downloaded as CSV (opens in Excel).
 
+**Each business:** tap a business (or **Open →**) to see its name, business ID, who registered it and when, and its numbers. Then pick:
+
+- **Manage accounts:** the owner, and every staff account, with **Manage** and **＋ Add staff account**.
+- **Manage inventory:** every item by category, with price and supplier. Add, edit or remove items, and download it as CSV.
+- **Orders:** what's on the board now, and every list sent, with its items.
+- **Suppliers:** who they buy from.
+- **Activity:** everything that happened in that business.
+
+The **Activity** tab shows everything happening on every business, newest first, searchable and filterable by business. Changes made from the platform show up as "Supply List support".
+
 **Managing staff:** on the Staff tab (or by tapping a business's staff count), **Manage** on any staff account lets you:
 
 - **Reset password:** set a new one and tell them. They are signed out on every phone.
