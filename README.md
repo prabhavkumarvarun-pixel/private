@@ -32,39 +32,9 @@ Each business only sees its own staff, lists, items, suppliers, spend, report, a
 
 `ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.
 
-## Three copies: dev, test and production
+## The admin/admin test account
 
-The app runs as three separate copies, each with its own data, web address and settings. Each copy is built from its own Git branch:
-
-| Copy | Git branch | What it is for |
-|------|-----------|----------------|
-| **dev** | `dev` | Trying new changes first |
-| **test** | `test` | Checking a change before customers get it |
-| **production** | `main` | The real app your businesses use |
-
-A change moves up by merging: `dev` → `test` → `main`. Pushing a branch redeploys only its copy.
-
-Each copy knows its name from Railway (`RAILWAY_ENVIRONMENT_NAME`, which Railway sets itself), or from `APP_ENV` if set (`dev`, `test` or `production`). The dev and test copies put **[DEV]** or **[TEST]** in the tab title and a small coloured label at the bottom of every page. Production shows nothing.
-
-### Setting it up on Railway (once)
-
-Railway calls these **environments**: copies of the same project, each with its own variables, volume and domain.
-
-1. Open the project in Railway. At the top, the environment switcher shows **production**.
-2. Choose **+ New Environment → Duplicate environment**, pick **production**, and name it `dev`. Railway copies the service, its variables and a new, empty volume. Your production data is not copied.
-3. In the `dev` environment, open the service → **Settings → Source**, and set the branch to `dev`.
-4. In **Settings → Networking**, choose **Generate domain**, so dev gets its own web address.
-5. In **Variables**, set a different `SESSION_SECRET`, so sign-ins from one copy don't work in another. Remove `V1_BUSINESS_ID` unless you want it there.
-6. Deploy. Then repeat steps 2–6 with the name `test` and the branch `test`.
-
-Production stays as it is, on `main`.
-
-### The admin/admin test account
-
-A staff account with username `admin` and password `admin`, for trying the staff app.
-
-- **dev and test:** it is turned on automatically for the first business registered in that copy.
-- **production:** it is off until you set `TEST_ACCOUNT_BUSINESS_ID` to a business ID (for example `XZCV-S4BA`). It then belongs to that business only, and that business's admin console shows a warning while it is on.
+A staff account with username `admin` and password `admin`, for trying the staff app. It is off until you set `TEST_ACCOUNT_BUSINESS_ID` to a business ID (for example `XZCV-S4BA`). It then belongs to that business only, and that business's admin console shows a warning while it is on.
 
 Setting the variable to another business moves the account there and signs out anyone using it. Deleting the variable turns it off at the next restart. `NO_TEST_ACCOUNT=1` leaves it alone. A real account that is already called `admin` is never changed.
 
@@ -138,8 +108,7 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | Setting      | What it does                                                  | Default  |
 |--------------|---------------------------------------------------------------|----------|
 | `V1_BUSINESS_ID` | Business ID allowed to bring back the version 1.0 item list | none |
-| `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (in production; dev and test use the first business) | none |
-| `APP_ENV` | `dev`, `test` or `production` (otherwise Railway's environment name is used) | `production` |
+| `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (off when not set) | none |
 | `SENT_EDIT_MINUTES` | How long after sending staff can still edit or delete a list | `60` |
 | `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `30` |
 | `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |

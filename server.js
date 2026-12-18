@@ -31,18 +31,7 @@ const KEEP_V1_ITEMS = /^(1|on|true|yes)$/i.test(String(process.env.KEEP_V1 || pr
 // internal "restaurant" (one board, its lists and settings), so every feature works per business.
 // V1_BUSINESS_ID: the business ID of the owner who may bring back the archived version 1.0 item list.
 const V1_BUSINESS_ID = String(process.env.V1_BUSINESS_ID || '').trim();
-// Which copy of the app this is: production, dev or test. Railway names each environment itself
-// (RAILWAY_ENVIRONMENT_NAME); APP_ENV overrides it. Anything but production shows a label on every page.
-const APP_ENV = (() => {
-  const v = String(process.env.APP_ENV || process.env.RAILWAY_ENVIRONMENT_NAME || 'production').trim().toLowerCase();
-  if (/^(prod|production|live|main)$/.test(v)) return 'production';
-  if (/^(dev|develop|development|local)$/.test(v)) return 'dev';
-  if (/^(test|testing|qa|stage|staging|uat)$/.test(v)) return 'test';
-  return v.replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'production';
-})();
-const IS_PROD = APP_ENV === 'production';
-// The admin/admin test account: in production for the business named here; in dev and test for the
-// first business registered, unless a business is named here.
+// The admin/admin test account belongs to the business named here (off when not set).
 const TEST_ACCOUNT_BUSINESS_ID = String(process.env.TEST_ACCOUNT_BUSINESS_ID || '').trim();
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -827,7 +816,7 @@ async function api(req, res, url) {
 
   // Owners: register a business, sign in and out (the admin console).
   if (p.startsWith('/api/owner/')) {
-    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => { logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }); syncTestAccount(); } };
+    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
     if (await owners.handle(req, res, m, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
@@ -1023,7 +1012,7 @@ async function api(req, res, url) {
 
   if (m === 'GET' && p === '/api/admin/check') {
     const business = owner ? owners.publicBusiness(owners.businessOf(owner)) : null;
-    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || ''), appEnv: APP_ENV });
+    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
   }
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
@@ -1430,12 +1419,6 @@ async function api(req, res, url) {
   return fail(res, 404, 'Not found');
 }
 
-/** Dev and test copies: "[DEV]" in the tab title and a small label in the corner of every page. */
-function envLabel(html) {
-  const name = APP_ENV.toUpperCase();
-  const color = APP_ENV === 'dev' ? '#1d4ed8' : APP_ENV === 'test' ? '#b45309' : '#6d28d9';
-  return html.replace(/<title>/, `<title>[${name}] `).replace(/<\/body>/, `<div class="env-label" title="This is the ${APP_ENV} copy of the app, with its own data. Not production." style="position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:2147483000;pointer-events:none;padding:3px 12px;border-radius:999px;background:${color};color:#fff;font:700 12px/1.6 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 2px 10px rgba(0,0,0,.25);opacity:.92">${name}</div></body>`);
-}
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
@@ -1459,7 +1442,6 @@ function serveStatic(req, res, url) {
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, 'Forbidden');
   fs.readFile(file, (err, buf) => {
     if (err) return send(res, 404, 'Not found');
-    if (!IS_PROD && rel.endsWith('.html')) buf = Buffer.from(envLabel(buf.toString('utf8')));
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
     res.end(buf);
   });
@@ -1490,7 +1472,7 @@ function syncTestAccount() {
   if (TEST_ACCOUNT_BUSINESS_ID) {
     biz = owners.findByCode(TEST_ACCOUNT_BUSINESS_ID);
     if (!biz) console.log(`  Test account: no business with the ID ${TEST_ACCOUNT_BUSINESS_ID}, so admin/admin is off.`);
-  } else if (!IS_PROD) biz = owners.businesses().find((b) => !b.closed) || null;
+  }
   const r = accounts.setTestAccount(biz ? biz.id : null);
   if (r === 'taken') console.log('  Test account: a real account already uses the username "admin", so the test account is off.');
   if (r === 'on' && biz) console.log(`  Test account admin/admin is on, in ${biz.name} (${biz.code}).`);
@@ -1505,7 +1487,7 @@ if (require.main === module) {
     console.log(`Supply list running on http://localhost:${PORT}`);
     console.log(`  Staff page: http://localhost:${PORT}/`);
     console.log(`  Admin console: http://localhost:${PORT}/admin  (owners register their business there; no PIN)`);
-    console.log(`  Environment: ${APP_ENV}${IS_PROD ? '' : ' (pages show a label)'} · businesses registered: ${db.businesses.length}`);
+    console.log(`  Businesses registered: ${db.businesses.length}`);
     if (process.env.ADMIN_PIN) console.log('  Note: ADMIN_PIN is no longer used. You can delete it.');
     if (auth.enabled) console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
     console.log(`  Data file: ${DATA_FILE}`);

@@ -1,6 +1,6 @@
 'use strict';
-// Dev, test and production copies of the app, and the admin/admin test account.
-// Each scenario runs the real server in its own process, because these settings are read at start.
+// The admin/admin test account: off unless TEST_ACCOUNT_BUSINESS_ID names a business, then only in that business.
+// Each scenario runs the real server in its own process, because the setting is read at start.
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
@@ -8,7 +8,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 let port = 4300 + Math.floor(Math.random() * 500);
-const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(APP_ENV|RAILWAY_|TEST_ACCOUNT|NO_TEST_ACCOUNT|KEEP_V1|ADMIN_PIN|REQUIRE_LOGIN|STAFF_CODE|OKTA_|V1_BUSINESS_ID|PORT|DATA_DIR)/.test(k)));
+const CLEAN = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TEST_ACCOUNT|NO_TEST_ACCOUNT|KEEP_V1|ADMIN_PIN|REQUIRE_LOGIN|STAFF_CODE|OKTA_|V1_BUSINESS_ID|PORT|DATA_DIR)/.test(k)));
 
 /** Start the server with these settings; resolves with { base, stop, log } once it listens. */
 function start(env, dataDir) {
@@ -19,9 +19,9 @@ function start(env, dataDir) {
     const t = setTimeout(() => reject(new Error('server did not start:\n' + log)), 15000);
     const on = (d) => {
       log += d;
-      if (log.includes('Environment:')) {
+      if (log.includes('Businesses registered:')) {
         clearTimeout(t);
-        resolve({ base: `http://127.0.0.1:${p}`, log: () => log, stop: () => new Promise((r) => { child.once('exit', r); child.kill(); }) });
+        resolve({ base: `http://127.0.0.1:${p}`, log: () => log, stop: () => new Promise((r) => { if (child.exitCode !== null || child.signalCode) return r(); child.once('exit', r); child.kill(); }) });
       }
     };
     child.stdout.on('data', on); child.stderr.on('data', on);
@@ -46,21 +46,17 @@ const adminLogin = (base) => call(base, '/api/account/login', { method: 'POST', 
   const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'supply-env-'));
   let s;
   try {
-    // ---- production (the default): no label, no test account until a business is named ----
+    // ---- off until a business is named ----
     const prodDir = dir();
     s = await start({}, prodDir);
-    let page = await call(s.base, '/');
-    assert.ok(!page.text.includes('env-label') && !page.text.includes('[PRODUCTION]'), 'no label in production');
-    assert.match(page.text, /<title>Supply List/);
     const a = await register(s.base, 'Spice Garden', 'maya@example.com');
     const b = await register(s.base, 'Other Cafe', 'sam@example.com');
-    assert.strictEqual((await adminLogin(s.base)).status, 401, 'no admin/admin in production by default');
+    assert.strictEqual((await adminLogin(s.base)).status, 401, 'no admin/admin by default');
     assert.strictEqual((await call(s.base, '/api/admin/check', { cookie: a.cookie })).body.testAccount, false);
-    assert.strictEqual((await call(s.base, '/api/admin/check', { cookie: a.cookie })).body.appEnv, 'production');
     await s.stop();
 
-    // ---- production with TEST_ACCOUNT_BUSINESS_ID: admin/admin joins that business only ----
-    s = await start({ RAILWAY_ENVIRONMENT_NAME: 'production', TEST_ACCOUNT_BUSINESS_ID: a.code.toLowerCase().replace('-', '') }, prodDir);
+    // ---- TEST_ACCOUNT_BUSINESS_ID (any case, with or without the dash): admin/admin joins that business only ----
+    s = await start({ TEST_ACCOUNT_BUSINESS_ID: a.code.toLowerCase().replace('-', '') }, prodDir);
     assert.match(s.log(), /Test account admin\/admin is on, in Spice Garden/);
     let login = await adminLogin(s.base);
     assert.strictEqual(login.status, 200, JSON.stringify(login.body));
@@ -90,38 +86,19 @@ const adminLogin = (base) => call(base, '/api/account/login', { method: 'POST', 
     assert.strictEqual((await adminLogin(s.base)).status, 401);
     await s.stop();
 
-    // ---- dev: label on every page, admin/admin in the first business as soon as it registers ----
-    const devDir = dir();
-    s = await start({ RAILWAY_ENVIRONMENT_NAME: 'dev' }, devDir);
-    assert.match(s.log(), /Environment: dev/);
-    for (const p of ['/', '/admin']) {
-      page = await call(s.base, p);
-      assert.match(page.text, /<title>\[DEV\] /, p);
-      assert.match(page.text, /class="env-label"[^>]*>DEV<\/div><\/body>/, p);
-    }
-    assert.strictEqual((await adminLogin(s.base)).status, 401, 'no business yet');
-    const d = await register(s.base, 'Dev Kitchen', 'dev@example.com');
-    login = await adminLogin(s.base);
-    assert.strictEqual(login.status, 200, 'on right after the first business registers');
-    assert.deepStrictEqual((await call(s.base, '/api/me', { cookie: login.cookie })).body.user.restaurants, [d.id]);
-    await register(s.base, 'Second Kitchen', 'dev2@example.com');
-    assert.deepStrictEqual((await call(s.base, '/api/me', { cookie: login.cookie })).body.user.restaurants, [d.id], 'stays with the first');
-    assert.strictEqual((await call(s.base, '/api/admin/check', { cookie: d.cookie })).body.appEnv, 'dev');
+    // ---- NO_TEST_ACCOUNT leaves it as it is ----
+    s = await start({ TEST_ACCOUNT_BUSINESS_ID: a.code }, prodDir);
     await s.stop();
-
-    // ---- test (APP_ENV wins over Railway's name); NO_TEST_ACCOUNT turns it off ----
-    s = await start({ RAILWAY_ENVIRONMENT_NAME: 'production', APP_ENV: 'staging' }, devDir);
-    assert.match((await call(s.base, '/')).text, /<title>\[TEST\] /);
+    s = await start({ NO_TEST_ACCOUNT: '1' }, prodDir);
     assert.strictEqual((await adminLogin(s.base)).status, 200);
-    await s.stop();
-    s = await start({ APP_ENV: 'test', NO_TEST_ACCOUNT: '1' }, devDir);
-    assert.strictEqual((await adminLogin(s.base)).status, 200, 'NO_TEST_ACCOUNT leaves it as it was');
     await s.stop();
 
     // ---- a real account called "admin" is never touched ----
     const realDir = dir();
-    s = await start({ APP_ENV: 'dev' }, realDir);
+    s = await start({}, realDir);
     const r = await register(s.base, 'Real Place', 'real@example.com');
+    await s.stop();
+    s = await start({ TEST_ACCOUNT_BUSINESS_ID: r.code }, realDir); // makes the account, which we then turn into a real one
     await s.stop();
     const file = path.join(realDir, 'data.json');
     const db = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -129,13 +106,13 @@ const adminLogin = (base) => call(base, '/api/account/login', { method: 'POST', 
     Object.assign(t, { test: undefined, name: 'Real Admin', hash: require('crypto').scryptSync('real-password-1', t.salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex') });
     delete t.test;
     fs.writeFileSync(file, JSON.stringify(db));
-    s = await start({ APP_ENV: 'dev', TEST_ACCOUNT_BUSINESS_ID: r.code }, realDir);
+    s = await start({ TEST_ACCOUNT_BUSINESS_ID: r.code }, realDir);
     assert.match(s.log(), /already uses the username "admin"/);
     assert.strictEqual((await adminLogin(s.base)).status, 401);
     assert.strictEqual((await call(s.base, '/api/account/login', { method: 'POST', body: { username: 'admin', password: 'real-password-1' } })).status, 200);
     await s.stop(); s = null;
 
-    console.log('All environment tests passed');
+    console.log('All test account tests passed');
   } finally {
     if (s) await s.stop();
   }
