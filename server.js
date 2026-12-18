@@ -12,7 +12,7 @@
  *   DATA_DIR    where data.json is kept (default: the Railway volume if one is
  *               attached, otherwise ./data)
  *   DATABASE_URL  PostgreSQL to keep the data in instead of data.json (see store.js)
- *   PLATFORM_ADMINS  owner emails that may open /platform (every business, staff, backups)
+ *   PLATFORM_ADMINS  emails that may have a platform sign-in for /platform (see platform.js)
  * Okta single sign-on settings are described in auth.js.
  */
 const http = require('http');
@@ -25,6 +25,7 @@ const owners = require('./owners');
 const importer = require('./importer');
 const store = require('./store');
 const backups = require('./backups');
+const platform = require('./platform');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -50,9 +51,6 @@ const STAFF_CODE = String(process.env.STAFF_CODE || '');
 const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 // On Railway without a volume, data.json is wiped every time the app restarts or updates.
 const STORAGE_NOT_PERMANENT = !store.enabled && !!process.env.RAILWAY_ENVIRONMENT_NAME && !process.env.RAILWAY_VOLUME_MOUNT_PATH && !process.env.DATA_DIR;
-// Owners (by email) who may open the platform page: every business, every staff account, backups.
-const PLATFORM_ADMINS = String(process.env.PLATFORM_ADMINS || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
-const isPlatformAdmin = (o) => !!o && PLATFORM_ADMINS.includes(String(o.email || '').toLowerCase());
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
@@ -872,7 +870,10 @@ async function platformApi(req, res, m, p, body) {
     // Keep what is there now, in case this was the wrong backup.
     if (store.enabled) await store.flush();
     const before = await backups.create(db, 'before-restore');
+    // Platform sign-ins aren't business data: they stay as they are now.
+    const keep = { platformAdmins: db.platformAdmins, platformSecret: db.platformSecret };
     db = data;
+    for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete db[k]; else db[k] = v; }
     migrate();
     save();
     syncTestAccount();
@@ -938,11 +939,13 @@ async function api(req, res, url) {
     return fail(res, 404, 'Not found');
   }
 
-  // The platform page: every business and staff account, and the backups. Owners listed in PLATFORM_ADMINS only.
+  // The platform page: every business and staff account, and the backups. Its own sign-in
+  // (platform.js), separate from restaurant owners: an owner's sign-in never opens it.
   if (p.startsWith('/api/platform/')) {
-    if (!owner) return send(res, 401, { error: 'Please sign in to the admin console first', owner: true });
-    if (!isPlatformAdmin(owner)) return fail(res, 403, 'This page is only for the people who run Supply List');
-    owners.refresh(req, res, ownerSess);
+    if (await platform.handle(req, res, m, p, body, { send, fail, ip: clientIp(req) })) return;
+    const ps = platform.session(req);
+    if (!ps?.admin) return send(res, 401, { error: ps?.expired ? `Signed out after ${platform.IDLE_MINUTES} minutes without use. Please sign in again.` : 'Please sign in', platform: true });
+    platform.refresh(res, ps);
     return platformApi(req, res, m, p, body);
   }
 
@@ -1137,7 +1140,7 @@ async function api(req, res, url) {
 
   if (m === 'GET' && p === '/api/admin/check') {
     const business = owner ? owners.publicBusiness(owners.businessOf(owner)) : null;
-    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), platformAdmin: isPlatformAdmin(owner), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
+    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
   }
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
@@ -1612,6 +1615,7 @@ function createServer() {
 
 load();
 backups.init({ dir: DATA_DIR, store });
+platform.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://') });
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
 owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });
 /** Turn the admin/admin test account on for the right business, or off. */
@@ -1674,7 +1678,9 @@ if (require.main === module) (async () => {
     if (!store.enabled) console.log(`  Data file: ${DATA_FILE}`);
     if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data), or add a PostgreSQL database.');
-    console.log(`  Platform page (/platform): ${PLATFORM_ADMINS.length ? `${PLATFORM_ADMINS.length} owner email${PLATFORM_ADMINS.length === 1 ? '' : 's'} allowed` : 'off: set PLATFORM_ADMINS to your owner email'}`);
+    const n = platform.allowedCount();
+    console.log(`  Platform page (/platform): ${n ? `${n} email${n === 1 ? '' : 's'} may have a platform sign-in` : 'off: set PLATFORM_ADMINS to your email'}`);
+    platform.newSetupCode();
     dailyBackup();
   });
 })();

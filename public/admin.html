@@ -40,7 +40,6 @@
       <p id="headerLine">Admin console · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
     <a class="logout-btn admin-btn hidden" id="staffAppBtn" href="/board" title="Open the staff app for your business">🧺 <span class="ab-long">Staff app</span><span class="ab-short">Staff</span></a>
-    <a class="logout-btn admin-btn hidden" id="platformBtn" href="/platform" title="Every business and staff account on Supply List, and the backups" aria-label="Platform">🌐 <span>Platform</span></a>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
 </header>
@@ -568,7 +567,7 @@
 
   function signedOut(msg = '') {
     idle?.stop(); idle = null;
-    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); $('staffAppBtn').classList.add('hidden'); $('platformBtn').classList.add('hidden'); document.body.classList.add('locked');
+    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); $('staffAppBtn').classList.add('hidden'); document.body.classList.add('locked');
     $('onb').classList.remove('done');
     step('stSignin');
     $('siErr').textContent = msg;
@@ -608,11 +607,10 @@
       }
       $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
-      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }), ...(r.platformAdmin ? [' · ', el('a', { href: '/platform', textContent: 'Platform', style: 'color:inherit' })] : []));
+      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }));
       if (business) document.querySelector('header.top h1').textContent = business.name;
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
-      $('platformBtn').classList.toggle('hidden', !r.platformAdmin);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();

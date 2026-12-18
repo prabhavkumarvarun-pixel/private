@@ -59,6 +59,14 @@ const register = async (base, businessName, email) => {
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
   return { cookie: r.cookie, ...r.body.business };
 };
+/** A platform sign-in, set up with the code the app writes in its log (as on Railway). */
+async function platformSignIn(srv) {
+  const code = [...srv.log().matchAll(/Platform setup code[^:]*: ([A-Z2-9]{4}-[A-Z2-9]{4})/g)].pop()?.[1];
+  let r = await call(srv.base, '/api/platform/login', { method: 'POST', body: { email: 'boss@example.com', password: 'Platform#Keeper2027' } });
+  if (r.status !== 200) r = await call(srv.base, '/api/platform/setup', { method: 'POST', body: { email: 'boss@example.com', password: 'Platform#Keeper2027', code } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  return r.cookie;
+}
 const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', body: { email, password: 'Tamarind#Curry2027' } });
 
 (async () => {
@@ -101,7 +109,8 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.strictEqual(b.status, 200, JSON.stringify(b.body));
     r = await call(s.base, '/api/admin/items', { cookie: b.cookie });
     assert.ok(JSON.stringify(r.body).includes('Basmati rice'), 'items moved too');
-    r = await call(s.base, '/api/platform/overview', { cookie: (await login(s.base, 'boss@example.com')).cookie });
+    assert.strictEqual((await call(s.base, '/api/platform/overview', { cookie: (await login(s.base, 'boss@example.com')).cookie })).status, 401, 'an owner sign-in never opens it');
+    r = await call(s.base, '/api/platform/overview', { cookie: await platformSignIn(s) });
     assert.deepStrictEqual([r.body.storage.mode, r.body.storage.ok, r.body.totals.businesses, r.body.totals.staff], ['PostgreSQL database', true, 2, 1]);
 
     // New sign-ups go into the database; a restart (Railway stops the app on every update) keeps them.
@@ -123,7 +132,8 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.strictEqual((await sql.query("SELECT updated_at FROM businesses WHERE name = 'Boss Kitchen'")).rows[0].updated_at.getTime(), stamp.getTime());
 
     // ---- backups in the database, and restore ----
-    const bossC = (await login(s.base, 'boss@example.com')).cookie;
+    const bossC = await platformSignIn(s);
+    assert.strictEqual((await sql.query("SELECT count(*)::int AS n FROM app_data WHERE key = 'platformAdmins'")).rows[0].n, 1, 'the platform sign-in is kept in the database');
     r = await call(s.base, '/api/platform/backups', { method: 'POST', body: {}, cookie: bossC });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     const bk = r.body.backup;

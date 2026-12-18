@@ -78,7 +78,13 @@ Each change shows in the business's Activity with the owner's name. An account s
 
 Each change shows in that business's Activity in the admin console, as "Supply List support". Staff accounts, with the business they belong to, are in every backup.
 
-Only owners whose email is in `PLATFORM_ADMINS` can open it. Set it in Railway to the email you registered your business with (several, comma-separated). They then see a **Platform** button in the admin console, and on phones a "Platform" link under the business name.
+**Who can open it:** only the people who run Supply List, with their own **platform sign-in**. It is separate from restaurant owner accounts: an owner's sign-in never opens it, and the admin console doesn't link to it.
+
+1. In Railway → Variables, set `PLATFORM_ADMINS` to your email (several, comma-separated). It can be any email, including one you also use for a restaurant; the passwords are separate.
+2. After the redeploy, open Railway → the service → **Deployments** → latest → **Logs**, and find the line **Platform setup code: ABCD-EFGH**.
+3. Open `/platform` → **Set up your sign-in**: your email, a strong password and that code.
+
+Each setup code works once; a new one is written to the logs after it's used and at every restart. Forgot the password? Do step 3 again with the newest code: it sets a new password and signs out the old sessions. Taking an email off `PLATFORM_ADMINS` takes its access away. The platform signs you out after 30 minutes without use, and after 12 hours regardless.
 
 **Backups:** a backup of all the data is made when the app starts and then once a day. The last 14 daily ones are kept, plus the last 10 made with **Back up now**. They are kept in the database when there is one, otherwise in a `backups` folder next to `data.json`. On the platform page's Backups tab you can:
 
@@ -171,7 +177,7 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | `PORT`       | Port to listen on                                             | `3000`   |
 | `DATA_DIR`   | Folder where everything is saved (`data.json`)                | `./data` |
 | `DATABASE_URL` | PostgreSQL to keep everything in instead of `data.json` | none (`data.json`) |
-| `PLATFORM_ADMINS` | Owner emails that may open `/platform` (comma-separated) | none |
+| `PLATFORM_ADMINS` | Emails that may have a platform sign-in for `/platform` (comma-separated) | none (off) |
 
 All data lives in one file, `data.json`: in the Railway volume when one is attached, otherwise in `data/`. **Without a volume, Railway erases it on every restart or update**; the owner page shows a red warning when that's the case. Back up that file and you've backed up everything. If the file can't be written (for example a volume that isn't writable), the owner page shows a second red warning and staff see "Not saved yet"; their changes stay on their phone and are retried.
 

@@ -22,6 +22,14 @@
   .tag.bad { background: #fde2e0; color: #9b1c1c; }
   .sub { color: var(--muted); font-size: .84rem; }
   .gate { max-width: 460px; margin: 40px auto; text-align: center; }
+  .auth { text-align: left; padding: 22px; }
+  .auth .big, .auth h2 { text-align: center; }
+  .auth h2 { margin: 6px 0 8px; }
+  .auth label { display: block; font-weight: 600; margin-top: 12px; }
+  .auth label input { margin-top: 6px; }
+  .auth button.primary { width: 100%; margin-top: 14px; padding: 12px; }
+  .auth .small { font-size: .88rem; margin-top: 12px; }
+  .auth code { font-size: .85em; background: #efefee; padding: 1px 5px; border-radius: 5px; }
   .gate .big { font-size: 2.6rem; }
   .bk-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
   .bk-actions button { padding: 6px 10px; font-size: .88rem; }
@@ -57,12 +65,40 @@
       <h1>Supply List platform</h1>
       <p id="headerLine">Every business and staff account</p>
     </div>
-    <a class="logout-btn admin-btn" href="/admin" title="Back to your admin console">🛡️ <span class="ab-long">Admin console</span><span class="ab-short">Admin</span></a>
+    <button class="logout-btn hidden" id="signOutBtn" type="button" title="Sign out of the platform">🚪 <span>Sign out</span></button>
   </div>
 </header>
 
 <main>
   <div id="gate" class="card gate hidden"></div>
+
+  <!-- The platform's own sign-in: not a restaurant owner's account -->
+  <div id="auth" class="card gate auth hidden">
+    <form id="siForm" autocomplete="on" novalidate>
+      <div class="big" aria-hidden="true">🌐</div>
+      <h2>Platform sign-in</h2>
+      <p class="muted">For the people who run Supply List. Restaurant owners sign in to the <a href="/admin">admin console</a> instead.</p>
+      <label>Email<input id="siEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Password<input id="siPass" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="siErr" role="alert"></p>
+      <button class="primary" id="siBtn" type="submit">Sign in</button>
+      <p class="muted small">First time here, or forgot the password? <button type="button" class="link-btn" id="toSetup">Set up your sign-in</button></p>
+    </form>
+    <form id="suForm" class="hidden" autocomplete="on" novalidate>
+      <div class="big" aria-hidden="true">🔐</div>
+      <h2>Set up your platform sign-in</h2>
+      <p class="muted">Use an email listed in <code>PLATFORM_ADMINS</code> in Railway. The <b>setup code</b> is in the deploy logs: Railway → the service → <b>Deployments</b> → latest → <b>Logs</b>, the line “Platform setup code”. Each code works once. This also sets a new password if you forgot it.</p>
+      <label>Email<input id="suEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Your name <span class="muted">(optional)</span><input id="suName" autocomplete="name" maxlength="60"></label>
+      <label>New password<input id="suPass" type="password" autocomplete="new-password" maxlength="128" required></label>
+      <p class="muted small" style="margin:4px 0 0">At least 12 characters, with upper and lower case letters, a number and a symbol.</p>
+      <label>Confirm password<input id="suPass2" type="password" autocomplete="new-password" maxlength="128" required></label>
+      <label>Setup code<input id="suCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" required></label>
+      <p class="err" id="suErr" role="alert"></p>
+      <button class="primary" id="suBtn" type="submit">Save and sign in</button>
+      <p class="muted small"><button type="button" class="link-btn" id="toSignin">← Back to sign in</button></p>
+    </form>
+  </div>
 
   <div id="app" class="hidden">
     <div class="stats">
@@ -352,15 +388,46 @@
     if (b.dataset.tab === 'backups') loadBackups();
   }));
 
+  // ---- signing in ----
+  function showAuth(which, msg = '') {
+    $('app').classList.add('hidden'); $('gate').classList.add('hidden'); $('signOutBtn').classList.add('hidden');
+    $('auth').classList.remove('hidden');
+    $('siForm').classList.toggle('hidden', which !== 'signin'); $('suForm').classList.toggle('hidden', which !== 'setup');
+    $(which === 'signin' ? 'siErr' : 'suErr').textContent = msg;
+    $(which === 'signin' ? 'siEmail' : 'suEmail').focus();
+    $('headerLine').textContent = 'Sign in to manage businesses, staff and backups';
+  }
+  $('toSetup').addEventListener('click', () => { $('suEmail').value ||= $('siEmail').value; showAuth('setup'); });
+  $('toSignin').addEventListener('click', () => showAuth('signin'));
+  async function submitAuth(btn, errId, path, body) {
+    $(errId).textContent = ''; btn.disabled = true;
+    try { await api(path, { method: 'POST', body: JSON.stringify(body) }); $('siPass').value = $('suPass').value = $('suPass2').value = $('suCode').value = ''; await load(); }
+    catch (e) { $(errId).textContent = e.message; }
+    finally { btn.disabled = false; }
+  }
+  $('siForm').addEventListener('submit', (e) => { e.preventDefault(); submitAuth($('siBtn'), 'siErr', '/api/platform/login', { email: $('siEmail').value, password: $('siPass').value }); });
+  $('suForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if ($('suPass').value !== $('suPass2').value) { $('suErr').textContent = 'The two passwords are different'; return; }
+    submitAuth($('suBtn'), 'suErr', '/api/platform/setup', { email: $('suEmail').value, name: $('suName').value, password: $('suPass').value, confirm: $('suPass2').value, code: $('suCode').value });
+  });
+  $('signOutBtn').addEventListener('click', async () => {
+    await api('/api/platform/logout', { method: 'POST', body: '{}' }).catch(() => {});
+    data = null; showAuth('signin');
+  });
+
   async function load() {
     try {
       data = await api('/api/platform/overview');
     } catch (e) {
-      if (e.status === 401) return gate('🔒', 'Sign in first', 'Sign in to the admin console with your owner account, then come back to this page.', { href: '/admin', text: 'Go to the admin console' });
-      if (e.status === 403) return gate('🚫', 'Not available', 'This page is only for the people who run Supply List. To open it, add your owner email to PLATFORM_ADMINS in Railway.', { href: '/admin', text: 'Back to the admin console' });
+      if (e.status === 401) {
+        const s = await api('/api/platform/session').catch(() => ({ enabled: true, hasAccount: true }));
+        if (!s.enabled) return gate('🚫', 'The platform page is off', 'To turn it on, set PLATFORM_ADMINS in Railway to the email(s) of the people who run Supply List.');
+        return showAuth(s.hasAccount ? 'signin' : 'setup', e.data?.error && e.data.error !== 'Please sign in' ? e.data.error : '');
+      }
       return gate('⚠️', 'Could not load', e.message);
     }
-    $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
+    $('gate').classList.add('hidden'); $('auth').classList.add('hidden'); $('app').classList.remove('hidden'); $('signOutBtn').classList.remove('hidden');
     $('tBiz').textContent = data.totals.businesses;
     $('tStaff').textContent = data.totals.staff;
     $('tNew').textContent = data.totals.newThisWeek;
