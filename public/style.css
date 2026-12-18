@@ -991,6 +991,7 @@ button.strip-day:hover:not(:disabled) { background: rgba(255, 255, 255, .5); }
 
   /* Staff app: the dock moves between Board, Saved and Sent (no tabs at the top) */
   body.staff.has-m-nav .view-tabs { display: none !important; }
+  body.staff.has-m-nav .menu-btn { display: none !important; } /* the menu is "More" in the bar at the bottom */
   body.staff.has-m-nav:not(.editing) .bar { display: none !important; }
 
   /* Admin console: the dock replaces the section menu button */
