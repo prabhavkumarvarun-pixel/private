@@ -213,14 +213,14 @@
           <div class="hero-txt">
             <b class="hero-n" id="stItems">0</b>
             <div class="hero-lbl">items to buy</div>
-            <div class="hero-chips"><span class="soft-chip" title="Estimated spend">💵 <b id="stSpend">$0</b></span></div>
+            <div class="hero-chips"><span class="soft-chip t-green" title="Estimated spend">💵 <b id="stSpend">$0</b></span></div>
           </div>
           <div id="ringItems"></div>
         </div>
         <div class="minis">
-          <div class="mini"><b class="mini-n" id="stBought">0 / 0</b><span class="mini-lbl">already bought</span><div id="ringBought"></div></div>
-          <div class="mini"><b class="mini-n" id="stPeople">0</b><span class="mini-lbl">lists from staff</span><div id="ringPeople"></div></div>
-          <div class="mini"><b class="mini-n" id="stPriced">–</b><span class="mini-lbl" id="stSpendLbl">items priced</span><div id="ringPriced"></div></div>
+          <div class="mini t-coral"><b class="mini-n" id="stBought">0 / 0</b><span class="mini-lbl">already bought</span><div id="ringBought"></div></div>
+          <div class="mini t-peach"><b class="mini-n" id="stPeople">0</b><span class="mini-lbl">lists from staff</span><div id="ringPeople"></div></div>
+          <div class="mini t-blue"><b class="mini-n" id="stPriced">–</b><span class="mini-lbl" id="stSpendLbl">items priced</span><div id="ringPriced"></div></div>
         </div>
       </div>
       <div class="actions">
@@ -458,7 +458,7 @@
   let summary = null, items = [], suppliers = [], tab = 'list', me = {}, bizName = '', staffCount = 0;
   // The rings on the shopping list's cards.
   const dashRings = {
-    items: appNav.ring({ size: 'lg', center: '🛒', label: 'Share of the list already bought' }),
+    items: appNav.ring({ size: 'lg', color: '#4caf6a', center: '🛒', label: 'Share of the list already bought' }),
     bought: appNav.ring({ size: 'sm', color: '#e0736a', center: '✓' }),
     people: appNav.ring({ size: 'sm', color: '#de9b55', center: '👥' }),
     priced: appNav.ring({ size: 'sm', color: '#6c8fe0', center: '🏷️' }),

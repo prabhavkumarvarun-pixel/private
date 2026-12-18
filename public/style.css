@@ -1004,3 +1004,56 @@ button.strip-day:hover:not(:disabled) { background: rgba(255, 255, 255, .5); }
 
 .demo-hint { margin: 4px 0 10px; padding: 9px 12px; border-radius: 14px; background: var(--warn-bg); font-size: .88rem; line-height: 1.4; }
 .demo-hint.hidden { display: none; }
+
+/* ---- Subtle colours: each kind of thing gets its own soft tint ---- */
+:root {
+  --t-blue: #5b7fd6; --t-blue-bg: #eaf0fd;
+  --t-green: #2f8a4f; --t-green-bg: #e6f5eb;
+  --t-peach: #c47a2c; --t-peach-bg: #fdf0e2;
+  --t-coral: #cf5a50; --t-coral-bg: #fdecea;
+  --t-lav: #7461d6; --t-lav-bg: #f0edfd;
+  --t-teal: #2a8f88; --t-teal-bg: #e2f4f2;
+}
+/* Small cards: white fading into their colour */
+.mini.t-coral { background: linear-gradient(180deg, #fff 45%, #fdf1ef); }
+.mini.t-peach { background: linear-gradient(180deg, #fff 45%, #fdf4e8); }
+.mini.t-blue { background: linear-gradient(180deg, #fff 45%, #eef3fd); }
+.mini.t-coral .ring-trk { stroke: #f8e1de; } .mini.t-peach .ring-trk { stroke: #f7e6d2; } .mini.t-blue .ring-trk { stroke: #dfe7fa; }
+.dcard { background: linear-gradient(135deg, #fff 55%, #f4f1fe); }
+.dcard .ring-trk { stroke: #ece9fb; }
+.soft-chip.t-blue { background: var(--t-blue-bg); color: var(--t-blue); }
+.soft-chip.t-green { background: var(--t-green-bg); color: var(--t-green); }
+.dcard .wc-remind { background: var(--t-lav-bg); color: var(--t-lav); }
+
+/* Header chips */
+header.top .admin-btn, #staffAppBtn { background: var(--t-lav-bg) !important; color: var(--t-lav) !important; }
+header.top #logoutBtn { background: var(--t-coral-bg) !important; color: var(--t-coral) !important; }
+header.top .gear-btn { background: var(--t-blue-bg) !important; color: var(--t-blue) !important; }
+.week-pick { background: var(--t-blue-bg) !important; color: #2f4f9a !important; }
+
+/* Admin shopping list buttons, each its own colour */
+#printBtn { background: var(--t-blue-bg); color: var(--t-blue); }
+#copyBtn { background: var(--t-lav-bg); color: var(--t-lav); }
+#waBtn { background: var(--t-green-bg) !important; color: var(--t-green) !important; font-weight: 700; }
+#csvBtn { background: var(--t-teal-bg); color: var(--t-teal); }
+#printBtn:hover, #copyBtn:hover, #csvBtn:hover, #waBtn:hover { filter: brightness(.97); }
+
+/* Tabs and menus: the open one in a soft colour */
+.view-tabs button[data-view].active, .m-tabs button.on { color: var(--t-lav) !important; }
+.view-tabs .n, .view-tabs button[data-view].active .n { background: var(--t-lav); }
+@media (min-width: 1000px) { .adm-nav button[data-tab].active { background: var(--t-lav-bg) !important; color: var(--t-lav) !important; border-color: transparent !important; box-shadow: inset 3px 0 0 var(--t-lav) !important; } }
+.strip-day.sel { background: linear-gradient(180deg, #fff, #f6f4fe); }
+
+/* Bottom bar: the open section in its own colour */
+@media (max-width: 699px) {
+  .m-nav-btn.on { background: var(--t-lav-bg); color: var(--t-lav); }
+  .m-nav-btn:nth-child(1).on { background: var(--t-lav-bg); color: var(--t-lav); }
+  .m-nav-btn:nth-child(2).on { background: var(--t-green-bg); color: var(--t-green); }
+  .m-nav-btn:nth-child(3).on { background: var(--t-peach-bg); color: var(--t-peach); }
+  .m-nav-btn:nth-child(4).on { background: var(--t-blue-bg); color: var(--t-blue); }
+  .actions #waBtn { background: var(--t-green) !important; color: #fff !important; }
+}
+
+/* Staff: item rows and categories */
+.cat { background: linear-gradient(90deg, #fff 70%, #faf9ff); }
+.banner.ok { background: var(--t-green-bg); }

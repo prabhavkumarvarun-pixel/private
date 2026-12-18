@@ -857,19 +857,19 @@
         current: !!od && od.day === i, title: od && od.day === i ? `Order day: ${DAYS[i]} at ${fmtTime(od.time)}` : '' };
     });
     // The big card: what's on the board, and a ring filling up towards order day.
-    const heroRing = appNav.ring({ p: od ? Math.max(.04, 1 - daysLeft / 7) : Math.min(1, keys.length / 20), size: 'lg', center: '🧺',
+    const heroRing = appNav.ring({ color: '#7c6ee6', p: od ? Math.max(.04, 1 - daysLeft / 7) : Math.min(1, keys.length / 20), size: 'lg', center: '🧺',
       label: od ? `${daysLeft === 0 ? 'Order day is today' : daysLeft + ' days to order day'}` : `${keys.length} items on the board` });
     const hero = el('div', { className: 'dcard tap', title: 'Open the saved list' },
       el('div', { className: 'hero-txt' },
         el('b', { className: 'hero-n', textContent: keys.length }),
         el('div', { className: 'hero-lbl', textContent: keys.length === 1 ? 'item on the board' : 'items on the board' }),
         el('div', { className: 'hero-chips' },
-          el('span', { className: 'soft-chip' }, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' adding' : ' adding'),
+          el('span', { className: 'soft-chip t-blue' }, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' adding' : ' adding'),
           remindBtn(od)),
         reminderAlert(od)),
       heroRing);
     hero.addEventListener('click', (e) => { if (!e.target.closest('button')) showView('saved'); });
-    const mini = (value, label, color, p, icon) => el('div', { className: 'mini' },
+    const mini = (value, label, color, p, icon, tint) => el('div', { className: 'mini t-' + tint },
       el('b', { className: 'mini-n', textContent: value }), el('span', { className: 'mini-lbl', textContent: label }),
       appNav.ring({ p, color, center: icon, size: 'sm' }));
     return el('div', { className: 'dash' },
@@ -877,9 +877,9 @@
       appNav.strip(days, now.getDay()),
       hero,
       el('div', { className: 'minis' },
-        mini(mine, 'Added by you', '#e0736a', keys.length ? mine / keys.length : 0, '🙋'),
-        mini(keys.length - mine, 'From the team', '#de9b55', keys.length ? (keys.length - mine) / keys.length : 0, '👥'),
-        mini(od ? (daysLeft === 0 ? 'Today' : daysLeft + (daysLeft === 1 ? ' day' : ' days')) : '–', od ? (daysLeft === 0 ? 'is order day' : 'to order day') : 'No order day set', '#6c8fe0', od ? Math.max(.04, 1 - daysLeft / 7) : 0, '📅')));
+        mini(mine, 'Added by you', '#e0736a', keys.length ? mine / keys.length : 0, '🙋', 'coral'),
+        mini(keys.length - mine, 'From the team', '#de9b55', keys.length ? (keys.length - mine) / keys.length : 0, '👥', 'peach'),
+        mini(od ? (daysLeft === 0 ? 'Today' : daysLeft + (daysLeft === 1 ? ' day' : ' days')) : '–', od ? (daysLeft === 0 ? 'is order day' : 'to order day') : 'No order day set', '#6c8fe0', od ? Math.max(.04, 1 - daysLeft / 7) : 0, '📅', 'blue')));
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
   function copyList(sub) {
