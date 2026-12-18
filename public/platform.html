@@ -51,8 +51,40 @@
   .opt b { display: block; font-size: 1rem; }
   .opt small { color: var(--muted); font-size: .82rem; }
   .opt.main { border-width: 1.5px; }
-  .opt.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .opt.on small { color: rgba(255,255,255,.75); }
+  .opt { border: 0; box-shadow: var(--shadow); border-radius: 20px; }
+  .opt .oi { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; flex: none; font-size: 1.4rem; }
+  .opt-0 .oi { background: var(--t-coral-bg); } .opt-1 .oi { background: var(--t-peach-bg); } .opt-2 .oi { background: var(--t-blue-bg); }
+  .opt-3 .oi { background: var(--t-teal-bg); } .opt-4 .oi { background: var(--t-lav-bg); }
+  .opt:hover:not(:disabled) { background: #fff; box-shadow: var(--shadow-lift); }
+  .opt.on { background: var(--t-lav-bg); color: var(--t-lav); box-shadow: inset 0 0 0 2px #d9d2fa; }
+  .opt.on small { color: var(--t-lav); opacity: .8; }
+  .opt.on .oi { background: #fff; }
+  .opt.on:hover:not(:disabled) { background: var(--t-lav-bg); }
+  .minis-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mini-ico .mi-ico { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: #fff; box-shadow: 0 2px 8px rgba(23,28,60,.06); margin-bottom: 10px; font-size: 1.15rem; }
+  .mini-ico .mini-lbl { margin-bottom: 0; }
+  .biz-card { background: linear-gradient(135deg, #fff 55%, #f4f1fe); padding: 22px 24px; }
+  .biz-card h2 { font-size: 1.7rem; letter-spacing: -.03em; }
+  .biz-card .code { display: inline-block; margin-top: 4px; padding: 3px 10px; border-radius: 999px; background: var(--t-lav-bg); color: var(--t-lav); font-size: .85rem; }
+  .owner-box .av { background: var(--t-lav-bg); color: var(--t-lav); }
+  .tag { background: var(--soft); }
+  .tag.bad { background: var(--t-coral-bg); color: var(--t-coral); }
+  tr.click:hover td { background: #f8f7fe; }
+  .back a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; background: #fff; box-shadow: var(--shadow); font-size: .9rem; }
+  .tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 4px; background: rgba(255,255,255,.62); border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(23,28,60,.04); margin-bottom: 14px; scrollbar-width: none; }
+  .tabs button { flex: 1 0 auto; background: none; border: 0; color: var(--muted); font-weight: 600; }
+  .tabs button.active { background: #fff; color: var(--t-lav); border-color: transparent; box-shadow: 0 2px 8px rgba(23,28,60,.08); }
+  #signOutBtn { background: var(--t-coral-bg); color: var(--t-coral); }
+  .gate .big { width: 72px; height: 72px; margin: 0 auto; border-radius: 22px; display: grid; place-items: center; background: var(--t-lav-bg); }
+  #bizCsv, #staffCsv, #actCsv { background: var(--t-teal-bg); color: var(--t-teal); }
+  @media (max-width: 699px) {
+    .tabs { display: none; }
+    .minis-4 { grid-template-columns: 1fr 1fr; }
+    .options { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .opt { padding: 12px; gap: 10px; }
+    .opt .oi { width: 40px; height: 40px; font-size: 1.2rem; }
+    .opt small { display: none; }
+  }
   .panel-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
   .panel-head h3 { margin: 0; font-size: 1.1rem; }
   .owner-box { display: flex; gap: 14px; align-items: center; }
@@ -86,7 +118,7 @@
   dialog::backdrop { background: rgba(28, 31, 33, .45); }
   dialog h2 { margin: 0 0 8px; font-size: 1.15rem; }
   dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-  @media (max-width: 600px) { .stats { display: grid; grid-template-columns: 1fr 1fr; } .stat { min-width: 0; } main { padding: 12px; } }
+  @media (max-width: 600px) { main { padding: 12px; } }
 </style>
 </head>
 <body>
@@ -134,11 +166,24 @@
 
   <div id="app" class="hidden">
    <div id="home">
-    <div class="stats">
-      <div class="stat"><b id="tBiz">0</b><span>businesses</span></div>
-      <div class="stat"><b id="tStaff">0</b><span>active staff accounts</span></div>
-      <div class="stat"><b id="tNew">0</b><span>new businesses this week</span></div>
-      <div class="stat"><b id="tStore">–</b><span id="tStoreLbl">storage</span></div>
+    <div class="dash">
+      <div class="dcard">
+        <div class="hero-txt">
+          <b class="hero-n" id="tBiz">0</b>
+          <div class="hero-lbl">businesses on Supply List</div>
+          <div class="hero-chips">
+            <span class="soft-chip t-green" title="Registered in the last 7 days">🎉 <b id="tNew">0</b>&nbsp;new this week</span>
+            <span class="soft-chip t-blue" id="tStore" title="Where the data is kept">–</span>
+          </div>
+          <div class="sub" id="tStoreLbl" style="margin-top:8px"></div>
+        </div>
+        <div id="ringActive"></div>
+      </div>
+      <div class="minis">
+        <div class="mini t-coral"><b class="mini-n" id="tStaff">0</b><span class="mini-lbl">active staff accounts</span><div id="ringStaff"></div></div>
+        <div class="mini t-peach"><b class="mini-n" id="tActive">0</b><span class="mini-lbl">active this week</span><div id="ringWeek"></div></div>
+        <div class="mini t-blue"><b class="mini-n" id="tLists">0</b><span class="mini-lbl">lists sent</span><div id="ringLists"></div></div>
+      </div>
     </div>
 
     <div class="tabs" role="tablist">
@@ -201,7 +246,7 @@
    <div id="bizView" class="hidden">
      <p class="back"><a href="#" id="bizBack">← All businesses</a></p>
      <div class="card biz-card" id="bizHead"></div>
-     <div class="stats" id="bizStats"></div>
+     <div class="minis minis-4" id="bizStats"></div>
      <div class="options" id="bizOptions" role="tablist"></div>
      <div id="bizPanel"></div>
    </div>
@@ -235,6 +280,7 @@
 </dialog>
 
 <script src="/activity-text.js"></script>
+<script src="/appnav.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -471,10 +517,10 @@
         el('div', {}, el('span', { textContent: 'Owner last signed in' }), el('b', { textContent: o ? ago(o.lastLoginAt) : '–' }))));
     const active = staff.filter((u) => !u.disabled && !u.test).length;
     $('bizStats').replaceChildren(
-      ...[[active, 'staff accounts'], [items.length, 'items in the inventory'], [lists.length, 'lists sent'], [board.lines.length, 'on the board now']]
-        .map(([n, t]) => el('div', { className: 'stat' }, el('b', { textContent: n }), el('span', { textContent: t }))));
-    $('bizOptions').replaceChildren(...OPTIONS.map(([id, icon, label, sub, main]) => el('button', {
-      type: 'button', className: `opt${main ? ' main' : ''}${panel === id ? ' on' : ''}`, role: 'tab', ariaSelected: String(panel === id),
+      ...[[active, 'staff accounts', '👥', 'coral'], [items.length, 'items in the inventory', '📦', 'peach'], [lists.length, 'lists sent', '🧾', 'blue'], [board.lines.length, 'on the board now', '🧺', 'lav']]
+        .map(([n, t, icon, tint]) => el('div', { className: 'mini mini-ico t-' + tint }, el('span', { className: 'mi-ico', textContent: icon }), el('b', { className: 'mini-n', textContent: n }), el('span', { className: 'mini-lbl', textContent: t }))));
+    $('bizOptions').replaceChildren(...OPTIONS.map(([id, icon, label, sub, main], i) => el('button', {
+      type: 'button', className: `opt opt-${i}${main ? ' main' : ''}${panel === id ? ' on' : ''}`, role: 'tab', ariaSelected: String(panel === id),
       onclick: () => { panel = id; renderBizView(); } }, el('span', { className: 'oi', textContent: icon }), el('span', {}, el('b', { textContent: label }), el('small', { textContent: sub })))));
     ({ accounts: renderAccounts, inventory: renderInventory, orders: renderOrders, suppliers: renderSuppliers, activity: renderBizActivity })[panel]();
   }
@@ -633,7 +679,25 @@
   }
   window.addEventListener('hashchange', route);
 
+  const rings = {
+    active: appNav.ring({ size: 'lg', color: '#7c6ee6', center: '🏢', label: 'Businesses active in the last 7 days' }),
+    staff: appNav.ring({ size: 'sm', color: '#e0736a', center: '👥' }),
+    week: appNav.ring({ size: 'sm', color: '#de9b55', center: '⚡' }),
+    lists: appNav.ring({ size: 'sm', color: '#6c8fe0', center: '🧾' }),
+  };
+  $('ringActive').replaceWith(rings.active); $('ringStaff').replaceWith(rings.staff); $('ringWeek').replaceWith(rings.week); $('ringLists').replaceWith(rings.lists);
+
   // ---- tabs ----
+  // Phones: the four tabs in a bar at the bottom (from a business's page they go back to the list).
+  const goTab = (t) => { if (location.hash) location.hash = ''; document.querySelector(`.tabs [data-tab="${t}"]`).click(); };
+  const pNav = appNav.bottomNav([
+    { id: 'biz', icon: 'home', label: 'Businesses', onClick: () => goTab('biz') },
+    { id: 'staff', icon: 'list', label: 'Staff', onClick: () => goTab('staff') },
+    { id: 'activity', icon: 'clock', label: 'Activity', onClick: () => goTab('activity') },
+    { id: 'backups', icon: 'box', label: 'Backups', onClick: () => goTab('backups') },
+  ], 'Platform');
+  pNav.setActive('biz');
+  document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => pNav.setActive(b.dataset.tab)));
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs [data-tab]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
     for (const t of ['biz', 'staff', 'activity', 'backups']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
@@ -685,8 +749,19 @@
     $('tStaff').textContent = data.totals.staff;
     $('tNew').textContent = data.totals.newThisWeek;
     const st = data.storage;
-    $('tStore').replaceChildren(el('span', { className: st.ok ? 'storage-ok' : 'storage-bad', textContent: st.ok ? '✓ Saving' : '⚠ Not saving' }));
-    $('tStoreLbl').textContent = st.mode + (st.permanent === false ? ' (not permanent: no volume)' : '');
+    $('tStore').textContent = st.ok ? '✓ Saving · ' + st.mode : '⚠ Not saving · ' + st.mode;
+    $('tStore').className = 'soft-chip ' + (st.ok ? 't-blue' : 't-coral');
+    $('tStoreLbl').textContent = st.permanent === false ? 'Not permanent: no volume or database attached' : '';
+    // The rings: businesses used in the last 7 days, staff not suspended, businesses that sent a list.
+    const nb = data.businesses.length || 0, week = Date.now() - 7 * 864e5;
+    const activeBiz = data.businesses.filter((b) => b.lastActivityAt && Date.parse(b.lastActivityAt) > week).length;
+    const allStaff = (data.staff || []).filter((u) => !u.test).length;
+    $('tActive').textContent = activeBiz + ' / ' + nb;
+    $('tLists').textContent = data.businesses.reduce((t, b) => t + (b.lists || 0), 0);
+    rings.active.set(nb ? activeBiz / nb : 0);
+    rings.staff.set(allStaff ? data.totals.staff / allStaff : 0);
+    rings.week.set(nb ? activeBiz / nb : 0);
+    rings.lists.set(nb ? data.businesses.filter((b) => b.lists).length / nb : 0);
     $('headerLine').textContent = `${data.totals.businesses} business${data.totals.businesses === 1 ? '' : 'es'} · ${data.totals.staff} staff`;
     renderStaffBizOptions(); renderBiz(); renderStaff();
     if (current) await reloadBiz(); else route();
