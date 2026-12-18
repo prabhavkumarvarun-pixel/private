@@ -175,7 +175,12 @@
       <div class="pf-bar">
         <div class="search-wrap"><input type="search" id="actSearch" placeholder="Search who, item or business" aria-label="Search activity"></div>
         <select id="actBiz" aria-label="Business" style="width:auto;max-width:100%"><option value="">All businesses</option></select>
+        <select id="actKind" aria-label="Kind" style="width:auto;max-width:100%">
+          <option value="">Everything</option><option value="changes">Changes only</option><option value="access">Sign-ins and accounts</option>
+        </select>
+        <button id="actCsv" type="button">⬇ Download CSV</button>
       </div>
+      <p class="muted" style="margin:0 0 .6rem">Every change made in the staff app and the admin console, and every sign-in, newest first.</p>
       <div class="card" id="actList"></div>
     </section>
 
@@ -594,19 +599,28 @@
   // ---- everything happening, every business ----
   let allActivity = [];
   async function loadActivity() {
-    try { allActivity = (await api('/api/platform/activity?limit=1000')).activity; } catch (e) { return toast(e.message); }
+    try { allActivity = (await api('/api/platform/activity?limit=5000')).activity; } catch (e) { return toast(e.message); }
     const sel = $('actBiz'), keep = sel.value;
     sel.replaceChildren(el('option', { value: '', textContent: 'All businesses' }), ...[...data.businesses].sort((a, b) => a.name.localeCompare(b.name)).map((b) => el('option', { value: b.code, textContent: `${b.name} · ${b.code}` })));
     sel.value = keep;
     renderActivity();
   }
+  const ACCESS = ['signed-in', 'staff-registered', 'staff-joined', 'business-registered', 'staff-account', 'staff-support'];
+  const kindOk = (a, kind) => !kind || (kind === 'access') === ACCESS.includes(a.type);
+  function activityShown() {
+    const q = $('actSearch').value.trim().toLowerCase(), biz = $('actBiz').value, kind = $('actKind').value;
+    return allActivity.filter((a) => (!biz || a.business?.code === biz) && kindOk(a, kind) && (!q || [a.who, a.item, a.staff, a.note, a.business?.name, a.business?.code, window.activityText(a)[1]].some((x) => String(x || '').toLowerCase().includes(q))));
+  }
   function renderActivity() {
-    const q = $('actSearch').value.trim().toLowerCase(), biz = $('actBiz').value;
-    const shown = allActivity.filter((a) => (!biz || a.business?.code === biz) && (!q || [a.who, a.item, a.staff, a.note, a.business?.name, a.business?.code, window.activityText(a)[1]].some((x) => String(x || '').toLowerCase().includes(q)))).slice(0, 400);
+    const q = $('actSearch').value.trim(), biz = $('actBiz').value || $('actKind').value;
+    const shown = activityShown().slice(0, 400);
     $('actList').replaceChildren(...(shown.length ? shown.map((a) => actRow(a, true)) : [el('p', { className: 'muted', style: 'margin:0', textContent: q || biz ? 'Nothing matches.' : 'Nothing has happened yet.' })]));
   }
   $('actSearch').addEventListener('input', renderActivity);
   $('actBiz').addEventListener('change', renderActivity);
+  $('actKind').addEventListener('change', renderActivity);
+  $('actCsv').addEventListener('click', () => csv('supply-list-activity', [['When', 'Business', 'Business ID', 'Who', 'What'],
+    ...activityShown().map((a) => [new Date(a.at).toLocaleString(), a.business?.name || '', a.business?.code || '', a.who, window.activityText(a)[1]])]));
 
   // #b/ABCD-EFGH opens a business (the browser's back button goes back to the list).
   function route() {

@@ -51,7 +51,8 @@ In Railway's **Data** tab for the database:
 | `businesses` | Each business: name, business ID (`code`), type, when it registered |
 | `owners` | Each owner: email, first and last name, their business (`business_id`, and its business ID in `business_code`), last sign-in |
 | `staff` | Each staff account: username, name, their business (`business_id`, and its business ID in `business_code`), suspended or not, last sign-in |
-| `app_data` | Everything else (items, lists, suppliers, deliveries, activity), one row per kind |
+| `activity` | The activity log: one row per change or sign-in, with business, business ID, who, what and when |
+| `app_data` | Everything else (items, lists, suppliers, deliveries), one row per kind |
 | `backups` | The backups (see below) |
 
 The `record` column of each row is what the app uses. Passwords are only ever stored as secure hashes. The app writes a change to the database a moment after it happens, and before Railway stops it for an update. If the database can't be reached when the app starts, the app stops with an error in the deploy log rather than run with nothing saved.
@@ -77,7 +78,7 @@ Each change shows in the business's Activity with the owner's name. An account s
 - **Suppliers:** who they buy from.
 - **Activity:** everything that happened in that business.
 
-The **Activity** tab shows everything happening on every business, newest first, searchable and filterable by business. Changes made from the platform show up as "Supply List support".
+The **Activity** tab shows everything happening on every business, newest first: every change made in the staff app and the admin console, and every sign-in and sign-up. Search it, filter it by business or by kind (changes, or sign-ins and accounts), and download it as CSV. Changes made from the platform show up as "Supply List support".
 
 **Managing staff:** on the Staff tab (or by tapping a business's staff count), **Manage** on any staff account lets you:
 
@@ -132,7 +133,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 - **Staff see what happened to their list.** Under Sent lists, every item shows ⏳ Waiting, 🛒 Bought (the owner ticked it on the shopping list), ✅ Arrived, ⚠️ Short (how many came) or ❌ Missing (added to the next order), from the delivery check. Each list shows a summary (e.g. "🛒 2 of 4 bought · ❌ 1 missing"), also on the "Sent to the owner" box. It updates every minute.
 - **Works without internet.** If the phone loses its connection (walk-in cooler, basement), staff can keep adding items: changes are kept on the phone, even if the app is closed, and sent automatically when the connection is back. A bar says so. The app also opens offline with the last board it saw (after it was opened once online).
 - **Monthly report** (admin portal → Monthly report). Pick a month: estimated spend per restaurant (from the prices you set) with the change from the month before, receipts entered, lists sent, items ordered, missing or short deliveries, spend by category for CB and KCE side by side, and the 10 most ordered items for each. **Download Excel/CSV** gives the same figures for the accountant.
-- **Activity** (admin portal → Activity). Who added, changed or removed what on the board, who sent, edited or deleted a list, delivery marks, and items added to or removed from the item list, grouped by day. Filter by person or search. Quick changes by the same person within 3 minutes show as one line. The last 3,000 entries are kept.
+- **Activity** (admin portal → Activity). Every change, with the name of the person who made it: the board (added, changed, removed, notes), sent lists (sent, edited, deleted, cleared, brought back), delivery marks, items (added, changed, removed, imported), prices, amounts paid, items marked as bought, suppliers, order day, reminders, WhatsApp number, the About page, staff accounts, and every sign-in and staff sign-up. Grouped by day; filter by person or search. Quick changes by the same person within 3 minutes show as one line. The last 10,000 entries are kept.
 - **Order-day reminder** (admin portal → Order day & links). Choose how many hours before the order goes out to remind staff (needs an order day). Within that time the staff app shows a countdown on the week card. Staff who tap **🔔 Remind me** also get a phone notification once per order (on iPhone, only after adding the app to the Home Screen; the app explains how). **Send a test** sends one now.
 - **Changing a sent list.** Staff can edit or delete a list for 1 hour after it was sent (`SENT_EDIT_MINUTES`); the list shows how many minutes are left, then Edit and Delete disappear and the server refuses changes. The owner can still change things in the admin portal.
 - **Session timeout.** Staff are signed out after 8 hours without using the app (`SESSION_IDLE_MINUTES`) and must sign in again after 7 days even if they use it daily (`SESSION_MAX_DAYS`). A minute before, the page shows "Still there?" with an *I'm still here* button. Saving items or tapping around keeps the session alive; the board's automatic refresh does not, so a phone left open on the board still times out. Anything on the board is saved first.

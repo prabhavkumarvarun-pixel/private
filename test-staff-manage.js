@@ -84,6 +84,51 @@ const { createServer } = require('./server');
     assert.ok(JSON.stringify(acts).includes('"who":"Maya Rao"'));
     assert.ok(!JSON.stringify((await call('/api/admin/activity', { cookie: b.cookie })).body).includes('staff-account'));
 
+    // ---- every other change, in the admin console and the staff app, is in the activity too ----
+    const week = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+    r = await call('/api/account/register', { method: 'POST', body: { businessId: a.code, name: 'Lena Fox', username: 'lena', password: 'saffron-tea-4' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual((await login('lena', 'saffron-tea-4')).status, 200);
+    assert.strictEqual((await call('/api/owner/login', { method: 'POST', body: { email: 'maya@example.com', password: 'Tamarind#Curry2027' } })).status, 200);
+    r = await call('/api/admin/suppliers', { method: 'POST', cookie: a.cookie, body: { name: 'Fresh Farms' } });
+    assert.ok(r.status < 300, JSON.stringify(r.body));
+    const supId = r.body.supplier.id;
+    assert.ok((await call('/api/admin/suppliers/' + supId, { method: 'PUT', cookie: a.cookie, body: { name: 'Fresh Farms Co' } })).status < 300);
+    r = await call('/api/admin/items', { method: 'POST', cookie: a.cookie, body: { name: 'Onions', category: 'Produce' } });
+    const onion = (r.body.item || r.body.items?.[0] || {}).id;
+    assert.ok(onion, JSON.stringify(r.body));
+    assert.ok((await call('/api/admin/items/' + onion, { method: 'PUT', cookie: a.cookie, body: { name: 'Red onions', supplierId: supId } })).status < 300);
+    assert.ok((await call('/api/admin/suppliers/' + supId, { method: 'DELETE', cookie: a.cookie })).status < 300);
+    assert.ok((await call('/api/admin/spend', { method: 'POST', cookie: a.cookie, body: { restaurant: a.id, week, amount: '120.50' } })).status < 300);
+    assert.ok((await call('/api/admin/reminders', { method: 'PUT', cookie: a.cookie, body: { [a.id]: 3 } })).status < 300);
+    assert.ok((await call('/api/admin/whatsapp', { method: 'PUT', cookie: a.cookie, body: { [a.id]: '+1 555 123 4567' } })).status < 300);
+    assert.ok((await call('/api/admin/order-days', { method: 'PUT', cookie: a.cookie, body: { [a.id]: { day: 1, time: '20:00', tz: 'UTC' } } })).status < 300);
+    // Staff send a list; the owner prices a line and marks it bought.
+    const lc = (await login('lena', 'saffron-tea-4')).cookie;
+    r = await call('/api/submit', { method: 'POST', cookie: lc, body: { restaurant: a.id, employee: 'Lena', week, items: [{ itemId: onion, qty: 3 }] } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok((await call(`/api/admin/price?r=${a.id}`, { method: 'POST', cookie: a.cookie, body: { week, key: onion, price: '2.40' } })).status < 300);
+    assert.ok((await call(`/api/admin/price?r=${a.id}`, { method: 'POST', cookie: a.cookie, body: { week, key: onion, price: '2.50' } })).status < 300);
+    assert.ok((await call(`/api/admin/purchased?r=${a.id}`, { method: 'POST', cookie: a.cookie, body: { week, key: onion, value: true } })).status < 300);
+    // Changing the other business can't touch this one.
+    assert.ok((await call('/api/admin/spend', { method: 'POST', cookie: b.cookie, body: { restaurant: a.id, week, amount: '1' } })).status >= 400);
+    const all = (await call('/api/admin/activity', { cookie: a.cookie })).body.entries;
+    const has = (type, f = () => true) => all.some((e) => e.type === type && f(e));
+    assert.ok(has('staff-registered', (e) => e.who === 'Lena Fox'), 'staff sign-up');
+    assert.ok(has('signed-in', (e) => e.who === 'Lena Fox' && e.role === 'staff'), 'staff sign-in');
+    assert.ok(has('signed-in', (e) => e.who === 'Maya Rao' && e.role === 'owner'), 'owner sign-in');
+    for (const w of ['added', 'changed', 'removed']) assert.ok(has('supplier', (e) => e.what === w), 'supplier ' + w);
+    assert.ok(has('supplier', (e) => e.was === 'Fresh Farms' && e.name === 'Fresh Farms Co'));
+    assert.ok(has('item-changed', (e) => e.item === 'Red onions' && /was “Onions”/.test(e.changes) && /supplier Fresh Farms Co/.test(e.changes)), JSON.stringify(all.filter((e) => e.type === 'item-changed')));
+    assert.ok(has('spend', (e) => e.amount === 120.5 && e.week === week));
+    assert.ok(has('send', (e) => e.who === 'Lena Fox' && e.n === 1), 'staff sending a list');
+    assert.deepStrictEqual(all.filter((e) => e.type === 'price').map((e) => [e.item, e.price]), [['Red onions', 2.5]], 'typing a price again updates one entry');
+    assert.ok(has('bought', (e) => e.item === 'Red onions' && e.value === true));
+    for (const w of ['reminders', 'whatsapp', 'order-day']) assert.ok(has('settings', (e) => e.what === w), w);
+    assert.ok(all.every((e) => e.id && e.who), 'every entry has an id and who did it');
+    assert.ok(all.filter((e) => !['signed-in', 'staff-registered', 'send'].includes(e.type)).every((e) => e.who === 'Maya Rao'), 'the owner\'s own name, not "Owner"');
+    assert.ok(!(await call('/api/admin/activity', { cookie: b.cookie })).body.entries.some((e) => e.type === 'spend'));
+
     console.log('All staff management tests passed');
   } finally {
     server.close();

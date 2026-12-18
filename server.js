@@ -172,6 +172,7 @@ function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
   db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.activity ||= []; db.reminders ||= {}; db.reminded ||= {}; db.pushSubs ||= []; db.about ||= { ...DEFAULT_ABOUT };
+  for (const a of db.activity) a.id ||= newId(); // entries from before each had its own id
   // The founder section was removed from the app: drop its stored details too.
   for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
   // The old default About text (the kitchen whiteboard) becomes the inventory one, unless it was edited.
@@ -389,6 +390,12 @@ function listProgress(rid, sub) {
 }
 
 /** The shopping list for one restaurant, or for all of them (rid = "all"). */
+// The name of one line of a week's list, for the activity log.
+function lineName(rids, week, key) {
+  for (const sub of db.submissions) if (rids.includes(sub.restaurantId) && sub.week === week) for (const l of sub.items) if (lineKey(l) === key) return db.items.find((i) => i.id === l.itemId)?.name || l.name;
+  return null;
+}
+
 function weekSummary(rid, week, { lite = false } = {}) {
   const rids = restaurantsIn(rid);
   const subs = db.submissions.filter((s) => rids.includes(s.restaurantId) && s.week === week);
@@ -541,7 +548,7 @@ function boardOut(rid, week) {
   };
 }
 // ---------- activity log ----------
-const ACTIVITY_MAX = 3000;
+const ACTIVITY_MAX = 10000;
 /**
  * Note who did what. Quick taps on the same item by the same person within a few
  * minutes are kept as one entry ("Milk 1 → 4", not four entries).
@@ -559,7 +566,12 @@ function logActivity(rid, who, type, fields = {}) {
     last.at = now.toISOString();
     return;
   }
-  db.activity.unshift({ at: now.toISOString(), rid, who: who || 'Someone', type, ...fields });
+  // A price or spend typed again soon after just updates the last entry.
+  if (last && (type === 'price' || type === 'spend') && last.type === type && last.rid === rid && last.who === who && last.item === fields.item && last.week === fields.week && now - Date.parse(last.at) < 3 * 60000) {
+    Object.assign(last, fields, { at: now.toISOString() });
+    return;
+  }
+  db.activity.unshift({ id: newId(), at: now.toISOString(), rid, who: who || 'Someone', type, ...fields });
   if (db.activity.length > ACTIVITY_MAX) db.activity.length = ACTIVITY_MAX;
 }
 
@@ -937,7 +949,7 @@ async function platformApi(req, res, m, p, body) {
   // Everything happening on the platform, newest first (each business's activity, together).
   if (m === 'GET' && p === '/api/platform/activity') {
     const biz = new Map(db.businesses.map((b) => [b.id, { name: b.name, code: b.code }]));
-    const limit = Math.min(1000, Math.max(1, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 300));
+    const limit = Math.min(ACTIVITY_MAX, Math.max(1, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 300));
     return send(res, 200, { activity: db.activity.slice(0, limit).map((a) => ({ ...a, business: biz.get(a.rid) || null })) });
   }
   const sm = /^\/api\/platform\/staff\/(suspend|password|move|delete)$/.exec(p);
@@ -1028,7 +1040,8 @@ async function api(req, res, url) {
 
   // Owners: register a business, sign in and out (the admin console).
   if (p.startsWith('/api/owner/')) {
-    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
+    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }),
+      onSignIn: (o) => { if (o.businessId) { logActivity(o.businessId, `${o.firstName} ${o.lastName}`, 'signed-in', { role: 'owner' }); save(); } } };
     if (await owners.handle(req, res, m, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
@@ -1045,7 +1058,8 @@ async function api(req, res, url) {
 
   // Staff accounts: register, sign in, sign out
   if (m === 'POST' && p.startsWith('/api/account/')) {
-    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE), findBusiness: owners.findByCode, businessName: (code) => owners.findByCode(code)?.name || null };
+    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE), findBusiness: owners.findByCode, businessName: (code) => owners.findByCode(code)?.name || null,
+      onEvent: (u, type) => { if (u.businessId) { logActivity(u.businessId, u.name || u.username, type, { role: 'staff', username: u.username }); save(); } } };
     if (await accounts.handle(req, res, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
@@ -1200,6 +1214,7 @@ async function api(req, res, url) {
       let sub = db.submissions.find((s) => s.restaurantId === rid && s.week === week && ownerKey(s) === employeeKey);
       if (sub) Object.assign(sub, { employee, employeeKey, items, note, updatedAt: now });
       else db.submissions.push((sub = { id: newId(), restaurantId: rid, week, employee, employeeKey, items, note, submittedAt: now, updatedAt: now }));
+      logActivity(rid, employee, 'send', { n: items.length, week });
       save();
       return send(res, 200, { ok: true, submission: sub });
     }
@@ -1219,6 +1234,8 @@ async function api(req, res, url) {
     scope = (owner.restaurants || [owner.businessId]).filter((r) => findRestaurant(r));
   }
   const inScope = (rid) => scope.includes(rid);
+  // Who made a change in the admin console, for the activity log: the owner's own name.
+  const actor = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'Owner');
   // Nothing outside the owner's business can be read or changed, whatever the request names.
   for (const k of Object.keys(body)) if (findRestaurant(k) && !inScope(k)) return fail(res, 403, 'Not your business');
   if (body.restaurant !== undefined && String(body.restaurant).toLowerCase() !== ALL && findRestaurant(body.restaurant) && !inScope(String(body.restaurant).toLowerCase())) return fail(res, 403, 'Not your business');
@@ -1269,6 +1286,8 @@ async function api(req, res, url) {
     }
     const item = db.items.find((i) => i.id === key);
     if (item && price != null) item.price = price;
+    const itemName = item?.name || lineName(restaurantsIn(view), week, key) || 'an item';
+    for (const r of restaurantsIn(view)) logActivity(r, actor, 'price', { item: itemName, price, week });
     save();
     return send(res, 200, { ok: true });
   }
@@ -1278,7 +1297,9 @@ async function api(req, res, url) {
     const amount = cleanMoney(body.amount);
     if (!rid || !isWeek(body.week) || amount === undefined) return fail(res, 400, 'Enter an amount, e.g. 450.75');
     const k = `${rid}:${body.week}`;
+    if (!inScope(rid)) return fail(res, 404, 'Not found');
     if (amount == null) delete db.spend[k]; else db.spend[k] = { amount, updatedAt: new Date().toISOString() };
+    logActivity(rid, actor, 'spend', { amount, week: body.week });
     save();
     return send(res, 200, { ok: true });
   }
@@ -1288,7 +1309,7 @@ async function api(req, res, url) {
   }
   if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(scope, coversAll), required: accounts.REQUIRED, canAdd: !!owner });
   // Changes to staff accounts show in the business's activity, with who made them.
-  const ownerName = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'The owner');
+  const ownerName = actor;
   const staffNote = (u, what) => u?.businessId && logActivity(u.businessId, ownerName, 'staff-account', { what, staff: u.name || u.username });
   if (m === 'POST' && p === '/api/admin/accounts') {
     // The owner makes an account for someone, in their own business.
@@ -1326,6 +1347,7 @@ async function api(req, res, url) {
     for (const [k, max] of [['app', 1500], ['contact', 120]]) {
       if (k in body) target[k] = String(body[k] ?? '').trim().slice(0, max);
     }
+    for (const r of (view ? restaurantsIn(view) : scope).filter(inScope)) logActivity(r, actor, 'settings', { what: 'about' });
     save();
     return send(res, 200, { about: target });
   }
@@ -1336,8 +1358,10 @@ async function api(req, res, url) {
     for (const r of db.restaurants) {
       if (!(r.id in body)) continue;
       const digits = String(body[r.id] ?? '').replace(/[\s()+.-]/g, '');
-      if (!digits) { delete db.whatsapp[r.id]; continue; }
+      if (!inScope(r.id)) continue;
+      if (!digits) { if (db.whatsapp[r.id]) logActivity(r.id, actor, 'settings', { what: 'whatsapp', value: null }); delete db.whatsapp[r.id]; continue; }
       if (!/^\d{8,15}$/.test(digits)) return fail(res, 400, 'Enter the number with country code, e.g. +1 555 123 4567');
+      if (db.whatsapp[r.id] !== digits) logActivity(r.id, actor, 'settings', { what: 'whatsapp', value: '+' + digits });
       db.whatsapp[r.id] = digits;
     }
     save();
@@ -1348,10 +1372,13 @@ async function api(req, res, url) {
     for (const r of db.restaurants) {
       if (!(r.id in body)) continue;
       const v = body[r.id];
-      if (v === null) { delete db.orderDays[r.id]; continue; }
+      if (!inScope(r.id)) continue;
+      if (v === null) { if (db.orderDays[r.id]) logActivity(r.id, actor, 'settings', { what: 'order-day', value: null }); delete db.orderDays[r.id]; continue; }
       const day = Number(v?.day), tz = cleanStr(v?.tz, 60) || 'UTC';
       if (!Number.isInteger(day) || day < 0 || day > 6 || !isTime(v?.time)) return fail(res, 400, 'Pick a day and a time');
       try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { return fail(res, 400, 'Unknown time zone'); }
+      const was = db.orderDays[r.id];
+      if (!was || was.day !== day || was.time !== v.time || was.tz !== tz) logActivity(r.id, actor, 'settings', { what: 'order-day', value: `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]} ${v.time} (${tz})` });
       db.orderDays[r.id] = { day, time: v.time, tz };
       // Don't send straight away if the time already passed today.
       const t = localNow(tz);
@@ -1368,6 +1395,7 @@ async function api(req, res, url) {
     for (const r of restaurantsIn(view)) {
       const pk = `${r}:${week}`;
       db.purchased[pk] ||= {};
+      if (!!db.purchased[pk][key] !== !!value) logActivity(r, actor, 'bought', { item: db.items.find((i) => i.id === key)?.name || lineName([r], week, key) || 'an item', value: !!value, week });
       if (value) db.purchased[pk][key] = true; else delete db.purchased[pk][key];
     }
     save();
@@ -1383,10 +1411,10 @@ async function api(req, res, url) {
     if (!gone.length) return fail(res, 400, 'There is no list to clear for that week');
     db.submissions = db.submissions.filter((s) => !gone.includes(s));
     const at = new Date().toISOString();
-    db.deleted = [...gone.map((s) => ({ ...s, deletedAt: at, deletedBy: 'Owner' })), ...db.deleted].slice(0, 300);
+    db.deleted = [...gone.map((s) => ({ ...s, deletedAt: at, deletedBy: actor })), ...db.deleted].slice(0, 300);
     for (const r of rids) {
       const mine = gone.filter((s) => s.restaurantId === r);
-      if (mine.length) logActivity(r, 'Owner', 'clear-sent', { n: mine.length, week: body.week });
+      if (mine.length) logActivity(r, actor, 'clear-sent', { n: mine.length, week: body.week });
     }
     save();
     return send(res, 200, { cleared: gone.length, ids: gone.map((s) => s.id) });
@@ -1397,15 +1425,16 @@ async function api(req, res, url) {
     if (!back.length) return fail(res, 404, "Those lists can't be brought back");
     db.deleted = db.deleted.filter((s) => !back.includes(s));
     for (const { deletedAt, deletedBy, ...sub } of back) db.submissions.push(sub);
-    for (const r of new Set(back.map((s) => s.restaurantId))) logActivity(r, 'Owner', 'restore-sent', { n: back.filter((s) => s.restaurantId === r).length, week: back[0].week, lists: true });
+    for (const r of new Set(back.map((s) => s.restaurantId))) logActivity(r, actor, 'restore-sent', { n: back.filter((s) => s.restaurantId === r).length, week: back[0].week, lists: true });
     save();
     return send(res, 200, { restored: back.length });
   }
   let mm;
   if (m === 'DELETE' && (mm = p.match(/^\/api\/admin\/submissions\/([a-f0-9]+)$/))) {
-    const before = db.submissions.length;
-    db.submissions = db.submissions.filter((s) => s.id !== mm[1] || !inScope(s.restaurantId));
-    if (db.submissions.length === before) return fail(res, 404, 'Not found');
+    const gone = db.submissions.find((s) => s.id === mm[1] && inScope(s.restaurantId));
+    if (!gone) return fail(res, 404, 'Not found');
+    db.submissions = db.submissions.filter((s) => s !== gone);
+    logActivity(gone.restaurantId, actor, 'delete-sent', { n: gone.items.length, week: gone.week, sentBy: gone.employee });
     save();
     return send(res, 200, { ok: true });
   }
@@ -1432,9 +1461,10 @@ async function api(req, res, url) {
     if (m === 'PUT') {
       for (const [r, h] of Object.entries(body)) {
         if (!findRestaurant(r) || !inScope(r)) continue;
-        if (h == null || h === '' || h === 0) { delete db.reminders[r]; continue; }
+        if (h == null || h === '' || h === 0) { if (db.reminders[r]) logActivity(r, actor, 'settings', { what: 'reminders', value: null }); delete db.reminders[r]; continue; }
         const n = Number(h);
         if (!(n >= 1 && n <= 72)) return fail(res, 400, 'Choose 1 to 72 hours before');
+        if (db.reminders[r] !== n) logActivity(r, actor, 'settings', { what: 'reminders', value: n });
         db.reminders[r] = n;
         delete db.reminded[r];
       }
@@ -1461,6 +1491,7 @@ async function api(req, res, url) {
       if (ours.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
       const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website, ...(!coversAll && { businessIds: [...scope] }) };
       db.suppliers.push(sup);
+      for (const r of scope) logActivity(r, actor, 'supplier', { what: 'added', name });
       save();
       return send(res, 200, { supplier: out(sup) });
     }
@@ -1470,6 +1501,7 @@ async function api(req, res, url) {
     const sup = db.suppliers.find((x) => x.id === sm[1] && supplierIn(x, scope));
     if (!sup) return fail(res, 404, 'Not found');
     if (m === 'PUT') {
+      const was = JSON.stringify([sup.name, sup.whatsapp, sup.note, sup.website]), wasName = sup.name;
       if (body.name !== undefined) {
         const name = cleanStr(body.name, 80);
         if (!name) return fail(res, 400, 'Supplier name is required');
@@ -1483,12 +1515,14 @@ async function api(req, res, url) {
         if (website === null) return fail(res, 400, 'That website address does not look right, e.g. www.example.com');
         sup.website = website;
       }
+      if (JSON.stringify([sup.name, sup.whatsapp, sup.note, sup.website]) !== was) for (const r of scope) logActivity(r, actor, 'supplier', { what: 'changed', name: sup.name, ...(wasName !== sup.name && { was: wasName }) });
       save();
       return send(res, 200, { supplier: (({ businessIds, ...x }) => x)(sup) });
     }
     if (m === 'DELETE') {
       db.suppliers = db.suppliers.filter((x) => x !== sup);
       for (const i of db.items) if (i.supplierId === sup.id) delete i.supplierId;
+      for (const r of scope) logActivity(r, actor, 'supplier', { what: 'removed', name: sup.name });
       save();
       return send(res, 200, { ok: true });
     }
@@ -1525,7 +1559,7 @@ async function api(req, res, url) {
     }
     if (status) d[key] = { status, got, ordered, carried: shortBy, carriedTo, at: now };
     else delete d[key];
-    logActivity(rid, 'Owner', 'delivery', { item: row.name, status: status || null, got, ordered, week });
+    logActivity(rid, actor, 'delivery', { item: row.name, status: status || null, got, ordered, week });
     if (!Object.keys(d).length) delete db.deliveries[dk];
     save();
     return send(res, 200, { delivery: db.deliveries[dk] || {}, carried: shortBy, carriedTo });
@@ -1548,7 +1582,7 @@ async function api(req, res, url) {
       }
       delete i.archived;
     }
-    if (restored) for (const r of scope) logActivity(r, 'Owner', 'items-restored', { n: restored });
+    if (restored) for (const r of scope) logActivity(r, actor, 'items-restored', { n: restored });
     save();
     return send(res, 200, { restored });
   }
@@ -1609,7 +1643,7 @@ async function api(req, res, url) {
       db.items.push({ id: newId(), name, category: category || 'Other', unit: '', restaurants: [...restaurants], active: true, ...(price != null && { price }), ...(supplierId && { supplierId }) });
       added++;
     }
-    if (added || updated) for (const r of restaurants) logActivity(r, 'Owner', 'items-imported', { added, updated, how: body.how === 'manual' ? 'manual' : 'file' });
+    if (added || updated) for (const r of restaurants) logActivity(r, actor, 'items-imported', { added, updated, how: body.how === 'manual' ? 'manual' : 'file' });
     save();
     return send(res, 200, { added, updated, skipped, suppliersAdded, problems: problems.slice(0, 20) });
   }
@@ -1623,7 +1657,7 @@ async function api(req, res, url) {
     if (price === undefined) return fail(res, 400, 'Enter a price, e.g. 12.50');
     const item = { id: newId(), name, category, unit, restaurants, active: true, ...(price != null && { price }) };
     db.items.push(item);
-    for (const r of restaurants) logActivity(r, 'Owner', 'item-added', { item: name });
+    for (const r of restaurants) logActivity(r, actor, 'item-added', { item: name });
     save();
     return send(res, 200, { ok: true, item });
   }
@@ -1631,6 +1665,7 @@ async function api(req, res, url) {
     const item = db.items.find((i) => i.id === mm[1] && itemIn(i));
     if (!item) return fail(res, 404, 'Not found');
     if (m === 'PUT') {
+      const was = { name: item.name, category: item.category, price: item.price ?? null, supplierId: item.supplierId || null, active: item.active };
       if (body.name !== undefined) item.name = cleanStr(body.name, 80) || item.name;
       if (body.category !== undefined) item.category = cleanStr(body.category, 60) || item.category;
       if (body.price !== undefined) {
@@ -1649,13 +1684,18 @@ async function api(req, res, url) {
         else if (db.suppliers.some((x) => x.id === body.supplierId && supplierIn(x, scope))) item.supplierId = body.supplierId;
         else return fail(res, 400, 'Unknown supplier');
       }
+      const supN = (id) => db.suppliers.find((x) => x.id === id)?.name || 'none';
+      const changes = [was.name !== item.name && `was “${was.name}”`, was.category !== item.category && `category ${item.category}`,
+        was.price !== (item.price ?? null) && `price ${item.price ?? 'none'}`, was.supplierId !== (item.supplierId || null) && `supplier ${supN(item.supplierId)}`,
+        was.active !== item.active && (item.active ? 'brought back' : 'hidden')].filter(Boolean).join(', ');
+      if (changes) for (const r of item.restaurants) if (inScope(r)) logActivity(r, actor, 'item-changed', { item: item.name, changes });
       save();
       return send(res, 200, { ok: true, item });
     }
     if (m === 'DELETE') {
       // Hide rather than erase, so old lists still show the item correctly.
       item.active = false;
-      for (const r of item.restaurants) logActivity(r, 'Owner', 'item-removed', { item: item.name });
+      for (const r of item.restaurants) logActivity(r, actor, 'item-removed', { item: item.name });
       save();
       return send(res, 200, { ok: true });
     }

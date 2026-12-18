@@ -219,6 +219,7 @@ async function handle(req, res, p, body, ctx) {
     users().push(user);
     noteFailure('reg:' + ctx.ip); // counts accounts made from one place, so it can't be flooded
     saveDb();
+    ctx.onEvent?.(user, 'staff-registered');
     return send(res, 200, { user: publicUser(user), business: biz.business ? { name: biz.business.name } : null }, { 'Set-Cookie': cookieFor(user) }), true;
   }
 
@@ -232,6 +233,7 @@ async function handle(req, res, p, body, ctx) {
     if (x.u.businessId && x.u.businessId !== biz.business.id) return fail(res, 409, 'Your account already belongs to a business. Ask its owner to remove you first.'), true;
     x.u.businessId = biz.business.id;
     saveDb();
+    ctx.onEvent?.(x.u, 'staff-joined');
     return send(res, 200, { ok: true, business: { name: biz.business.name } }), true;
   }
 
@@ -246,6 +248,7 @@ async function handle(req, res, p, body, ctx) {
     failures.delete(key);
     user.lastLoginAt = new Date().toISOString();
     saveDb();
+    ctx.onEvent?.(user, 'signed-in');
     return send(res, 200, { user: publicUser(user) }, { 'Set-Cookie': cookieFor(user) }), true;
   }
   return false;

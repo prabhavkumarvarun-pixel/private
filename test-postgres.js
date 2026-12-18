@@ -101,8 +101,14 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.deepStrictEqual(st.map((u) => [u.username, u.name, u.business_id, u.business_code]), [['ravi', 'Ravi Kumar', cafe.id, cafe.code]], 'staff are linked to the business ID');
     assert.deepStrictEqual((await sql.query('SELECT email, business_code FROM owners ORDER BY email')).rows.map((o) => [o.email, o.business_code]), [['boss@example.com', boss.code], ['sam@example.com', cafe.code]]);
     const keys = (await sql.query('SELECT key FROM app_data')).rows.map((x) => x.key);
-    for (const k of ['items', 'submissions', 'restaurants', 'activity']) assert.ok(keys.includes(k), k);
+    for (const k of ['items', 'submissions', 'restaurants']) assert.ok(keys.includes(k), k);
     assert.ok(!keys.includes('owners') && !keys.includes('users') && !keys.includes('businesses'), 'people live in their own tables');
+    // The activity log has its own table: one row per change, with who, what, when and which business.
+    assert.ok(!keys.includes('activity'), 'the log is not one big value');
+    const acts = (await sql.query('SELECT business_id, business_code, at, who, type FROM activity ORDER BY at DESC')).rows;
+    const actOf = (type) => acts.find((a) => a.type === type);
+    assert.deepStrictEqual([actOf('staff-registered')?.who, actOf('staff-registered')?.business_code], ['Ravi Kumar', cafe.code]);
+    assert.ok(actOf('item-added') && actOf('business-registered') && actOf('item-added').at instanceof Date, JSON.stringify(acts));
     assert.deepStrictEqual((await sql.query('SELECT reason FROM backups ORDER BY id')).rows.map((x) => x.reason), ['before-database', 'daily']);
     // Signing in still works, with the same passwords; the item came across.
     let b = await login(s.base, 'sam@example.com');
@@ -116,6 +122,8 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     // New sign-ups go into the database; a restart (Railway stops the app on every update) keeps them.
     const late = await register(s.base, 'Late Bistro', 'late@example.com');
     await s.stop('SIGTERM');
+    const signIns = (await sql.query("SELECT who FROM activity WHERE type = 'signed-in'")).rows.map((x) => x.who);
+    assert.ok(signIns.length >= 2, 'owner sign-ins are logged');
     assert.strictEqual((await sql.query("SELECT count(*)::int AS n FROM owners WHERE email = 'late@example.com'")).rows[0].n, 1, 'written before stopping');
 
     // ---- the database is now the only place: a fresh volume doesn't matter ----
@@ -127,9 +135,14 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.strictEqual((await call(s.base, '/api/account/login', { method: 'POST', body: { username: 'ravi', password: 'curry-leaves-9' } })).status, 200);
     // Unchanged rows aren't written again.
     const stamp = (await sql.query("SELECT updated_at FROM businesses WHERE name = 'Boss Kitchen'")).rows[0].updated_at;
+    await new Promise((res) => setTimeout(res, 300)); // the sign-ins above are written
+    const oldest = (await sql.query('SELECT id, updated_at FROM activity ORDER BY at LIMIT 1')).rows[0];
+    const nActs = (await sql.query('SELECT count(*)::int AS n FROM activity')).rows[0].n;
     await call(s.base, '/api/owner/login', { method: 'POST', body: { email: 'late@example.com', password: 'Tamarind#Curry2027' } });
     await new Promise((res) => setTimeout(res, 300));
     assert.strictEqual((await sql.query("SELECT updated_at FROM businesses WHERE name = 'Boss Kitchen'")).rows[0].updated_at.getTime(), stamp.getTime());
+    assert.strictEqual((await sql.query('SELECT count(*)::int AS n FROM activity')).rows[0].n, nActs + 1, 'a sign-in adds one row to the log');
+    assert.strictEqual((await sql.query('SELECT updated_at FROM activity WHERE id = $1', [oldest.id])).rows[0].updated_at.getTime(), oldest.updated_at.getTime(), 'older log rows are not rewritten');
 
     // ---- backups in the database, and restore ----
     const bossC = await platformSignIn(s);

@@ -150,7 +150,7 @@ const businessOf = (o) => businesses().find((b) => b.id === o.businessId) || nul
 
 /**
  * POST /api/owner/register | login | logout, GET /api/owner/me, /api/owner/policy.
- * ctx: send, fail, ip, createPlace(business) -> internal restaurant id, onRegistered(owner, business).
+ * ctx: send, fail, ip, createPlace(business) -> internal restaurant id, onRegistered(owner, business), onSignIn(owner).
  * Returns true when it handled the request.
  */
 async function handle(req, res, m, p, body, ctx) {
@@ -205,6 +205,7 @@ async function handle(req, res, m, p, body, ctx) {
     failures.delete(key);
     o.lastLoginAt = new Date().toISOString();
     saveDb();
+    ctx.onSignIn?.(o);
     return send(res, 200, { owner: publicOwner(o), business: publicBusiness(businessOf(o)) }, { 'Set-Cookie': cookieFor(o) }), true;
   }
   return false;

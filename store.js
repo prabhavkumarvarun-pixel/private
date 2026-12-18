@@ -24,8 +24,13 @@ const TABLES = {
   users: { table: 'staff', cols: {
     business_id: (r) => r.businessId ?? null, business_code: (r, x) => x.codeOf(r.businessId), username: (r) => r.username ?? null, name: (r) => r.name ?? null,
     disabled: (r) => !!r.disabled, test_account: (r) => !!r.test, created_at: (r) => iso(r.createdAt), last_login_at: (r) => iso(r.lastLoginAt) } },
+  // The activity log: one row per change, newest first by time (no positions to rewrite, so a
+  // new entry is a single insert).
+  activity: { table: 'activity', byTime: true, bizOf: (r) => r.rid, cols: {
+    business_id: (r) => r.rid ?? null, business_code: (r, x) => x.codeOf(r.rid), at: (r) => iso(r.at), who: (r) => r.who ?? null, type: (r) => r.type ?? null } },
 };
-const COLTYPE = { closed: 'boolean', disabled: 'boolean', test_account: 'boolean', created_at: 'timestamptz', last_login_at: 'timestamptz' };
+const bizOf = (t, r) => (t.bizOf ? t.bizOf(r) : r.businessId);
+const COLTYPE = { closed: 'boolean', disabled: 'boolean', test_account: 'boolean', created_at: 'timestamptz', last_login_at: 'timestamptz', at: 'timestamptz' };
 
 const SCHEMA = [
   ...Object.values(TABLES).map(({ table, cols }) => `CREATE TABLE IF NOT EXISTS ${table} (
@@ -37,6 +42,8 @@ const SCHEMA = [
   // Added later: the business ID (ABCD-2345) next to each owner and staff account.
   'ALTER TABLE owners ADD COLUMN IF NOT EXISTS business_code text',
   'ALTER TABLE staff ADD COLUMN IF NOT EXISTS business_code text',
+  'CREATE INDEX IF NOT EXISTS activity_at ON activity (at DESC)',
+  'CREATE INDEX IF NOT EXISTS activity_business ON activity (business_id, at DESC)',
   `CREATE TABLE IF NOT EXISTS app_data (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS backups (id serial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), reason text NOT NULL, size integer NOT NULL, data bytea NOT NULL)`,
 ];
@@ -75,11 +82,11 @@ async function read() {
     db[key] = value; any = true;
     cache.set('k:' + key, json(value));
   }
-  for (const [key, { table }] of Object.entries(TABLES)) {
+  for (const [key, { table, byTime }] of Object.entries(TABLES)) {
     const coded = 'business_code' in TABLES[key].cols;
-    const rows = (await pool.query(`SELECT id, pos, record${coded ? ', business_code' : ''} FROM ${table} ORDER BY pos, id`)).rows;
+    const rows = (await pool.query(`SELECT id, pos, record${coded ? ', business_code' : ''} FROM ${table} ORDER BY ${byTime ? 'at DESC NULLS LAST, id' : 'pos, id'}`)).rows;
     if (rows.length) any = true;
-    for (const r of rows) cache.set(`${table}:${r.id}`, json([r.pos, r.record, coded ? r.business_code : undefined]));
+    for (const r of rows) cache.set(`${table}:${r.id}`, json([byTime ? 0 : r.pos, r.record, coded ? r.business_code : undefined]));
     if (!(key in db)) db[key] = rows.map((r) => r.record);
   }
   return any ? db : null;
@@ -96,7 +103,8 @@ async function write(db) {
     const t = TABLES[key];
     if (t && rowsFit(value)) {
       value.forEach((r, pos) => {
-        const id = `${t.table}:${r.id}`, text = json([pos, r, 'business_code' in t.cols ? x.codeOf(r.businessId) : undefined]);
+        if (t.byTime) pos = 0;
+        const id = `${t.table}:${r.id}`, text = json([pos, r, 'business_code' in t.cols ? x.codeOf(bizOf(t, r)) : undefined]);
         seen.add(id);
         if (cache.get(id) === text) return;
         const cols = Object.keys(t.cols);
