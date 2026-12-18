@@ -162,7 +162,7 @@
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
     </nav>
     <div class="adm-main">
-    <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code>. When testing is done, remove it under <b>Who sent lists → Staff accounts</b>.</div>
+    <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on for your business:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code> and add to your board. To turn it off, remove <code>TEST_ACCOUNT_BUSINESS_ID</code> in Railway (or remove the account under <b>Who sent lists → Staff accounts</b> until the next restart).</div>
     <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>

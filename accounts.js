@@ -36,25 +36,47 @@ let getDb = () => ({});
 let saveDb = () => {};
 let secure = false;
 let openWithoutBusiness = false; // version 1.0 setup: accounts without a business see every restaurant
-function init({ db, save, isSecure, legacy }) { getDb = db; saveDb = save; secure = !!isSecure; openWithoutBusiness = !!legacy; addTestAccount(); }
+function init({ db, save, isSecure, legacy }) { getDb = db; saveDb = save; secure = !!isSecure; openWithoutBusiness = !!legacy; if (legacy) addTestAccount(); }
 
 /**
- * A test account (username "admin", password "admin"), added once. It is a staff
- * account, not the owner page. The owner page warns while it exists; removing it
- * there removes it for good.
+ * The test account (username "admin", password "admin"): a staff account, not the admin console.
+ * Version 1.0 added it once (still done for the version 1.0 tests). Now the server turns it on for one
+ * business with setTestAccount(businessId), or off with setTestAccount(null).
  */
 function addTestAccount() {
   const db = getDb();
   if (db.testAccountAdded || process.env.NO_TEST_ACCOUNT) return;
   db.testAccountAdded = true;
-  if (!users().some((u) => u.username === 'admin')) {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex');
-    users().push({ id: crypto.randomBytes(8).toString('hex'), username: 'admin', name: 'Admin (test)', salt, hash, tokenVersion: 0, test: true, createdAt: new Date().toISOString() });
-  }
+  if (!users().some((u) => u.username === 'admin')) users().push(newTestUser());
   saveDb();
 }
+function newTestUser() {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex');
+  return { id: crypto.randomBytes(8).toString('hex'), username: 'admin', name: 'Admin (test)', salt, hash, tokenVersion: 0, test: true, createdAt: new Date().toISOString() };
+}
+/** Returns 'on', 'off', 'unchanged' or 'taken' (a real account already uses the name "admin"). */
+function setTestAccount(businessId) {
+  let u = users().find((x) => x.username === 'admin');
+  if (u && !u.test) return businessId ? 'taken' : 'unchanged';
+  if (!businessId) {
+    if (!u || u.disabled) return 'unchanged';
+    u.disabled = true; u.tokenVersion = (u.tokenVersion || 0) + 1; saveDb(); return 'off';
+  }
+  if (!u) { u = newTestUser(); users().push(u); }
+  else {
+    if (!u.disabled && u.businessId === businessId) return 'unchanged';
+    // A fresh password hash and sign-in for everyone who had it before.
+    Object.assign(u, newTestUser(), { id: u.id, createdAt: u.createdAt, tokenVersion: (u.tokenVersion || 0) + 1 });
+    delete u.disabled;
+  }
+  u.businessId = businessId;
+  saveDb();
+  return 'on';
+}
 const hasTestAccount = () => users().some((u) => u.test && !u.disabled);
+/** The business the test account is in, while it is on. */
+const testAccountBusiness = () => users().find((u) => u.test && !u.disabled)?.businessId || null;
 
 function secret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
@@ -251,4 +273,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };
+module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };
