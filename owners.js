@@ -149,25 +149,6 @@ const publicBusiness = (b) => b && ({ id: b.id, code: b.code, name: b.name, type
 const businessOf = (o) => businesses().find((b) => b.id === o.businessId) || null;
 
 /**
- * Make the owner and their business from the registration details (after the email is confirmed,
- * or straight away when email is not set up). Returns { body, headers } for the response.
- */
-function create(payload, ctx, verified) {
-  const { type, businessName, firstName, lastName, email, salt, hash } = payload;
-  if (owners().some((o) => o.email === email)) throw Object.assign(new Error('An account with that email already exists. Sign in instead.'), { status: 409 });
-  const now = new Date().toISOString();
-  const business = { id: '', code: newCode(), name: businessName, type, createdAt: now };
-  business.id = ctx.createPlace(business);
-  const owner = { id: crypto.randomBytes(8).toString('hex'), businessId: business.id, email, firstName, lastName, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now, ...(verified && { emailVerifiedAt: now }) };
-  business.ownerId = owner.id;
-  businesses().push(business);
-  owners().push(owner);
-  ctx.onRegistered?.(owner, business);
-  saveDb();
-  return { body: { owner: publicOwner(owner), business: publicBusiness(business) }, headers: { 'Set-Cookie': cookieFor(owner) } };
-}
-
-/**
  * POST /api/owner/register | login | logout, GET /api/owner/me, /api/owner/policy.
  * ctx: send, fail, ip, createPlace(business) -> internal restaurant id, onRegistered(owner, business).
  * Returns true when it handled the request.
@@ -199,16 +180,18 @@ async function handle(req, res, m, p, body, ctx) {
     if (body.confirm !== undefined && body.confirm !== body.password) return fail(res, 400, 'The two passwords don’t match'), true;
     if (tooMany('reg:' + ctx.ip, 5)) return fail(res, 429, 'Too many sign-ups from here. Try again later.'), true;
     if (owners().some((o) => o.email === email)) return fail(res, 409, 'An account with that email already exists. Sign in instead.'), true;
+    const now = new Date().toISOString();
+    const business = { id: '', code: newCode(), name: businessName, type, createdAt: now };
+    business.id = ctx.createPlace(business);
     const { salt, hash } = await hashPassword(body.password);
-    const payload = { type, businessName, firstName, lastName, email, salt, hash };
+    const owner = { id: crypto.randomBytes(8).toString('hex'), businessId: business.id, email, firstName, lastName, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now };
+    business.ownerId = owner.id;
+    businesses().push(business);
+    owners().push(owner);
     note('reg:' + ctx.ip);
-    // With email turned on, nothing is made until the email is confirmed (verify.js).
-    if (ctx.verify?.enabled()) {
-      const v = await ctx.verify.start({ kind: 'owner', email, name: firstName, label: businessName, payload });
-      return send(res, 202, { verify: v }), true;
-    }
-    const r = create(payload, ctx, false);
-    return send(res, 200, r.body, r.headers), true;
+    ctx.onRegistered?.(owner, business);
+    saveDb();
+    return send(res, 200, { owner: publicOwner(owner), business: publicBusiness(business) }, { 'Set-Cookie': cookieFor(owner) }), true;
   }
 
   if (p === '/api/owner/login') {
@@ -227,4 +210,4 @@ async function handle(req, res, m, p, body, ctx) {
   return false;
 }
 
-module.exports = { create, COOKIE, init, handle, session, refresh, passwordProblem, POLICY, findByCode, normCode, businessOf, publicBusiness, businesses, owners, clearCookie, hashPassword };
+module.exports = { COOKIE, init, handle, session, refresh, passwordProblem, POLICY, findByCode, normCode, businessOf, publicBusiness, businesses, owners, clearCookie, hashPassword };

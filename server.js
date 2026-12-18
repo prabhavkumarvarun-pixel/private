@@ -21,8 +21,6 @@ const auth = require('./auth');
 const accounts = require('./accounts');
 const owners = require('./owners');
 const importer = require('./importer');
-const verify = require('./verify');
-const mailer = require('./mailer');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -817,28 +815,15 @@ async function api(req, res, url) {
   const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
 
   // Owners: register a business, sign in and out (the admin console).
-  const ownerCtx = { send, fail, ip: clientIp(req), createPlace, verify, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
-  // Email verification: the code from the email, the link (confirmed on /verify), or another email.
-  // Once confirmed, the owner (and business) or staff account is made and signed in.
-  if (m === 'POST' && p.startsWith('/api/verify/')) {
-    const finish = (signup) => {
-      const r = signup.kind === 'owner' ? owners.create(signup.payload, ownerCtx, true) : accounts.create(signup.payload, true);
-      return send(res, 200, { kind: signup.kind, ...r.body, redirect: signup.kind === 'owner' ? '/admin#registered' : '/' }, r.headers);
-    };
-    if (p === '/api/verify/code') return finish(verify.checkCode(body.id, body.code));
-    if (p === '/api/verify/link') return finish(verify.checkToken(body.token));
-    if (p === '/api/verify/resend') return send(res, 200, { verify: await verify.resend(body.id) });
-    return fail(res, 404, 'Not found');
-  }
   if (p.startsWith('/api/owner/')) {
-    const ctx = ownerCtx;
+    const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
     if (await owners.handle(req, res, m, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
 
   // Staff accounts: register, sign in, sign out
   if (m === 'POST' && p.startsWith('/api/account/')) {
-    const ctx = { send, fail, ip: clientIp(req), verify, staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE), findBusiness: owners.findByCode, businessName: (code) => owners.findByCode(code)?.name || null };
+    const ctx = { send, fail, ip: clientIp(req), staffCodeOk: (code) => !STAFF_CODE || safeEqual(code || '', STAFF_CODE), findBusiness: owners.findByCode, businessName: (code) => owners.findByCode(code)?.name || null };
     if (await accounts.handle(req, res, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
   }
@@ -1439,7 +1424,6 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || rel === '/login') rel = '/home.html'; // welcome page: sign in, register, pick a restaurant
   if (rel === '/admin') rel = '/admin.html';
-  if (rel === '/verify') rel = '/verify.html'; // the link in the verification email
   // The staff app: /board (whichever business you belong to) or a business's own address.
   if (/^\/board\/?$/.test(rel) || (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, '')))) rel = '/index.html';
   const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
@@ -1481,7 +1465,6 @@ function createServer() {
 load();
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
 owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });
-verify.init({ db: () => db, save: () => save(), appUrl: auth.APP_URL });
 /** Turn the admin/admin test account on for the right business, or off. */
 function syncTestAccount() {
   if (KEEP_V1_ITEMS || process.env.NO_TEST_ACCOUNT) return null;
@@ -1506,9 +1489,6 @@ if (require.main === module) {
     console.log(`  Admin console: http://localhost:${PORT}/admin  (owners register their business there; no PIN)`);
     console.log(`  Businesses registered: ${db.businesses.length}`);
     if (process.env.ADMIN_PIN) console.log('  Note: ADMIN_PIN is no longer used. You can delete it.');
-    console.log(mailer.enabled()
-      ? `  Email verification is on (${mailer.PROVIDER}${mailer.PROVIDER === 'resend' ? ', from ' + mailer.FROM : ''}).`
-      : '  Email verification is off: set RESEND_API_KEY (and EMAIL_FROM) to turn it on.');
     if (auth.enabled) console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
     console.log(`  Data file: ${DATA_FILE}`);
     if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);

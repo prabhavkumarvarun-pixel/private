@@ -72,7 +72,6 @@
         <label>Business ID <span class="muted">(ask the owner)</span><input id="rBiz" name="business-id" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required placeholder="e.g. ABCD-2345">
           <span class="hint" id="rBizHint">The owner finds it in the admin console</span></label>
         <label>Your name <span class="muted">(shown on lists you add)</span><input id="rName" name="name" autocomplete="name" maxlength="60" required placeholder="e.g. Ravi Kumar"></label>
-        <label>Email <span class="muted">(we send you a code to confirm it)</span><input id="rEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required placeholder="e.g. ravi@example.com"></label>
         <label>Username<input id="rUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required placeholder="e.g. ravi">
           <span class="hint" id="rUserHint">3–30 letters or numbers, no spaces</span></label>
         <label>Password
@@ -84,17 +83,6 @@
         <button class="primary big" id="rBtn" type="submit">Create account <span aria-hidden="true">→</span></button>
         <p class="muted small">Already have one? <a href="#" data-go="login">Sign in</a></p>
         <p class="muted small">Own a business? <a href="/admin">Register it in the admin console →</a></p>
-      </form>
-
-      <form id="vfForm" class="auth-form hidden" novalidate>
-        <div class="done-ico" aria-hidden="true">✉️</div>
-        <h2>Check your email</h2>
-        <p class="muted small" id="vfText">We sent a 6-digit code to your email.</p>
-        <label>Code from the email<input id="vfCode" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required></label>
-        <p class="err" id="vfErr" role="alert"></p>
-        <button class="primary big" id="vfBtn" type="submit">Confirm email <span aria-hidden="true">→</span></button>
-        <p class="muted small vf-links"><button type="button" class="link" id="vfResend">Send a new code</button> · <button type="button" class="link" id="vfBack">Use a different email</button></p>
-        <p class="muted small">Can't find it? Check spam or promotions. The code works for 30 minutes.</p>
       </form>
 
       <div id="oktaBox" class="hidden">
@@ -257,9 +245,7 @@
     errEl.textContent = '';
     btn.disabled = true; btn.classList.add('loading');
     try {
-      const r = await api(path, { method: 'POST', body: JSON.stringify(body) });
-      if (r.verify) return showVerify(r.verify); // email turned on: confirm it first
-      const { user } = r;
+      const { user } = await api(path, { method: 'POST', body: JSON.stringify(body) });
       $('authCard').classList.add('done');
       if (next) { location.href = next; return; }
       setTimeout(() => signedIn({ ...user, account: true }), reduce ? 0 : 350);
@@ -276,72 +262,8 @@
     if ($('rBiz').value.replace(/-/g, '').length !== 8) { e.preventDefault(); $('rErr').textContent = 'Enter your business ID (ask the owner)'; return $('rBiz').focus(); }
     if (!$('rName').value.trim()) { e.preventDefault(); $('rErr').textContent = 'Please enter your name'; return $('rName').focus(); }
     if ($('rPass').value.length < 8) { e.preventDefault(); $('rErr').textContent = 'Use at least 8 characters for the password'; return $('rPass').focus(); }
-    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test($('rEmail').value.trim())) { e.preventDefault(); $('rErr').textContent = 'Enter a valid email address'; return $('rEmail').focus(); }
-    submitForm(e, '/api/account/register', { businessId: $('rBiz').value, name: $('rName').value, email: $('rEmail').value, username: $('rUser').value, password: $('rPass').value, code: $('rCode').value }, $('rErr'), $('rBtn'));
+    submitForm(e, '/api/account/register', { businessId: $('rBiz').value, name: $('rName').value, username: $('rUser').value, password: $('rPass').value, code: $('rCode').value }, $('rErr'), $('rBtn'));
   });
-
-  // ---------- check your email: the 6-digit code, or the link in the email ----------
-  let pendingId = null, resendTimer = null;
-  const shakeCard = () => { $('authCard').classList.remove('shake'); void $('authCard').offsetWidth; $('authCard').classList.add('shake'); };
-  function showVerify(v) {
-    pendingId = v.id;
-    $('vfText').replaceChildren('We sent a 6-digit code to ', el('b', { textContent: v.email }), '. Type it here, or tap the button in the email.');
-    $('vfCode').value = ''; $('vfErr').textContent = '';
-    $('regForm').classList.add('hidden'); document.querySelector('#authCard .seg').classList.add('hidden');
-    $('vfForm').classList.remove('hidden');
-    $('authCard').scrollIntoView({ block: 'center', behavior: 'smooth' }); // the shorter card can leave the page scrolled past it
-    $('vfCode').focus({ preventScroll: true });
-    resendCountdown(v.resendIn || 60, v.sendsLeft);
-  }
-  function backToRegister(msg = '') {
-    clearInterval(resendTimer);
-    $('vfForm').classList.add('hidden'); document.querySelector('#authCard .seg').classList.remove('hidden');
-    $('regForm').classList.remove('hidden'); $('rErr').textContent = msg;
-    if (msg) shakeCard();
-  }
-  function resendCountdown(sec, left = 1) {
-    clearInterval(resendTimer);
-    const b = $('vfResend');
-    if (left <= 0) { b.disabled = true; b.textContent = 'No more codes'; return; }
-    const tick = () => { b.disabled = sec > 0; b.textContent = sec > 0 ? `Send a new code (${sec}s)` : 'Send a new code'; if (sec-- <= 0) clearInterval(resendTimer); };
-    tick(); resendTimer = setInterval(tick, 1000);
-  }
-  $('vfCode').addEventListener('input', () => {
-    const d = $('vfCode').value.replace(/\D/g, '').slice(0, 6);
-    $('vfCode').value = d;
-    if (d.length === 6) $('vfForm').requestSubmit();
-  });
-  $('vfForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if ($('vfBtn').disabled) return; // already checking this code
-    const err = $('vfErr'); err.textContent = '';
-    if ($('vfCode').value.length !== 6) { err.textContent = 'Enter the 6-digit code from the email'; return shakeCard(); }
-    $('vfBtn').disabled = true; $('vfBtn').classList.add('loading');
-    try {
-      const r = await fetch('/api/verify/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pendingId, code: $('vfCode').value }) });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        if (r.status === 410 || /register again/i.test(data.error || '')) return backToRegister(data.error);
-        err.textContent = data.error || 'Something went wrong'; $('vfCode').select(); return shakeCard();
-      }
-      clearInterval(resendTimer);
-      $('authCard').classList.add('done');
-      if (next) { location.href = next; return; }
-      setTimeout(() => signedIn({ ...data.user, account: true }), reduce ? 0 : 350);
-    } catch { err.textContent = 'No internet connection right now'; shakeCard(); }
-    finally { $('vfBtn').disabled = false; $('vfBtn').classList.remove('loading'); }
-  });
-  $('vfResend').addEventListener('click', async () => {
-    $('vfErr').textContent = '';
-    try {
-      const r = await fetch('/api/verify/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pendingId }) });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) { if (r.status === 410) return backToRegister(data.error); $('vfErr').textContent = data.error || 'Something went wrong'; return shakeCard(); }
-      toast('New code sent'); $('vfCode').value = ''; $('vfCode').focus();
-      resendCountdown(data.verify.resendIn || 60, data.verify.sendsLeft);
-    } catch { $('vfErr').textContent = 'No internet connection right now'; }
-  });
-  $('vfBack').addEventListener('click', () => { backToRegister(); $('rEmail').focus(); });
 
   // ---------- signed in: open the board ----------
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
