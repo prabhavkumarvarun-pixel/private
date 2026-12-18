@@ -183,7 +183,7 @@ function tooManyTries(key) {
 }
 function noteFailure(key) { (failures.get(key) || failures.set(key, []).get(key)).push(Date.now()); }
 
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }) });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }), ...(u.disabled && { suspended: true, suspendedBy: u.suspendedBy || 'owner', suspendedAt: u.suspendedAt || null }), ...(u.addedBy && { addedBy: u.addedBy }) });
 /** The business for a business ID typed by staff, or an error message. */
 function businessFor(code, ctx) {
   if (!String(code ?? '').trim()) return { error: 'Enter your business ID. The owner can find it in the admin console.' };
@@ -253,8 +253,48 @@ async function handle(req, res, p, body, ctx) {
 
 // ---------- for the owner page ----------
 /** Accounts of these businesses (everyone's, for the version 1.0 setup that covers every restaurant). */
-const list = (rids, all = false) => users().filter((u) => !u.disabled && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId))).map(publicUser).sort((a, b) => a.name.localeCompare(b.name));
-const inBusiness = (id, rids, all = false) => { const u = users().find((x) => x.id === id && !x.disabled); return !!u && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId)); };
+// Suspended people are listed too (so they can be reactivated); a test account that is off is not.
+const shown = (u) => !(u.test && u.disabled);
+const list = (rids, all = false) => users().filter((u) => shown(u) && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId))).map(publicUser).sort((a, b) => a.name.localeCompare(b.name));
+const inBusiness = (id, rids, all = false) => { const u = users().find((x) => x.id === id && shown(x)); return !!u && (all ? !u.businessId || rids.includes(u.businessId) : rids.includes(u.businessId)); };
+const findUser = (id) => users().find((x) => x.id === id) || null;
+
+/** The owner (or support) makes an account for someone. Returns { user } or { status, error }. */
+async function addAccount({ name, username, password, businessId, addedBy }) {
+  username = cleanUsername(username); name = cleanName(name);
+  if (!name) return { status: 400, error: 'Enter their name' };
+  if (!USERNAME_RE.test(username)) return { status: 400, error: 'Username: 3 to 30 letters or numbers (dots, dashes and _ are fine, no spaces)' };
+  const bad = passwordProblem(password);
+  if (bad) return { status: 400, error: bad };
+  if (users().some((u) => u.username === username)) return { status: 409, error: 'That username is taken. Try another one.' };
+  const { salt, hash } = await hashPassword(password);
+  const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: new Date().toISOString(), lastLoginAt: null, businessId, ...(addedBy && { addedBy }) };
+  users().push(user);
+  saveDb();
+  return { user: publicUser(user) };
+}
+
+/**
+ * Suspend (signed out, can't sign in, nothing deleted) or reactivate. `by` is 'owner' or 'support';
+ * an owner can't undo a suspension by Supply List support. Returns null, or { status, error }.
+ */
+function setSuspended(id, on, by) {
+  const u = findUser(id);
+  if (!u) return { status: 404, error: 'No such account' };
+  if (u.test) return { status: 400, error: 'The admin/admin test account is turned on and off with TEST_ACCOUNT_BUSINESS_ID in Railway.' };
+  if (on) {
+    if (u.disabled) return null;
+    u.disabled = true; u.suspendedBy = by; u.suspendedAt = new Date().toISOString();
+    u.tokenVersion = (u.tokenVersion || 0) + 1; // signed out everywhere, now
+  } else {
+    if (!u.disabled) return null;
+    if (u.suspendedBy === 'support' && by !== 'support') return { status: 403, error: 'Supply List support suspended this account, so only they can reactivate it.' };
+    if (users().some((x) => x !== u && !x.disabled && x.username === u.username)) return { status: 409, error: `Someone else now uses the username ${u.username}, so this account can't come back.` };
+    delete u.disabled; delete u.suspendedBy; delete u.suspendedAt;
+  }
+  saveDb();
+  return null;
+}
 function remove(id) {
   const u = users().find((x) => x.id === id);
   if (!u) return false;
@@ -273,4 +313,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };
+module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, findUser, addAccount, setSuspended, remove, resetPassword, clearCookie };

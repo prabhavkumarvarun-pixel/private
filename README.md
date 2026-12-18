@@ -56,6 +56,15 @@ In Railway's **Data** tab for the database:
 
 The `record` column of each row is what the app uses. Passwords are only ever stored as secure hashes. The app writes a change to the database a moment after it happens, and before Railway stops it for an update. If the database can't be reached when the app starts, the app stops with an error in the deploy log rather than run with nothing saved.
 
+## Managing staff in the admin console
+
+Under **Who sent lists → Staff accounts**, the owner sees everyone in their business, suspended people included. They can:
+
+- **＋ Add staff account** for someone who can't make their own (name, username, password).
+- **Manage** a person to **reset their password**, **suspend** them (signed out, can't sign in, nothing deleted) or **reactivate** them, or **remove** them when they leave (their sent lists stay).
+
+Each change shows in the business's Activity with the owner's name. An account suspended by Supply List support (from the platform page) can only be reactivated there. Moving someone to another business is done on the platform page.
+
 ## Platform page and backups
 
 `/platform` shows every business on Supply List: its owner and their email, how many staff, items and lists it has, when it registered and was last active. It also lists every staff account. Both lists can be searched and downloaded as CSV (opens in Excel).

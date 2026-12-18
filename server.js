@@ -819,17 +819,12 @@ async function platformStaff(action, body) {
   const note = (rid, what, extra = {}) => rid && logActivity(rid, SUPPORT, 'staff-support', { what, staff: who, ...extra });
   const signOut = () => { u.tokenVersion = (u.tokenVersion || 0) + 1; };
   if (action === 'suspend') {
-    if (body.suspended) {
-      if (u.disabled) return [200, { ok: true }];
-      u.disabled = true; u.suspendedAt = new Date().toISOString(); signOut();
-      note(u.businessId, 'suspended');
-    } else {
-      if (!u.disabled) return [200, { ok: true }];
-      if (users.some((x) => x !== u && !x.disabled && x.username === u.username)) return [409, { error: `Someone else now uses the username ${u.username}, so this account can't come back.` }];
-      if (u.businessId && !db.businesses.some((b) => b.id === u.businessId)) return [409, { error: 'Their business no longer exists. Move them to another business first.' }];
-      delete u.disabled; delete u.suspendedAt;
-      note(u.businessId, 'reactivated');
-    }
+    const on = !!body.suspended;
+    if (!!u.disabled === on) return [200, { ok: true }];
+    if (!on && u.businessId && !db.businesses.some((b) => b.id === u.businessId)) return [409, { error: 'Their business no longer exists. Move them to another business first.' }];
+    const err = accounts.setSuspended(u.id, on, 'support');
+    if (err) return [err.status, { error: err.error }];
+    note(u.businessId, on ? 'suspended' : 'reactivated');
   } else if (action === 'password') {
     const err = await accounts.resetPassword(u.id, body.password);
     if (err) return [400, { error: err }];
@@ -1194,15 +1189,37 @@ async function api(req, res, url) {
     if (!needView()) return;
     return send(res, 200, { restaurants: restaurantsIn(view).map((r) => ({ id: r, name: restaurantName(r) })), weeks: weeklySpend(restaurantsIn(view)) });
   }
-  if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(scope, coversAll), required: accounts.REQUIRED });
+  if (m === 'GET' && p === '/api/admin/accounts') return send(res, 200, { accounts: accounts.list(scope, coversAll), required: accounts.REQUIRED, canAdd: !!owner });
+  // Changes to staff accounts show in the business's activity, with who made them.
+  const ownerName = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'The owner');
+  const staffNote = (u, what) => u?.businessId && logActivity(u.businessId, ownerName, 'staff-account', { what, staff: u.name || u.username });
+  if (m === 'POST' && p === '/api/admin/accounts') {
+    // The owner makes an account for someone, in their own business.
+    if (!owner) return fail(res, 403, 'Only a business owner can add staff accounts');
+    const r = await accounts.addAccount({ name: body.name, username: body.username, password: body.password, businessId: owner.businessId, addedBy: ownerName });
+    if (r.error) return fail(res, r.status, r.error);
+    staffNote(accounts.findUser(r.user.id), 'added');
+    return send(res, 200, { account: r.user });
+  }
   if (m === 'DELETE' && p === '/api/admin/accounts') {
-    if (!accounts.inBusiness(url.searchParams.get('id'), scope, coversAll) || !accounts.remove(url.searchParams.get('id'))) return fail(res, 404, 'No such account');
+    const id = url.searchParams.get('id'), u = accounts.findUser(id);
+    if (!accounts.inBusiness(id, scope, coversAll) || !accounts.remove(id)) return fail(res, 404, 'No such account');
+    if (!u.test) staffNote(u, 'deleted');
     return send(res, 200, { ok: true });
   }
   if (m === 'POST' && p === '/api/admin/accounts/password') {
     if (!accounts.inBusiness(body.id, scope, coversAll)) return fail(res, 404, 'No such account');
     const err = await accounts.resetPassword(body.id, body.password);
     if (err) return fail(res, 400, err);
+    staffNote(accounts.findUser(body.id), 'password');
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'POST' && p === '/api/admin/accounts/suspend') {
+    if (!accounts.inBusiness(body.id, scope, coversAll)) return fail(res, 404, 'No such account');
+    const u = accounts.findUser(body.id), on = !!body.suspended, was = !!u.disabled;
+    const err = accounts.setSuspended(body.id, on, 'owner');
+    if (err) return fail(res, err.status, err.error);
+    if (was !== on) staffNote(u, on ? 'suspended' : 'reactivated');
     return send(res, 200, { ok: true });
   }
   if (m === 'GET' && p === '/api/admin/about') return send(res, 200, { about: (view !== ALL && db.aboutBy[view]) || db.about });

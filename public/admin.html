@@ -8,6 +8,28 @@
 <title>Admin console – inventory management</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
+<style>
+  /* Managing staff accounts */
+  .st-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 4px; }
+  .st-head h2 { margin: 0; }
+  .st-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #efefee; font-size: .78rem; font-weight: 600; color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+  .st-tag.bad { background: #fde2e0; color: #9b1c1c; }
+  tr.st-off td { color: var(--muted); }
+  dialog.mg { border: none; border-radius: 16px; padding: 20px; max-width: 420px; width: calc(100% - 32px); box-shadow: var(--shadow-lift); }
+  dialog.mg::backdrop { background: rgba(28, 31, 33, .45); }
+  dialog.mg h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  dialog.mg label { display: block; font-weight: 600; margin-top: 10px; }
+  dialog.mg label input { margin-top: 6px; }
+  dialog.mg .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  dialog.mg .err { margin: 8px 0 0; }
+  .choices { display: grid; gap: 8px; margin-top: 10px; }
+  .choice { display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px; width: 100%; }
+  .choice .ci { font-size: 1.3rem; }
+  .choice small { display: block; color: var(--muted); font-size: .84rem; margin-top: 2px; font-weight: 400; }
+  .choice.bad b { color: #9b1c1c; }
+  @media (max-width: 600px) { .st-joined { display: none; } #accountsBox td, #accountsBox th { padding-left: 4px; padding-right: 4px; } }
+  button.primary.danger-fill { background: #b42318; box-shadow: none; }
+</style>
 </head>
 <body class="locked">
 <header class="top">
@@ -17,8 +39,8 @@
       <h1>Weekly shopping list</h1>
       <p id="headerLine">Admin console · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
-    <a class="logout-btn admin-btn hidden" id="platformBtn" href="/platform" title="Every business and staff account on Supply List, and the backups" aria-label="Platform">🌐 <span>Platform</span></a>
     <a class="logout-btn admin-btn hidden" id="staffAppBtn" href="/board" title="Open the staff app for your business">🧺 <span class="ab-long">Staff app</span><span class="ab-short">Staff</span></a>
+    <a class="logout-btn admin-btn hidden" id="platformBtn" href="/platform" title="Every business and staff account on Supply List, and the backups" aria-label="Platform">🌐 <span>Platform</span></a>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
 </header>
@@ -42,7 +64,7 @@
           <div class="peek-tile"><span>💰</span><b>Weekly spend</b><small>Estimated vs. actually paid</small></div>
           <div class="peek-tile"><span>📦</span><b>Items &amp; prices</b><small>Add, rename, set prices</small></div>
           <div class="peek-tile"><span>📅</span><b>Order day</b><small>Auto-send time &amp; WhatsApp</small></div>
-          <div class="peek-tile"><span>👥</span><b>Staff accounts</b><small>Reset passwords, remove people</small></div>
+          <div class="peek-tile"><span>👥</span><b>Staff accounts</b><small>Add, suspend or remove staff; reset passwords</small></div>
           <div class="peek-tile"><span>ℹ️</span><b>About</b><small>What staff read about the app</small></div>
         </div>
       </div>
@@ -375,6 +397,19 @@
 
 <script src="/fx.js"></script>
 <script src="/idle.js"></script>
+<dialog id="mgDlg" class="mg">
+  <form method="dialog" id="mgForm" novalidate>
+    <h2 id="mgTitle"></h2>
+    <p class="muted" id="mgText" style="margin:0"></p>
+    <div id="mgBody"></div>
+    <p class="err" id="mgErr" role="alert"></p>
+    <div class="row">
+      <button type="button" id="mgCancel">Cancel</button>
+      <button type="submit" class="primary" id="mgGo">OK</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -1163,6 +1198,10 @@
       case 'items-imported': return ['📥', `added ${e.added} item${e.added === 1 ? '' : 's'}${e.updated ? ` and updated ${e.updated}` : ''} to the inventory ${e.how === 'manual' ? 'by hand' : 'from a file'}`];
       case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
       case 'item-removed': return ['🗂', `removed “${e.item}” from the item list`];
+      case 'staff-account': return ['👤', {
+        added: `added a staff account for ${e.staff}`, suspended: `suspended ${e.staff}'s account`, reactivated: `reactivated ${e.staff}'s account`,
+        password: `set a new password for ${e.staff}`, deleted: `removed ${e.staff}'s account`,
+      }[e.what] || `changed ${e.staff}'s account`];
       case 'staff-support': return ['🛟', {
         suspended: `suspended ${e.staff}'s account`, reactivated: `reactivated ${e.staff}'s account`, password: `set a new password for ${e.staff}`,
         'moved-out': `moved ${e.staff} to ${e.to}`, 'moved-in': `moved ${e.staff} here${e.from ? ` from ${e.from}` : ''}`, deleted: `deleted ${e.staff}'s account`,
@@ -1469,27 +1508,83 @@
   $('actSearch').addEventListener('input', renderActivity);
   $('actWho').addEventListener('change', renderActivity);
   // ---- staff accounts ----
+  /** A dialog: `body` is extra fields; `go()` does the work and may throw (the error shows, the dialog stays). */
+  function mgAsk({ title, text = '', body = [], ok = 'OK', danger = false, go }) {
+    $('mgTitle').textContent = title; $('mgText').textContent = text; $('mgText').classList.toggle('hidden', !text);
+    $('mgBody').replaceChildren(...body); $('mgErr').textContent = '';
+    $('mgGo').textContent = ok; $('mgGo').className = danger ? 'primary danger-fill' : 'primary'; $('mgGo').classList.toggle('hidden', !go);
+    $('mgCancel').textContent = go ? 'Cancel' : 'Close';
+    $('mgForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!go) return $('mgDlg').close();
+      $('mgGo').disabled = true; $('mgErr').textContent = '';
+      try { await go(); $('mgDlg').close(); }
+      catch (err) { $('mgErr').textContent = err.message; }
+      finally { $('mgGo').disabled = false; }
+    };
+    $('mgDlg').showModal();
+    ($('mgBody').querySelector('input') || $('mgGo')).focus();
+  }
+  $('mgCancel').addEventListener('click', () => $('mgDlg').close());
+  const field = (label, props) => { const i = el('input', { autocomplete: 'off', spellcheck: false, ...props }); return [el('label', {}, label, i), i]; };
+
+  function addStaff() {
+    const [l1, name] = field('Their name', { maxLength: 60, placeholder: 'e.g. Ravi Kumar' });
+    const [l2, user] = field('Username', { autocapitalize: 'none', maxLength: 30, placeholder: 'e.g. ravi' });
+    const [l3, pw] = field('Password', { minLength: 8, placeholder: 'At least 8 characters' });
+    name.addEventListener('input', () => { if (!user.dataset.typed) user.value = name.value.trim().split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''); });
+    user.addEventListener('input', () => { user.dataset.typed = '1'; });
+    mgAsk({ title: 'Add a staff account', text: 'For someone who can\'t make their own. Give them the username and password; they can sign in on the home page straight away.',
+      body: [l1, l2, l3], ok: 'Add account',
+      go: async () => {
+        const r = await api('/api/admin/accounts', { method: 'POST', body: JSON.stringify({ name: name.value, username: user.value, password: pw.value }) });
+        toast(`Added ${r.account.name} (@${r.account.username})`); await loadAccounts();
+      } });
+  }
+  function manageStaff(a) {
+    const choice = (icon, label, sub, fn, cls = '') => el('button', { type: 'button', className: 'choice ' + cls, onclick: () => { $('mgDlg').close(); fn(); } }, el('span', { className: 'ci', textContent: icon }), el('span', {}, el('b', { textContent: label }), el('small', { textContent: sub })));
+    const bySupport = a.suspended && a.suspendedBy === 'support';
+    mgAsk({ title: a.name, text: `@${a.username}${a.suspended ? (bySupport ? ' · suspended by Supply List support' : ' · suspended') : ''}`,
+      body: [el('div', { className: 'choices' },
+        choice('🔑', 'Reset password', 'Set a new one and tell them. They are signed out on every phone.', () => resetStaffPw(a)),
+        a.test ? null : a.suspended
+          ? (bySupport ? null : choice('▶️', 'Reactivate', 'They can sign in again.', () => suspendStaff(a, false)))
+          : choice('⏸️', 'Suspend', 'Signed out now, and can\'t sign in until you reactivate them. Nothing is deleted.', () => suspendStaff(a, true)),
+        choice('🗑', 'Remove', 'For someone who has left. Their sent lists stay.', () => removeStaff(a), 'bad'))] });
+  }
+  function resetStaffPw(a) {
+    const [l, pw] = field('New password', { minLength: 8, placeholder: 'At least 8 characters' });
+    mgAsk({ title: `New password for ${a.name}`, text: 'Tell them in person or by phone. They are signed out on every phone and sign in with this one.', body: [l], ok: 'Set password',
+      go: async () => { await api('/api/admin/accounts/password', { method: 'POST', body: JSON.stringify({ id: a.id, password: pw.value }) }); toast('Password changed for ' + a.name); await loadAccounts(); } });
+  }
+  function suspendStaff(a, on) {
+    mgAsk({ title: on ? `Suspend ${a.name}?` : `Reactivate ${a.name}?`,
+      text: on ? `${a.name} is signed out right away and can't sign in until you reactivate the account. Nothing is deleted.` : `${a.name} can sign in again with their username and password.`,
+      ok: on ? 'Suspend' : 'Reactivate', danger: on,
+      go: async () => { await api('/api/admin/accounts/suspend', { method: 'POST', body: JSON.stringify({ id: a.id, suspended: on }) }); toast(on ? `${a.name} is suspended` : `${a.name} can sign in again`); await loadAccounts(); } });
+  }
+  function removeStaff(a) {
+    mgAsk({ title: `Remove ${a.name}?`, text: `Their account is deleted and they are signed out. The lists they sent stay. If they might come back, suspend them instead.`, ok: 'Remove', danger: true,
+      go: async () => { await api('/api/admin/accounts?id=' + encodeURIComponent(a.id), { method: 'DELETE' }); toast('Removed ' + a.name); if (a.test) $('testAcctWarn').classList.add('hidden'); await loadAccounts(); } });
+  }
   async function loadAccounts() {
-    const { accounts } = await api('/api/admin/accounts');
+    const { accounts, canAdd } = await api('/api/admin/accounts');
     const when = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+    const active = accounts.filter((a) => !a.suspended).length;
     $('accountsBox').replaceChildren(
-      el('h2', { style: 'margin-top:0', textContent: `Staff accounts (${accounts.length})` }),
-      el('p', { className: 'muted', textContent: 'Staff create their own account on the home page. Reset a password if someone forgets it, or remove people who have left (they are signed out straight away).' }),
+      el('div', { className: 'st-head' },
+        el('h2', { textContent: `Staff accounts (${active}${active !== accounts.length ? ` + ${accounts.length - active} suspended` : ''})` }),
+        canAdd ? el('button', { type: 'button', className: 'primary', textContent: '＋ Add staff account', onclick: addStaff }) : null),
+      el('p', { className: 'muted', textContent: 'Staff create their own account on the home page with your business ID, or you can add one for them. Manage someone to reset their password, suspend them for a while, or remove them when they leave.' }),
       accounts.length ? el('div', { className: 'table-scroll' }, el('table', {},
-        el('thead', {}, el('tr', {}, ...['Name', 'Username', 'Joined', 'Last sign-in', ''].map(t => el('th', { textContent: t })))),
-        el('tbody', {}, ...accounts.map(a => el('tr', {},
-          el('td', {}, a.name, a.test ? el('span', { className: 'muted', textContent: ' · test account' }) : null), el('td', { textContent: '@' + a.username }),
-          el('td', { textContent: when(a.createdAt) }), el('td', { textContent: when(a.lastLoginAt) }),
+        el('thead', {}, el('tr', {}, ...['Name', 'Username', 'Joined', 'Last sign-in', ''].map((t, i) => el('th', { textContent: t, className: i === 2 ? 'st-joined' : '' })))),
+        el('tbody', {}, ...accounts.map(a => el('tr', { className: a.suspended ? 'st-off' : '' },
+          el('td', {}, a.name, a.test ? el('span', { className: 'st-tag', textContent: 'test account' }) : null,
+            a.suspended ? el('span', { className: 'st-tag bad', textContent: a.suspendedBy === 'support' ? 'suspended by support' : 'suspended' }) : null),
+          el('td', { textContent: '@' + a.username }),
+          el('td', { className: 'st-joined', textContent: when(a.createdAt) }), el('td', { textContent: a.lastLoginAt ? when(a.lastLoginAt) : 'not yet' }),
           el('td', { style: 'white-space:nowrap;text-align:right' },
-            el('button', { className: 'shrink', textContent: 'Reset password', onclick: async () => {
-              const pw = prompt(`New password for ${a.name} (at least 8 characters). Tell them, and they can sign in with it.`);
-              if (pw == null) return;
-              try { await api('/api/admin/accounts/password', { method: 'POST', body: JSON.stringify({ id: a.id, password: pw }) }); toast('Password changed for ' + a.name); } catch (e) { toast(e.message); }
-            } }), ' ',
-            el('button', { className: 'shrink danger', textContent: 'Remove', onclick: async () => {
-              if (!confirm(`Remove ${a.name}'s account? Their sent lists stay.`)) return;
-              try { await api('/api/admin/accounts?id=' + encodeURIComponent(a.id), { method: 'DELETE' }); toast('Removed ' + a.name); loadAccounts(); if (a.test) $('testAcctWarn').classList.add('hidden'); } catch (e) { toast(e.message); }
-            } }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link with staff so they can register.' }));
+            el('button', { type: 'button', className: 'shrink', textContent: 'Manage', ariaLabel: `Manage ${a.name}`, onclick: () => manageStaff(a) }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link and your business ID with staff so they can register, or add one yourself.' }));
   }
   async function loadAbout() {
     const { about: a = {} } = await (await fetch('/api/config')).json();
