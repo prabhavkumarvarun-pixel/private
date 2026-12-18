@@ -36,6 +36,37 @@ Each business only sees its own staff, lists, items, suppliers, spend, report, a
 
 Verifying owners' and staff emails before their account is made is saved on the branch `feature/email-verification`. It needs a domain of your own verified in Resend, so it is not in the app for now.
 
+## Database (PostgreSQL)
+
+Without a database, everything is saved in one file, `data.json`, on the Railway volume. With `DATABASE_URL` set, the app keeps everything in PostgreSQL instead:
+
+1. In Railway, open the project → **+ Create** → **Database** → **PostgreSQL**.
+2. Open this app's service → **Variables** → **+ New Variable** → name `DATABASE_URL`, value `${{Postgres.DATABASE_URL}}` (Railway offers it as a reference). It redeploys.
+3. On that first start, the app copies everything from `data.json` into the database, and the deploy log says so. From then on, the database is the only place the app reads and writes. Keep the volume for a while anyway: `data.json` stays on it, untouched, as a copy of how things were.
+
+In Railway's **Data** tab for the database:
+
+| Table | What's in it |
+|---|---|
+| `businesses` | Each business: name, business ID (`code`), type, when it registered |
+| `owners` | Each owner: email, first and last name, their business, last sign-in |
+| `staff` | Each staff account: username, name, their business, last sign-in |
+| `app_data` | Everything else (items, lists, suppliers, deliveries, activity), one row per kind |
+| `backups` | The backups (see below) |
+
+The `record` column of each row is what the app uses. Passwords are only ever stored as secure hashes. The app writes a change to the database a moment after it happens, and before Railway stops it for an update. If the database can't be reached when the app starts, the app stops with an error in the deploy log rather than run with nothing saved.
+
+## Platform page and backups
+
+`/platform` shows every business on Supply List: its owner and their email, how many staff, items and lists it has, when it registered and was last active. It also lists every staff account. Both lists can be searched and downloaded as CSV (opens in Excel).
+
+Only owners whose email is in `PLATFORM_ADMINS` can open it. Set it in Railway to the email you registered your business with (several, comma-separated). They then see a **Platform** button in the admin console, and on phones a "Platform" link under the business name.
+
+**Backups:** a backup of all the data is made when the app starts and then once a day. The last 14 daily ones are kept, plus the last 10 made with **Back up now**. They are kept in the database when there is one, otherwise in a `backups` folder next to `data.json`. On the platform page's Backups tab you can:
+
+- **Download** one (a `.json.gz` file). Do this now and then, to keep a copy outside Railway too.
+- **Restore** one. Everything goes back to how it was then. A backup of how things are just before is made first, so a restore can be undone the same way.
+
 ## The admin/admin test account
 
 A staff account with username `admin` and password `admin`, for trying the staff app. It is off until you set `TEST_ACCOUNT_BUSINESS_ID` to a business ID (for example `XZCV-S4BA`). It then belongs to that business only, and that business's admin console shows a warning while it is on.
@@ -101,9 +132,10 @@ Orders are for **next week** (the week starting next Monday). Staff can tap the 
 
 ## Run it
 
-Needs [Node.js](https://nodejs.org) 18 or newer. There is nothing to install.
+Needs [Node.js](https://nodejs.org) 18 or newer.
 
 ```bash
+npm install   # only the PostgreSQL driver; not needed without DATABASE_URL
 npm start
 ```
 
@@ -120,6 +152,8 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | `STAFF_CODE` | Optional code staff must enter to send a list                  | none     |
 | `PORT`       | Port to listen on                                             | `3000`   |
 | `DATA_DIR`   | Folder where everything is saved (`data.json`)                | `./data` |
+| `DATABASE_URL` | PostgreSQL to keep everything in instead of `data.json` | none (`data.json`) |
+| `PLATFORM_ADMINS` | Owner emails that may open `/platform` (comma-separated) | none |
 
 All data lives in one file, `data.json`: in the Railway volume when one is attached, otherwise in `data/`. **Without a volume, Railway erases it on every restart or update**; the owner page shows a red warning when that's the case. Back up that file and you've backed up everything. If the file can't be written (for example a volume that isn't writable), the owner page shows a second red warning and staff see "Not saved yet"; their changes stay on their phone and are retried.
 
@@ -164,7 +198,7 @@ If `ADMIN_EMAILS` is empty, the owner page still asks for the owner email and pa
 Staff need to reach it from their phones, so it must run somewhere with a web address:
 
 - **Inside the restaurant only:** run it on any always-on computer on the restaurant Wi-Fi and share `http://<that-computer's-IP>:3000`.
-- **From anywhere:** deploy to a host such as Render, Railway, Fly.io or a small VPS with the included `Dockerfile`. Attach a persistent disk/volume at `/data` so lists survive restarts, and set `SESSION_SECRET` (and `STAFF_CODE` if you like) in the host's settings.
+- **From anywhere:** deploy to a host such as Render, Railway, Fly.io or a small VPS with the included `Dockerfile`. Attach a persistent disk/volume at `/data` (or set `DATABASE_URL` to a PostgreSQL database) so lists survive restarts, and set `SESSION_SECRET` (and `STAFF_CODE` if you like) in the host's settings.
 
 ```bash
 docker build -t supply-list .
@@ -176,6 +210,8 @@ docker run -d -p 3000:3000 -v supply-data:/data supply-list
 ```bash
 npm test
 ```
+
+The PostgreSQL tests start a throwaway PostgreSQL server, and are skipped on a computer without PostgreSQL installed.
 
 ## Version 1.0 and the archived item list
 

@@ -660,6 +660,8 @@ body:has(.adm) main { max-width: 1240px; }
 .admin-btn + .logout-btn { margin-left: 8px; }
 .admin-btn .ab-short { display: none; }
 @media (max-width: 520px) { .admin-btn .ab-long { display: none; } .admin-btn .ab-short { display: inline; } }
+/* No room for a third button on phones: the platform link is in the line under the title. */
+@media (max-width: 520px) { #platformBtn { display: none !important; } }
 /* Suppliers: expands to links where you sign in to order */
 .adm-exp { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; border-radius: 10px; padding: 9px 10px; font-size: .95rem; color: var(--ink); min-height: 0; box-shadow: none; }
 .adm-exp > span { width: 22px; text-align: center; flex: none; }

@@ -1,0 +1,116 @@
+'use strict';
+// The platform page (PLATFORM_ADMINS only) and backups, with the data in data.json.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'supply-platform-'));
+process.env.DATA_DIR = DATA_DIR;
+process.env.PLATFORM_ADMINS = ' Boss@Example.com, other-admin@example.com ';
+for (const k of ['REQUIRE_LOGIN', 'STAFF_CODE', 'KEEP_V1', 'ADMIN_PIN', 'V1_BUSINESS_ID', 'TEST_ACCOUNT_BUSINESS_ID', 'DATABASE_URL']) delete process.env[k];
+const { createServer } = require('./server');
+
+(async () => {
+  const server = createServer().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let ip = 0;
+  const call = async (p, { method = 'GET', body, cookie } = {}) => {
+    const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.1.0.${++ip % 250}`, ...(cookie && { cookie }) }, body: body && JSON.stringify(body) });
+    const set = (r.headers.getSetCookie?.() || [])[0];
+    const buf = Buffer.from(await r.arrayBuffer());
+    let json = null; try { json = JSON.parse(buf.toString('utf8')); } catch {}
+    return { status: r.status, body: json, buf, headers: r.headers, cookie: set && set.split(';')[0] };
+  };
+  const register = async (businessName, email) => {
+    const r = await call('/api/owner/register', { method: 'POST', body: { type: 'commercial', businessName, firstName: 'Maya', lastName: 'Rao', email, password: 'Tamarind#Curry2027' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    return { cookie: r.cookie, ...r.body.business };
+  };
+  try {
+    const boss = await register('Boss Kitchen', 'boss@example.com');
+    const shop = await register('Corner Cafe', 'sam@example.com');
+    const staff = await call('/api/account/register', { method: 'POST', body: { businessId: shop.code, name: 'Ravi Kumar', username: 'ravi', password: 'curry-leaves-9' } });
+    assert.strictEqual(staff.status, 200, JSON.stringify(staff.body));
+
+    // ---- who may open it ----
+    assert.strictEqual((await call('/api/platform/overview')).status, 401);
+    assert.strictEqual((await call('/api/platform/overview', { cookie: shop.cookie })).status, 403, 'other owners may not');
+    assert.strictEqual((await call('/api/platform/overview', { cookie: staff.cookie })).status, 401, 'staff may not');
+    assert.strictEqual((await call('/api/platform/backups', { method: 'POST', body: {}, cookie: shop.cookie })).status, 403);
+    assert.strictEqual((await call('/api/admin/check', { cookie: boss.cookie })).body.platformAdmin, true);
+    assert.strictEqual((await call('/api/admin/check', { cookie: shop.cookie })).body.platformAdmin, false);
+    const page = await fetch(base + '/platform');
+    assert.strictEqual(page.status, 200); assert.match(await page.text(), /Supply List platform/);
+
+    // ---- every business and staff account ----
+    let r = await call('/api/platform/overview', { cookie: boss.cookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const o = r.body;
+    assert.deepStrictEqual(o.totals, { businesses: 2, owners: 2, staff: 1, newThisWeek: 2 });
+    const cafe = o.businesses.find((b) => b.code === shop.code);
+    assert.deepStrictEqual([cafe.name, cafe.owner.email, cafe.owner.name, cafe.staff], ['Corner Cafe', 'sam@example.com', 'Maya Rao', 1]);
+    assert.ok(cafe.createdAt && typeof cafe.items === 'number' && typeof cafe.lists === 'number');
+    assert.deepStrictEqual(o.staff.map((u) => [u.username, u.name, u.business.code]), [['ravi', 'Ravi Kumar', shop.code]]);
+    assert.deepStrictEqual([o.storage.mode, o.storage.ok], ['data.json file', true]);
+    const text = JSON.stringify(o);
+    assert.ok(!/"(hash|salt|tokenVersion)"/.test(text), 'no passwords or secrets');
+
+    // ---- backups ----
+    r = await call('/api/platform/backups', { cookie: boss.cookie });
+    assert.deepStrictEqual([r.status, r.body.where, r.body.keep.daily], [200, 'file', 14]);
+    r = await call('/api/platform/backups', { method: 'POST', body: {}, cookie: boss.cookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const bk = r.body.backup;
+    assert.strictEqual(bk.reason, 'manual');
+    assert.ok(fs.existsSync(path.join(DATA_DIR, 'backups', bk.id)), 'kept next to data.json');
+    // Download: the whole data, gzipped.
+    r = await call(`/api/platform/backups/${bk.id}/download`, { cookie: boss.cookie });
+    assert.strictEqual(r.status, 200);
+    assert.match(r.headers.get('content-disposition'), /attachment; filename="supply-list-backup-\d{4}-\d\d-\d\d-\d\d-\d\d\.json\.gz"/);
+    const saved = JSON.parse(zlib.gunzipSync(r.buf).toString('utf8'));
+    assert.deepStrictEqual(saved.businesses.map((b) => b.name).sort(), ['Boss Kitchen', 'Corner Cafe']);
+    assert.strictEqual((await call(`/api/platform/backups/${bk.id}/download`, { cookie: shop.cookie })).status, 403);
+    for (const bad of ['..%2Fdata.json', 'data.json', 'backup-x.json.gz', '..']) {
+      assert.ok([404, 400].includes((await call(`/api/platform/backups/${bad}/download`, { cookie: boss.cookie })).status), bad);
+    }
+
+    // Restore: something added after the backup goes away; what was there is backed up first.
+    const late = await register('Late Bistro', 'late@example.com');
+    assert.strictEqual((await call('/api/platform/overview', { cookie: boss.cookie })).body.totals.businesses, 3);
+    r = await call(`/api/platform/backups/${bk.id}/restore`, { method: 'POST', body: {}, cookie: boss.cookie });
+    assert.deepStrictEqual([r.status, r.body.error], [400, 'Type RESTORE to confirm']);
+    assert.strictEqual((await call(`/api/platform/backups/${bk.id}/restore`, { method: 'POST', body: { confirm: 'RESTORE' }, cookie: shop.cookie })).status, 403);
+    assert.strictEqual((await call('/api/platform/backups/nope/restore', { method: 'POST', body: { confirm: 'RESTORE' }, cookie: boss.cookie })).status, 404);
+    r = await call(`/api/platform/backups/${bk.id}/restore`, { method: 'POST', body: { confirm: 'RESTORE' }, cookie: boss.cookie });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.before.reason, 'before-restore');
+    r = await call('/api/platform/overview', { cookie: boss.cookie });
+    assert.deepStrictEqual(r.body.businesses.map((b) => b.name).sort(), ['Boss Kitchen', 'Corner Cafe']);
+    assert.strictEqual((await call('/api/admin/check', { cookie: late.cookie })).status, 401, 'signed out: their account is not in the backup');
+    const onDisk = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'), 'utf8'));
+    assert.strictEqual(onDisk.businesses.length, 2, 'saved');
+    // ...and undone with the backup made just before.
+    const before = (await call('/api/platform/backups', { cookie: boss.cookie })).body.backups.find((b) => b.reason === 'before-restore');
+    assert.strictEqual((await call(`/api/platform/backups/${before.id}/restore`, { method: 'POST', body: { confirm: 'RESTORE' }, cookie: boss.cookie })).status, 200);
+    assert.strictEqual((await call('/api/platform/overview', { cookie: boss.cookie })).body.totals.businesses, 3);
+    assert.strictEqual((await call('/api/admin/check', { cookie: late.cookie })).status, 200);
+
+    // Daily backups: one a day; only the newest few of each kind are kept.
+    const backups = require('./backups');
+    const db = { items: [], businesses: [] };
+    const d1 = await backups.daily(db);
+    assert.strictEqual(d1.reason, 'daily');
+    assert.strictEqual(await backups.daily(db), null, 'not twice in a day');
+    for (let i = 0; i < 12; i++) { await backups.create(db, 'manual'); await new Promise((res) => setTimeout(res, 2)); }
+    const all = await backups.list();
+    assert.strictEqual(all.filter((b) => b.reason === 'manual').length, 10);
+    assert.strictEqual(all.filter((b) => b.reason === 'daily').length, 1);
+
+    console.log('All platform and backup tests passed');
+  } finally {
+    server.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

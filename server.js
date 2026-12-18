@@ -2,8 +2,8 @@
 /**
  * Supply List: inventory management
  * Staff pick what their restaurant needs for next week; the owner gets one
- * shopping list per restaurant, or both combined. No external dependencies:
- * Node's built-in http server and a JSON file for storage.
+ * shopping list per restaurant, or both combined. One dependency (the PostgreSQL driver, only used with DATABASE_URL):
+ * Node's built-in http server, and a JSON file or PostgreSQL for storage.
  *
  * Settings (environment variables):
  *   PORT        port to listen on (default 3000)
@@ -11,6 +11,8 @@
  *   STAFF_CODE  optional code staff must enter to submit (blank = none)
  *   DATA_DIR    where data.json is kept (default: the Railway volume if one is
  *               attached, otherwise ./data)
+ *   DATABASE_URL  PostgreSQL to keep the data in instead of data.json (see store.js)
+ *   PLATFORM_ADMINS  owner emails that may open /platform (every business, staff, backups)
  * Okta single sign-on settings are described in auth.js.
  */
 const http = require('http');
@@ -21,6 +23,8 @@ const auth = require('./auth');
 const accounts = require('./accounts');
 const owners = require('./owners');
 const importer = require('./importer');
+const store = require('./store');
+const backups = require('./backups');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -45,7 +49,10 @@ const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINU
 const STAFF_CODE = String(process.env.STAFF_CODE || '');
 const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 // On Railway without a volume, data.json is wiped every time the app restarts or updates.
-const STORAGE_NOT_PERMANENT = !!process.env.RAILWAY_ENVIRONMENT_NAME && !process.env.RAILWAY_VOLUME_MOUNT_PATH && !process.env.DATA_DIR;
+const STORAGE_NOT_PERMANENT = !store.enabled && !!process.env.RAILWAY_ENVIRONMENT_NAME && !process.env.RAILWAY_VOLUME_MOUNT_PATH && !process.env.DATA_DIR;
+// Owners (by email) who may open the platform page: every business, every staff account, backups.
+const PLATFORM_ADMINS = String(process.env.PLATFORM_ADMINS || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+const isPlatformAdmin = (o) => !!o && PLATFORM_ADMINS.includes(String(o.email || '').toLowerCase());
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
@@ -138,9 +145,12 @@ function load() {
 }
 /** True when the data file can be written (checked at start and on the owner page). */
 function storageWritable() {
+  if (store.enabled) return store.status().ok;
   try { save(); return true; } catch { return false; }
 }
 function save() {
+  // With a database, the change is written to it a moment later (store.js).
+  if (store.enabled) return store.queue();
   const text = JSON.stringify(db, null, 2);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -766,6 +776,72 @@ function reminderMessage(rid) {
 }
 
 // ---------- routes ----------
+// ---------- the platform page ----------
+/** Every business with its owner and how much it is used, and every staff account. */
+function platformOverview() {
+  const users = (db.users || []);
+  const staffOf = (bid) => users.filter((u) => u.businessId === bid && !u.disabled && !u.test);
+  const businesses = db.businesses.map((b) => {
+    const o = db.owners.find((x) => x.id === b.ownerId) || db.owners.find((x) => x.businessId === b.id);
+    const last = db.activity.find((a) => a.rid === b.id);
+    return {
+      id: b.id, code: b.code, name: b.name, type: b.type, createdAt: b.createdAt || null, closed: !!b.closed,
+      owner: o ? { name: `${o.firstName} ${o.lastName}`, email: o.email, createdAt: o.createdAt || null, lastLoginAt: o.lastLoginAt || null } : null,
+      staff: staffOf(b.id).length,
+      items: db.items.filter((i) => i.active !== false && (i.restaurants || []).includes(b.id)).length,
+      lists: db.submissions.filter((x) => x.restaurantId === b.id).length,
+      lastActivityAt: last?.at || null,
+    };
+  }).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const bizById = new Map(db.businesses.map((b) => [b.id, b]));
+  const staff = users.map((u) => {
+    const b = bizById.get(u.businessId);
+    return { name: u.name || '', username: u.username, business: b ? { name: b.name, code: b.code } : null, createdAt: u.createdAt || null, lastLoginAt: u.lastLoginAt || null, disabled: !!u.disabled, test: !!u.test };
+  }).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const real = staff.filter((u) => !u.test);
+  return {
+    totals: { businesses: businesses.length, owners: db.owners.length, staff: real.filter((u) => !u.disabled).length, newThisWeek: businesses.filter((b) => b.createdAt && Date.now() - Date.parse(b.createdAt) < 7 * 864e5).length },
+    businesses, staff,
+    storage: store.enabled
+      ? { mode: 'PostgreSQL database', ok: store.status().ok, lastSavedAt: store.status().lastSavedAt }
+      : { mode: 'data.json file', ok: storageWritable(), permanent: !STORAGE_NOT_PERMANENT },
+  };
+}
+async function platformApi(req, res, m, p, body) {
+  if (m === 'GET' && p === '/api/platform/overview') return send(res, 200, platformOverview());
+  if (m === 'GET' && p === '/api/platform/backups') return send(res, 200, { backups: await backups.list(), keep: backups.KEEP, where: store.enabled ? 'database' : 'file' });
+  if (m === 'POST' && p === '/api/platform/backups') {
+    if (store.enabled) await store.flush();
+    return send(res, 200, { backup: await backups.create(db, 'manual'), backups: await backups.list() });
+  }
+  const dl = /^\/api\/platform\/backups\/([\w.-]+)\/download$/.exec(p);
+  if (m === 'GET' && dl) {
+    const buf = await backups.file(dl[1]);
+    if (!buf) return fail(res, 404, 'That backup no longer exists');
+    const b = (await backups.list()).find((x) => x.id === dl[1]);
+    const name = `supply-list-backup-${(b?.createdAt || new Date().toISOString()).slice(0, 16).replace(/[:T]/g, '-')}.json.gz`;
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${name}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(buf);
+  }
+  const rs = /^\/api\/platform\/backups\/([\w.-]+)\/restore$/.exec(p);
+  if (m === 'POST' && rs) {
+    if (body.confirm !== 'RESTORE') return fail(res, 400, 'Type RESTORE to confirm');
+    const data = await backups.read(rs[1]);
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.items)) return fail(res, 404, 'That backup no longer exists or cannot be read');
+    // Keep what is there now, in case this was the wrong backup.
+    if (store.enabled) await store.flush();
+    const before = await backups.create(db, 'before-restore');
+    db = data;
+    migrate();
+    save();
+    syncTestAccount();
+    if (store.enabled) await store.flush();
+    console.log(`Restored the backup ${rs[1]} (the data before it is the backup ${before.id}).`);
+    return send(res, 200, { ok: true, before, backups: await backups.list() });
+  }
+  return fail(res, 404, 'Not found');
+}
+
 async function api(req, res, url) {
   const p = url.pathname;
   const m = req.method;
@@ -819,6 +895,14 @@ async function api(req, res, url) {
     const ctx = { send, fail, ip: clientIp(req), createPlace, onRegistered: (o, b) => logActivity(b.id, `${o.firstName} ${o.lastName}`, 'business-registered', { name: b.name }) };
     if (await owners.handle(req, res, m, p, body, ctx)) return;
     return fail(res, 404, 'Not found');
+  }
+
+  // The platform page: every business and staff account, and the backups. Owners listed in PLATFORM_ADMINS only.
+  if (p.startsWith('/api/platform/')) {
+    if (!owner) return send(res, 401, { error: 'Please sign in to the admin console first', owner: true });
+    if (!isPlatformAdmin(owner)) return fail(res, 403, 'This page is only for the people who run Supply List');
+    owners.refresh(req, res, ownerSess);
+    return platformApi(req, res, m, p, body);
   }
 
   // Staff accounts: register, sign in, sign out
@@ -1012,7 +1096,7 @@ async function api(req, res, url) {
 
   if (m === 'GET' && p === '/api/admin/check') {
     const business = owner ? owners.publicBusiness(owners.businessOf(owner)) : null;
-    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
+    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), platformAdmin: isPlatformAdmin(owner), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
   }
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
@@ -1424,6 +1508,7 @@ function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || rel === '/login') rel = '/home.html'; // welcome page: sign in, register, pick a restaurant
   if (rel === '/admin') rel = '/admin.html';
+  if (rel === '/platform') rel = '/platform.html';
   // The staff app: /board (whichever business you belong to) or a business's own address.
   if (/^\/board\/?$/.test(rel) || (/^\/[A-Za-z0-9-]+\/?$/.test(rel) && findRestaurant(rel.replace(/\//g, '')))) rel = '/index.html';
   const go = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
@@ -1463,6 +1548,7 @@ function createServer() {
 }
 
 load();
+backups.init({ dir: DATA_DIR, store });
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
 owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });
 /** Turn the admin/admin test account on for the right business, or off. */
@@ -1479,9 +1565,41 @@ function syncTestAccount() {
   return biz;
 }
 syncTestAccount();
-if (require.main === module) {
+
+/** With DATABASE_URL: use the database. The first time, it gets everything from data.json. */
+async function usePostgres() {
+  const saved = await store.start(() => db);
+  if (saved) {
+    db = saved;
+    migrate();
+    syncTestAccount();
+    console.log(`  Data: PostgreSQL database (${store.where()})`);
+  } else {
+    const n = db.businesses.length;
+    console.log(`  Data: PostgreSQL database (${store.where()}), empty: copying ${fs.existsSync(DATA_FILE) ? DATA_FILE : 'the starting data'} into it (${n} business${n === 1 ? '' : 'es'}).`);
+    store.queue();
+  }
+  await store.flush();
+  if (!saved && fs.existsSync(DATA_FILE)) await backups.create(db, 'before-database').catch((e) => console.error('Backup failed:', e.message));
+}
+async function dailyBackup() {
+  try {
+    if (store.enabled) await store.flush();
+    const b = await backups.daily(db);
+    if (b) console.log(`  Backup made (${Math.round(b.size / 1024)} KB), kept in ${backups.where()}.`);
+  } catch (e) { console.error('Daily backup failed:', e.message); }
+}
+
+if (require.main === module) (async () => {
+  if (store.enabled) {
+    try { await usePostgres(); }
+    catch (e) { console.error(`Could not use the database (${store.where()}): ${e.message}`); process.exit(1); }
+    // Write the last changes before Railway stops the app (it does on every update).
+    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { store.close().finally(() => process.exit(0)); });
+  }
   // Check every minute whether it's order day and time to send the boards.
   setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } checkReminders().catch((e) => console.error(e)); }, 60 * 1000).unref();
+  setInterval(dailyBackup, 3600e3).unref();
   createServer().listen(PORT, () => {
     autoSendBoards();
     console.log(`Supply list running on http://localhost:${PORT}`);
@@ -1490,9 +1608,11 @@ if (require.main === module) {
     console.log(`  Businesses registered: ${db.businesses.length}`);
     if (process.env.ADMIN_PIN) console.log('  Note: ADMIN_PIN is no longer used. You can delete it.');
     if (auth.enabled) console.log(`  Okta sign-in ON (${auth.PROTECT === 'all' ? 'staff and owner pages' : 'owner page'}). Redirect URI: ${auth.REDIRECT_URI}`);
-    console.log(`  Data file: ${DATA_FILE}`);
+    if (!store.enabled) console.log(`  Data file: ${DATA_FILE}`);
     if (!storageWritable()) console.log(`  ERROR: cannot write ${DATA_FILE}. Nothing will be saved until this is fixed.`);
-    if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data).');
+    if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data), or add a PostgreSQL database.');
+    console.log(`  Platform page (/platform): ${PLATFORM_ADMINS.length ? `${PLATFORM_ADMINS.length} owner email${PLATFORM_ADMINS.length === 1 ? '' : 's'} allowed` : 'off: set PLATFORM_ADMINS to your owner email'}`);
+    dailyBackup();
   });
-}
+})();
 module.exports = { createServer, nextWeekStart, autoSendBoards, localNow, orderWeekFor, checkReminders, minutesToOrder };

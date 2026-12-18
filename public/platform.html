@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f3437">
+<meta name="robots" content="noindex">
+<title>Platform – Supply List</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  .tabs { margin-top: 4px; }
+  .pf-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .pf-bar .search-wrap { flex: 1 1 220px; }
+  .tbl { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tbl table { min-width: 720px; }
+  .tbl td { font-size: .93rem; }
+  .tbl td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl th.n { text-align: right; }
+  .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #efefee; font-size: .78rem; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .tag.bad { background: #fde2e0; color: #9b1c1c; }
+  .sub { color: var(--muted); font-size: .84rem; }
+  .gate { max-width: 460px; margin: 40px auto; text-align: center; }
+  .gate .big { font-size: 2.6rem; }
+  .bk-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .bk-actions button { padding: 6px 10px; font-size: .88rem; }
+  a.btn { display: inline-block; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); text-decoration: none; font-weight: 600; }
+  a.btn:hover { border-color: var(--brand-2); }
+  .err { color: var(--danger); font-size: .9rem; margin: 8px 0 0; } .err:empty { display: none; }
+  dialog label { display: block; font-weight: 600; margin-top: 10px; } dialog input { margin-top: 6px; }
+  .danger-btn { color: #9b1c1c; border-color: #f3c4c0; }
+  .storage-ok { color: #17643a; font-weight: 700; }
+  .storage-bad { color: #9b1c1c; font-weight: 700; }
+  dialog { border: none; border-radius: 16px; padding: 20px; max-width: 420px; width: calc(100% - 32px); box-shadow: var(--shadow-lift); }
+  dialog::backdrop { background: rgba(28, 31, 33, .45); }
+  dialog h2 { margin: 0 0 8px; font-size: 1.15rem; }
+  dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  @media (max-width: 600px) { .stats { display: grid; grid-template-columns: 1fr 1fr; } .stat { min-width: 0; } main { padding: 12px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="inner wide">
+    <div class="monogram">🌐</div>
+    <div>
+      <h1>Supply List platform</h1>
+      <p id="headerLine">Every business and staff account</p>
+    </div>
+    <a class="logout-btn admin-btn" href="/admin" title="Back to your admin console">🛡️ <span class="ab-long">Admin console</span><span class="ab-short">Admin</span></a>
+  </div>
+</header>
+
+<main>
+  <div id="gate" class="card gate hidden"></div>
+
+  <div id="app" class="hidden">
+    <div class="stats">
+      <div class="stat"><b id="tBiz">0</b><span>businesses</span></div>
+      <div class="stat"><b id="tStaff">0</b><span>active staff accounts</span></div>
+      <div class="stat"><b id="tNew">0</b><span>new businesses this week</span></div>
+      <div class="stat"><b id="tStore">–</b><span id="tStoreLbl">storage</span></div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="active" data-tab="biz" role="tab" aria-selected="true">🏢 Businesses</button>
+      <button data-tab="staff" role="tab" aria-selected="false">👥 Staff</button>
+      <button data-tab="backups" role="tab" aria-selected="false">💾 Backups</button>
+    </div>
+
+    <section id="tab-biz">
+      <div class="pf-bar">
+        <div class="search-wrap"><input type="search" id="bizSearch" placeholder="Search business, ID, owner or email" aria-label="Search businesses"></div>
+        <button id="bizCsv" type="button">⬇ Download CSV</button>
+      </div>
+      <div class="card tbl"><table>
+        <thead><tr><th>Business</th><th>Business ID</th><th>Owner</th><th class="n">Staff</th><th class="n">Items</th><th class="n">Lists</th><th>Registered</th><th>Last active</th></tr></thead>
+        <tbody id="bizBody"></tbody>
+      </table></div>
+    </section>
+
+    <section id="tab-staff" class="hidden">
+      <div class="pf-bar">
+        <div class="search-wrap"><input type="search" id="staffSearch" placeholder="Search name, username or business" aria-label="Search staff"></div>
+        <button id="staffCsv" type="button">⬇ Download CSV</button>
+      </div>
+      <div class="card tbl"><table>
+        <thead><tr><th>Name</th><th>Username</th><th>Business</th><th>Registered</th><th>Last signed in</th></tr></thead>
+        <tbody id="staffBody"></tbody>
+      </table></div>
+    </section>
+
+    <section id="tab-backups" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 4px">💾 Backups</h2>
+        <p class="muted" style="margin:0 0 12px" id="bkInfo">A backup of all the data is made every day. The last 14 daily backups are kept.</p>
+        <button class="primary" id="bkNow" type="button">Back up now</button>
+      </div>
+      <div class="card tbl"><table>
+        <thead><tr><th>Made</th><th>Kind</th><th class="n">Size</th><th></th></tr></thead>
+        <tbody id="bkBody"></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="restoreDlg">
+  <form method="dialog" id="restoreForm">
+    <h2>Restore this backup?</h2>
+    <p class="muted" id="restoreText"></p>
+    <label>Type <b>RESTORE</b> to confirm<input id="restoreConfirm" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <p class="err" id="restoreErr" role="alert"></p>
+    <div class="row">
+      <button type="button" id="restoreCancel">Cancel</button>
+      <button type="submit" class="primary" id="restoreGo">Restore</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null)); return e; };
+  const toast = (msg) => { const t = el('div', { className: 'toast', textContent: msg, role: 'status' }); document.body.append(t); setTimeout(() => t.remove(), 2600); };
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: r.status, data });
+    return data;
+  }
+  const fmtDate = (s) => (s ? new Date(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+  const fmtTime = (s) => (s ? new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
+  const ago = (s) => {
+    if (!s) return 'never';
+    const m = (Date.now() - Date.parse(s)) / 60000;
+    if (m < 60) return 'just now';
+    if (m < 1440) return `${Math.floor(m / 60)} h ago`;
+    const d = Math.floor(m / 1440);
+    return d < 60 ? `${d} day${d === 1 ? '' : 's'} ago` : fmtDate(s);
+  };
+  const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const KIND = { daily: 'Daily', manual: 'Made by hand', 'before-restore': 'Before a restore', 'before-database': 'Before moving to the database' };
+
+  let data = null;
+
+  function gate(icon, title, text, link) {
+    $('app').classList.add('hidden');
+    $('gate').replaceChildren(el('div', { className: 'big', textContent: icon }), el('h2', { textContent: title }), el('p', { className: 'muted', textContent: text }),
+      ...(link ? [el('a', { href: link.href, className: 'btn', textContent: link.text })] : []));
+    $('gate').classList.remove('hidden');
+  }
+
+  function renderBiz() {
+    const q = $('bizSearch').value.trim().toLowerCase();
+    const list = data.businesses.filter((b) => !q || [b.name, b.code, b.owner?.name, b.owner?.email].some((x) => String(x || '').toLowerCase().includes(q)));
+    $('bizBody').replaceChildren(...(list.length ? list.map((b) => el('tr', {},
+      el('td', {}, el('b', { textContent: b.name }), b.closed ? el('span', { className: 'tag bad', textContent: 'closed' }) : null, b.type && b.type !== 'commercial' ? el('span', { className: 'tag', textContent: b.type }) : null),
+      el('td', { className: 'code', textContent: b.code || '–' }),
+      el('td', {}, b.owner ? el('div', { textContent: b.owner.name }) : '–', b.owner ? el('div', { className: 'sub' }, el('a', { href: 'mailto:' + b.owner.email, textContent: b.owner.email })) : null),
+      el('td', { className: 'n', textContent: b.staff }),
+      el('td', { className: 'n', textContent: b.items }),
+      el('td', { className: 'n', textContent: b.lists }),
+      el('td', { textContent: fmtDate(b.createdAt) }),
+      el('td', { textContent: ago(b.lastActivityAt || b.owner?.lastLoginAt) }),
+    )) : [el('tr', {}, el('td', { colSpan: 8, className: 'empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' }))]));
+  }
+  function renderStaff() {
+    const q = $('staffSearch').value.trim().toLowerCase();
+    const list = data.staff.filter((u) => !q || [u.name, u.username, u.business?.name, u.business?.code].some((x) => String(x || '').toLowerCase().includes(q)));
+    $('staffBody').replaceChildren(...(list.length ? list.map((u) => el('tr', {},
+      el('td', {}, u.name || '–', u.test ? el('span', { className: 'tag', textContent: 'test account' }) : null, u.disabled ? el('span', { className: 'tag bad', textContent: 'removed' }) : null),
+      el('td', { textContent: u.username }),
+      el('td', {}, u.business ? el('div', { textContent: u.business.name }) : el('span', { className: 'sub', textContent: 'Version 1.0' }), u.business ? el('div', { className: 'sub code', textContent: u.business.code }) : null),
+      el('td', { textContent: fmtDate(u.createdAt) }),
+      el('td', { textContent: ago(u.lastLoginAt) }),
+    )) : [el('tr', {}, el('td', { colSpan: 5, className: 'empty', textContent: q ? 'Nobody matches that search.' : 'No staff accounts yet.' }))]));
+  }
+
+  // CSV that Excel opens correctly (with accents), and safe from formulas in names.
+  function csv(name, rows) {
+    const cell = (v) => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const blob = new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = el('a', { href: URL.createObjectURL(blob), download: `${name}-${new Date().toISOString().slice(0, 10)}.csv` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  $('bizCsv').addEventListener('click', () => csv('supply-list-businesses', [
+    ['Business', 'Business ID', 'Type', 'Owner', 'Owner email', 'Staff', 'Items', 'Lists', 'Registered', 'Last active', 'Closed'],
+    ...data.businesses.map((b) => [b.name, b.code, b.type, b.owner?.name, b.owner?.email, b.staff, b.items, b.lists, b.createdAt, b.lastActivityAt || b.owner?.lastLoginAt || '', b.closed ? 'yes' : '']),
+  ]));
+  $('staffCsv').addEventListener('click', () => csv('supply-list-staff', [
+    ['Name', 'Username', 'Business', 'Business ID', 'Registered', 'Last signed in', 'Removed', 'Test account'],
+    ...data.staff.map((u) => [u.name, u.username, u.business?.name || 'Version 1.0', u.business?.code || '', u.createdAt, u.lastLoginAt, u.disabled ? 'yes' : '', u.test ? 'yes' : '']),
+  ]));
+  $('bizSearch').addEventListener('input', renderBiz);
+  $('staffSearch').addEventListener('input', renderStaff);
+
+  // ---- backups ----
+  let restoring = null;
+  function renderBackups(list, keep, where) {
+    if (keep) $('bkInfo').textContent = `A backup of all the data is made every day and kept in ${where === 'database' ? 'the database' : 'a backups folder next to data.json'}. The last ${keep.daily} daily backups and the last ${keep.manual} made by hand are kept. Download one now and then to keep a copy somewhere else too.`;
+    $('bkBody').replaceChildren(...(list.length ? list.map((b) => el('tr', {},
+      el('td', { textContent: fmtTime(b.createdAt) }),
+      el('td', { textContent: KIND[b.reason] || b.reason }),
+      el('td', { className: 'n', textContent: kb(b.size) }),
+      el('td', {}, el('div', { className: 'bk-actions' },
+        el('a', { href: `/api/platform/backups/${encodeURIComponent(b.id)}/download`, className: 'btn', textContent: '⬇ Download', role: 'button', style: 'padding:6px 10px;font-size:.88rem' }),
+        Object.assign(el('button', { type: 'button', className: 'danger-btn', textContent: '↺ Restore' }), { onclick: () => askRestore(b) }))),
+    )) : [el('tr', {}, el('td', { colSpan: 4, className: 'empty', textContent: 'No backups yet. The first one is made when the app starts.' }))]));
+  }
+  async function loadBackups() {
+    try { const r = await api('/api/platform/backups'); renderBackups(r.backups, r.keep, r.where); }
+    catch (e) { toast(e.message); }
+  }
+  $('bkNow').addEventListener('click', async () => {
+    $('bkNow').disabled = true;
+    try { const r = await api('/api/platform/backups', { method: 'POST', body: '{}' }); renderBackups(r.backups); toast('Backup made'); }
+    catch (e) { toast(e.message); }
+    finally { $('bkNow').disabled = false; }
+  });
+  function askRestore(b) {
+    restoring = b;
+    $('restoreText').textContent = `All the data goes back to how it was on ${fmtTime(b.createdAt)}: every business, staff account, item and list. Anything added since then is replaced. A backup of how things are now is made first, so this can be undone.`;
+    $('restoreConfirm').value = ''; $('restoreErr').textContent = '';
+    $('restoreDlg').showModal(); $('restoreConfirm').focus();
+  }
+  $('restoreCancel').addEventListener('click', () => $('restoreDlg').close());
+  $('restoreForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if ($('restoreConfirm').value.trim().toUpperCase() !== 'RESTORE') { $('restoreErr').textContent = 'Type RESTORE to confirm'; return; }
+    $('restoreGo').disabled = true;
+    try {
+      const r = await api(`/api/platform/backups/${encodeURIComponent(restoring.id)}/restore`, { method: 'POST', body: JSON.stringify({ confirm: 'RESTORE' }) });
+      $('restoreDlg').close();
+      toast('Backup restored');
+      renderBackups(r.backups);
+      await load();
+    } catch (err) {
+      if (err.status === 401) return location.reload();
+      $('restoreErr').textContent = err.message;
+    } finally { $('restoreGo').disabled = false; }
+  });
+
+  // ---- tabs ----
+  document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs [data-tab]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
+    for (const t of ['biz', 'staff', 'backups']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    if (b.dataset.tab === 'backups') loadBackups();
+  }));
+
+  async function load() {
+    try {
+      data = await api('/api/platform/overview');
+    } catch (e) {
+      if (e.status === 401) return gate('🔒', 'Sign in first', 'Sign in to the admin console with your owner account, then come back to this page.', { href: '/admin', text: 'Go to the admin console' });
+      if (e.status === 403) return gate('🚫', 'Not available', 'This page is only for the people who run Supply List. To open it, add your owner email to PLATFORM_ADMINS in Railway.', { href: '/admin', text: 'Back to the admin console' });
+      return gate('⚠️', 'Could not load', e.message);
+    }
+    $('gate').classList.add('hidden'); $('app').classList.remove('hidden');
+    $('tBiz').textContent = data.totals.businesses;
+    $('tStaff').textContent = data.totals.staff;
+    $('tNew').textContent = data.totals.newThisWeek;
+    const st = data.storage;
+    $('tStore').replaceChildren(el('span', { className: st.ok ? 'storage-ok' : 'storage-bad', textContent: st.ok ? '✓ Saving' : '⚠ Not saving' }));
+    $('tStoreLbl').textContent = st.mode + (st.permanent === false ? ' (not permanent: no volume)' : '');
+    $('headerLine').textContent = `${data.totals.businesses} business${data.totals.businesses === 1 ? '' : 'es'} · ${data.totals.staff} staff`;
+    renderBiz(); renderStaff();
+  }
+  load();
+})();
+</script>
+</body>
+</html>

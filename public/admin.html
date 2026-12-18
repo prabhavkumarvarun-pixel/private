@@ -17,6 +17,7 @@
       <h1>Weekly shopping list</h1>
       <p id="headerLine">Admin console · <a href="/" style="color:inherit">Open the staff app</a></p>
     </div>
+    <a class="logout-btn admin-btn hidden" id="platformBtn" href="/platform" title="Every business and staff account on Supply List, and the backups" aria-label="Platform">🌐 <span>Platform</span></a>
     <a class="logout-btn admin-btn hidden" id="staffAppBtn" href="/board" title="Open the staff app for your business">🧺 <span class="ab-long">Staff app</span><span class="ab-short">Staff</span></a>
     <button class="logout-btn hidden" id="logoutBtn" type="button" title="Log out">🚪 <span>Log out</span></button>
   </div>
@@ -163,7 +164,7 @@
     </nav>
     <div class="adm-main">
     <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on for your business:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code> and add to your board. To turn it off, remove <code>TEST_ACCOUNT_BUSINESS_ID</code> in Railway (or remove the account under <b>Who sent lists → Staff accounts</b> until the next restart).</div>
-    <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything.</b> The storage (volume) is not writable, so items added to the board are lost. In Railway, check the volume is attached at <code>/data</code> to this service, then redeploy. The deploy logs show the exact error.</div>
+    <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything right now.</b> Changes are lost until the storage works again. In Railway, check the PostgreSQL database (or the volume at <code>/data</code>) is attached to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
     <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>
     <button type="button" class="adm-open no-print" id="sideOpen" aria-controls="mainTabs" aria-expanded="false"><span class="adm-burger" aria-hidden="true">☰</span><span id="sideCurrent">🛒 Shopping list</span><span class="adm-more">Menu</span></button>
@@ -532,7 +533,7 @@
 
   function signedOut(msg = '') {
     idle?.stop(); idle = null;
-    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); $('staffAppBtn').classList.add('hidden'); document.body.classList.add('locked');
+    $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('logoutBtn').classList.add('hidden'); $('staffAppBtn').classList.add('hidden'); $('platformBtn').classList.add('hidden'); document.body.classList.add('locked');
     $('onb').classList.remove('done');
     step('stSignin');
     $('siErr').textContent = msg;
@@ -572,10 +573,11 @@
       }
       $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
-      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }));
+      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }), ...(r.platformAdmin ? [' · ', el('a', { href: '/platform', textContent: 'Platform', style: 'color:inherit' })] : []));
       if (business) document.querySelector('header.top h1').textContent = business.name;
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
+      $('platformBtn').classList.toggle('hidden', !r.platformAdmin);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();
