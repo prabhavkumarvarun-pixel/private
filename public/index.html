@@ -549,7 +549,7 @@
     $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} saved` : 'Tap + to add';
     $('reviewBtn').textContent = editing ? 'Review & save →' : 'Saved list →';
     document.querySelectorAll('.saved-n').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !!editing); });
-    mNav?.setBadge('send', editing ? 0 : n);
+    mNav?.setBadge('saved', editing ? 0 : n);
     if (RID) { renderStatus(); renderUsual(); }
     if (animate) bump($('cartIco'));
   }
@@ -698,6 +698,7 @@
     $('saved').classList.toggle('hidden', v !== 'saved');
     placeSheet();
     document.body.dataset.view = v;
+    mNav?.setActive(v);
     $('status').classList.toggle('hidden', v !== 'order'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
     if (v === 'history') { renderHistory(); loadMyLists(); }
@@ -841,31 +842,44 @@
 
   function weekCard(od) {
     const keys = Object.keys(cart);
+    const me = myName();
+    const mine = keys.filter(k => cart[k].by && cart[k].by === me).length;
     const people = new Set(keys.map(k => cart[k].by).filter(Boolean));
-    const h = new Date().getHours();
-    const first = (myName() || '').split(/\s+/)[0];
+    const now = new Date(), h = now.getHours();
+    const first = (me || '').split(/\s+/)[0];
     const hi = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${first ? ', ' + first : ''} 👋`;
-    let ring = null;
-    if (od) {
-      const days = (od.day - new Date().getDay() + 7) % 7;
-      const p = Math.max(.06, 1 - days / 7);
-      const C = 2 * Math.PI * 26;
-      ring = el('div', { className: 'wc-ring' + (days <= 1 ? ' soon' : ''), title: `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)}` });
-      ring.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" class="trk"/><circle cx="32" cy="32" r="26" class="val" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - p)}"/></svg>`;
-      ring.append(el('div', { className: 'wc-ring-txt' }, el('b', { textContent: days === 0 ? 'Today' : days }), el('small', { textContent: days === 0 ? fmtTime(od.time) : days === 1 ? 'day left' : 'days left' })));
-    }
-    const card = el('div', { className: 'week-card' },
-      el('div', { className: 'wc-main' },
-        el('div', { className: 'wc-hi', textContent: hi }),
-        el('div', { className: 'wc-sub', textContent: od ? `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)} · sends itself` : 'Add things as they run low · send when it is time' }),
-        el('div', { className: 'wc-stats' },
-          el('span', { className: 'wc-kpi' }, el('b', { textContent: keys.length }), ' ', el('small', { textContent: keys.length === 1 ? 'item on the board' : 'items on the board' })),
-          el('span', { className: 'wc-kpi' }, el('b', { textContent: people.size }), ' ', el('small', { textContent: people.size === 1 ? 'person adding' : 'people adding' })),
+    const daysLeft = od ? (od.day - now.getDay() + 7) % 7 : null;
+    // This week, Sunday to Saturday: today on a white tile, order day ringed.
+    const sun = new Date(now); sun.setDate(now.getDate() - now.getDay());
+    const days = [...Array(7)].map((_, i) => {
+      const d = new Date(sun); d.setDate(sun.getDate() + i);
+      return { key: i, top: d.toLocaleDateString(undefined, { weekday: 'short' }), num: d.getDate(), state: i < now.getDay() ? 'past' : 'later',
+        current: !!od && od.day === i, title: od && od.day === i ? `Order day: ${DAYS[i]} at ${fmtTime(od.time)}` : '' };
+    });
+    // The big card: what's on the board, and a ring filling up towards order day.
+    const heroRing = appNav.ring({ p: od ? Math.max(.04, 1 - daysLeft / 7) : Math.min(1, keys.length / 20), size: 'lg', center: '🧺',
+      label: od ? `${daysLeft === 0 ? 'Order day is today' : daysLeft + ' days to order day'}` : `${keys.length} items on the board` });
+    const hero = el('div', { className: 'dcard tap', title: 'Open the saved list' },
+      el('div', { className: 'hero-txt' },
+        el('b', { className: 'hero-n', textContent: keys.length }),
+        el('div', { className: 'hero-lbl', textContent: keys.length === 1 ? 'item on the board' : 'items on the board' }),
+        el('div', { className: 'hero-chips' },
+          el('span', { className: 'soft-chip' }, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' adding' : ' adding'),
           remindBtn(od)),
         reminderAlert(od)),
-      ring);
-    card.classList.add('tap'); card.addEventListener('click', (e) => { if (!e.target.closest('button')) showView('saved'); });
-    return card;
+      heroRing);
+    hero.addEventListener('click', (e) => { if (!e.target.closest('button')) showView('saved'); });
+    const mini = (value, label, color, p, icon) => el('div', { className: 'mini' },
+      el('b', { className: 'mini-n', textContent: value }), el('span', { className: 'mini-lbl', textContent: label }),
+      appNav.ring({ p, color, center: icon, size: 'sm' }));
+    return el('div', { className: 'dash' },
+      el('div', { className: 'dash-hi' }, el('b', { textContent: hi }), el('span', { className: 'muted', textContent: od ? ` · Order day ${DAYS[od.day]} ${fmtTime(od.time)}` : ' · Add things as they run low' })),
+      appNav.strip(days, now.getDay()),
+      hero,
+      el('div', { className: 'minis' },
+        mini(mine, 'Added by you', '#e0736a', keys.length ? mine / keys.length : 0, '🙋'),
+        mini(keys.length - mine, 'From the team', '#de9b55', keys.length ? (keys.length - mine) / keys.length : 0, '👥'),
+        mini(od ? (daysLeft === 0 ? 'Today' : daysLeft + (daysLeft === 1 ? ' day' : ' days')) : '–', od ? (daysLeft === 0 ? 'is order day' : 'to order day') : 'No order day set', '#6c8fe0', od ? Math.max(.04, 1 - daysLeft / 7) : 0, '📅')));
   }
   /** Add the items from an earlier order to the board (items already on it stay as they are). */
   function copyList(sub) {
@@ -1129,7 +1143,7 @@
       $('changeLink').append(el('a', { href: '/', textContent: 'Change restaurant' }));
     } else {
       document.body.dataset.places = '1';
-      $('title').textContent = 'What do we need?';
+      $('title').textContent = rest.name || 'Supply List';
       document.title = 'Order for next week';
     }
     if (me.user) {
@@ -1251,13 +1265,13 @@
     $('weekSideBtn').addEventListener('click', () => { closeSide(); showView('order'); try { $('weekInput').showPicker(); } catch { $('weekInput').focus(); } });
     // Phones: the things done most often, in a bar at the bottom.
     mNav = appNav.bottomNav([
-      { id: 'search', icon: 'search', label: 'Search', onClick: () => $('searchSideBtn').click() },
-      { id: 'usual', icon: 'bolt', label: 'Usual', onClick: () => $('usualSideBtn').click() },
-      { id: 'send', icon: 'send', label: 'Send', primary: true, onClick: () => $('sendSideBtn').click() },
-      { id: 'new', icon: 'plus', label: 'New item', onClick: () => $('addCustomBtn').click() },
+      { id: 'order', icon: 'home', label: 'Board', onClick: () => showView('order') },
+      { id: 'saved', icon: 'cart', label: 'Saved', onClick: () => showView('saved') },
+      { id: 'history', icon: 'list', label: 'Sent', onClick: () => showView('history') },
       { id: 'more', icon: 'menu', label: 'More', onClick: openSide },
-    ], 'Quick actions');
-    mNav.setBadge('send', Object.keys(cart).length);
+    ], 'Staff app', { label: 'Add items', onClick: () => $('searchSideBtn').click() });
+    mNav.setActive(document.body.dataset.view || 'order');
+    mNav.setBadge('saved', Object.keys(cart).length);
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
 })();

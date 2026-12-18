@@ -12,6 +12,11 @@
     money: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
     box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    home: '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+    chart: '<path d="M5 20V11M10 20V5M15 20v-7M20 20v-4"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    plusBig: '<path d="M12 5v14M5 12h14"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
@@ -20,10 +25,23 @@
    * items: [{ id, icon, label, onClick, primary }]
    * Returns { el, setActive(id), setBadge(id, n) }.
    */
-  function bottomNav(items, label) {
+  function bottomNav(items, label, fab) {
+    const wrap = document.createElement('div');
+    wrap.className = 'm-dock no-print';
     const nav = document.createElement('nav');
-    nav.className = 'm-nav no-print';
+    nav.className = 'm-nav';
     nav.setAttribute('aria-label', label || 'Main');
+    wrap.append(nav);
+    // The round black + button next to the bar.
+    if (fab) {
+      const f = document.createElement('button');
+      f.type = 'button'; f.className = 'm-fab';
+      f.setAttribute('aria-label', fab.label);
+      f.title = fab.label;
+      f.innerHTML = icon('plusBig');
+      f.addEventListener('click', fab.onClick);
+      wrap.append(f);
+    }
     const btns = new Map();
     for (const it of items) {
       const b = document.createElement('button');
@@ -35,10 +53,10 @@
       btns.set(it.id, b);
       nav.append(b);
     }
-    document.body.append(nav);
+    document.body.append(wrap);
     document.body.classList.add('has-m-nav');
     return {
-      el: nav,
+      el: wrap,
       setActive(id) { for (const [k, b] of btns) { b.classList.toggle('on', k === id); b.toggleAttribute('aria-current', k === id); } },
       setBadge(id, n) { const x = btns.get(id)?.querySelector('.m-badge'); if (x) { x.textContent = n; x.hidden = !n; } },
     };
@@ -70,5 +88,45 @@
     };
   }
 
-  window.appNav = { bottomNav, topTabs, icon };
+  /** A progress ring (0..1) with something in the middle. Returns the element; el.set(p) changes it. */
+  function ring({ p = 0, color = '#16171a', center = '', size = 'md', label } = {}) {
+    const box = document.createElement('div');
+    box.className = 'ring ring-' + size;
+    box.style.setProperty('--rc', color);
+    if (label) { box.setAttribute('role', 'img'); box.setAttribute('aria-label', label); }
+    const C = 2 * Math.PI * 42;
+    box.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" class="ring-trk"/><circle cx="50" cy="50" r="42" class="ring-val" style="stroke-dasharray:${C};stroke-dashoffset:${C}"/></svg><span class="ring-mid"></span>`;
+    box.querySelector('.ring-mid').append(center);
+    box.set = (v) => {
+      const x = Math.max(0, Math.min(1, Number(v) || 0));
+      box.querySelector('.ring-val').style.strokeDashoffset = C * (1 - x);
+      box.classList.toggle('ring-empty', x === 0);
+    };
+    requestAnimationFrame(() => box.set(p));
+    return box;
+  }
+
+  /**
+   * A row of days or weeks: items = [{ key, top, num, state: 'done' | 'open' | 'later', current, title }].
+   * The chosen one (selected) sits on a white tile. onPick(key) when tapped (none: not tappable).
+   */
+  function strip(items, selected, onPick) {
+    const box = document.createElement('div');
+    box.className = 'strip no-print';
+    for (const it of items) {
+      const b = document.createElement(onPick ? 'button' : 'div');
+      if (onPick) { b.type = 'button'; b.addEventListener('click', () => onPick(it.key)); }
+      b.className = `strip-day ${it.state || 'open'}${it.key === selected ? ' sel' : ''}${it.current ? ' now' : ''}`;
+      if (it.title) b.title = it.title;
+      if (it.key === selected) b.setAttribute('aria-current', 'true');
+      const top = document.createElement('span'); top.className = 'strip-top'; top.textContent = it.top;
+      const num = document.createElement('span'); num.className = 'strip-num'; num.textContent = it.num;
+      b.append(top, num);
+      box.append(b);
+    }
+    requestAnimationFrame(() => { const s = box.querySelector('.sel'); if (s) box.scrollLeft = s.offsetLeft - (box.clientWidth - s.offsetWidth) / 2; });
+    return box;
+  }
+
+  window.appNav = { bottomNav, topTabs, icon, ring, strip };
 })();

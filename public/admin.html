@@ -192,7 +192,8 @@
     <div id="invEmpty" class="banner hidden">📦 <b>Your inventory is empty.</b> Staff have no items to pick yet. <button type="button" class="shrink" id="invEmptyBtn" style="margin-left:6px">Add inventory</button></div>
     <button type="button" class="adm-open no-print" id="sideOpen" aria-controls="mainTabs" aria-expanded="false"><span class="adm-burger" aria-hidden="true">☰</span><span id="sideCurrent">🛒 Shopping list</span><span class="adm-more">Menu</span></button>
 
-    <div class="card no-print">
+    <div class="week-strip-wrap no-print" id="weekStrip"></div>
+    <div class="card no-print week-pick-card">
       <div id="viewPick"><label>Restaurant</label>
       <div class="tabs" id="viewBtns" style="margin-bottom:10px"></div></div>
       <div class="row">
@@ -207,11 +208,20 @@
     <!-- Shopping list -->
     <section id="tab-list">
       <h2 class="print-title" id="printTitle"></h2>
-      <div class="stats">
-        <div class="stat"><b id="stItems">0</b><span>items to buy</span></div>
-        <div class="stat"><b id="stPeople">0</b><span>staff sent a list</span></div>
-        <div class="stat"><b id="stBought">0</b><span>already bought</span><div class="progress"><i id="boughtBar"></i></div></div>
-        <div class="stat"><b id="stSpend">$0</b><span id="stSpendLbl">estimated spend</span></div>
+      <div class="dash">
+        <div class="dcard">
+          <div class="hero-txt">
+            <b class="hero-n" id="stItems">0</b>
+            <div class="hero-lbl">items to buy</div>
+            <div class="hero-chips"><span class="soft-chip" title="Estimated spend">💵 <b id="stSpend">$0</b></span></div>
+          </div>
+          <div id="ringItems"></div>
+        </div>
+        <div class="minis">
+          <div class="mini"><b class="mini-n" id="stBought">0 / 0</b><span class="mini-lbl">already bought</span><div id="ringBought"></div></div>
+          <div class="mini"><b class="mini-n" id="stPeople">0</b><span class="mini-lbl">lists from staff</span><div id="ringPeople"></div></div>
+          <div class="mini"><b class="mini-n" id="stPriced">–</b><span class="mini-lbl" id="stSpendLbl">items priced</span><div id="ringPriced"></div></div>
+        </div>
       </div>
       <div class="actions">
         <button id="printBtn">🖨 Print</button>
@@ -445,7 +455,16 @@
   }
   let idle = null, business = null;
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
-  let summary = null, items = [], suppliers = [], tab = 'list', me = {}, bizName = '';
+  let summary = null, items = [], suppliers = [], tab = 'list', me = {}, bizName = '', staffCount = 0;
+  // The rings on the shopping list's cards.
+  const dashRings = {
+    items: appNav.ring({ size: 'lg', center: '🛒', label: 'Share of the list already bought' }),
+    bought: appNav.ring({ size: 'sm', color: '#e0736a', center: '✓' }),
+    people: appNav.ring({ size: 'sm', color: '#de9b55', center: '👥' }),
+    priced: appNav.ring({ size: 'sm', color: '#6c8fe0', center: '🏷️' }),
+  };
+  $('ringItems').replaceWith(dashRings.items); $('ringBought').replaceWith(dashRings.bought);
+  $('ringPeople').replaceWith(dashRings.people); $('ringPriced').replaceWith(dashRings.priced);
   let groupBy = localStorage.getItem('owner-group') === 'supplier' ? 'supplier' : 'category';
   const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
   const isAll = () => view === 'all';
@@ -609,7 +628,7 @@
           onTimeout: () => logout().then(() => { $('siErr').textContent = `Signed out after ${IdleTimer.describe(me.adminIdleMinutes)} without use. Please sign in again.`; }),
         });
       }
-      $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden');
+      $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden'); $('gearBtn')?.classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
       $('headerLine').replaceChildren(el('span', { className: 'hl-desk' }, 'Admin console'), el('span', { className: 'hl-desk' }, r.owner || business ? ' · ' : ''), `${r.owner ? r.owner.name : ''}${r.owner && business ? ' · ' : ''}${business ? 'Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), el('span', { className: 'hl-desk' }, ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' })));
       // On phones the business's name is the title.
@@ -620,6 +639,8 @@
       $('demoWarn').classList.toggle('hidden', !r.demo);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();
+      // How many staff could send a list (for the ring on "lists from staff").
+      api('/api/admin/accounts').then(r => { staffCount = (r.accounts || []).filter(a => !a.suspended && !a.test).length; if (summary) renderList(); }).catch(() => {});
       const last = localStorage.getItem('owner-tab');
       if (last && last !== 'list') document.querySelector(`#mainTabs [data-tab="${last}"]`)?.click();
     } catch (e) { if (!$('login').classList.contains('hidden')) return; toast(e.message); }
@@ -646,7 +667,25 @@
     const sel = $('weekSel'), keep = sel.value;
     sel.replaceChildren(...weeks.map(w => el('option', { value: w.week, textContent: `Week of ${fmtWeek(w.week)}${w.week === nextWeek ? ' (next week)' : ''} — ${w.submissions} list${w.submissions === 1 ? '' : 's'}` })));
     sel.value = keep && weeks.some(w => w.week === keep) ? keep : nextWeek;
+    weekData = { nextWeek, weeks };
+    renderWeekStrip();
     await loadSummary();
+  }
+  // The weeks as a row of dates (each Monday): the chosen one on a white tile, weeks with lists ringed.
+  let weekData = null;
+  function renderWeekStrip() {
+    if (!weekData) return;
+    const list = [...weekData.weeks].sort((a, b) => a.week.localeCompare(b.week));
+    const strip = appNav.strip(list.map(w => {
+      const d = new Date(w.week + 'T00:00:00');
+      return { key: w.week, top: d.toLocaleDateString(undefined, { month: 'short' }), num: d.getDate(), current: w.week === weekData.nextWeek,
+        state: w.submissions ? 'done' : w.week < weekData.nextWeek ? 'past' : 'later',
+        title: `Week of ${fmtWeek(w.week)} · ${w.submissions} list${w.submissions === 1 ? '' : 's'}${w.week === weekData.nextWeek ? ' (next week)' : ''}` };
+    }), $('weekSel').value, (wk) => { $('weekSel').value = wk; renderWeekStrip(); loadSummary().catch(e => toast(e.message)); });
+    const refresh = el('button', { type: 'button', className: 'strip-refresh', title: 'Refresh', 'aria-label': 'Refresh' });
+    refresh.innerHTML = appNav.icon('refresh');
+    refresh.addEventListener('click', () => $('refreshBtn').click());
+    $('weekStrip').replaceChildren(strip, refresh);
   }
   async function loadSummary(background = false) {
     summary = await api(`/api/admin/summary?r=${view}&week=${encodeURIComponent($('weekSel').value)}`, { background });
@@ -679,9 +718,14 @@
     countTo($('stItems'), rows.length);
     countTo($('stPeople'), submissions.length);
     $('stBought').textContent = bought + ' / ' + rows.length;
-    $('boughtBar').style.width = rows.length ? (100 * bought / rows.length) + '%' : '0';
     $('stSpend').textContent = fmtMoney(summary.estimated);
-    $('stSpendLbl').textContent = summary.unpriced ? `estimated spend (${summary.unpriced} without a price)` : 'estimated spend';
+    const priced = rows.length - (summary.unpriced || 0);
+    $('stPriced').textContent = rows.length ? `${priced} / ${rows.length}` : '–';
+    $('stSpendLbl').textContent = 'items priced';
+    dashRings.items.set(rows.length ? bought / rows.length : 0);
+    dashRings.bought.set(rows.length ? bought / rows.length : 0);
+    dashRings.people.set(Math.min(1, submissions.length / Math.max(1, staffCount || submissions.length)));
+    dashRings.priced.set(rows.length ? priced / rows.length : 0);
     renderPaid();
     const box = $('listBox');
     if (!rows.length) { box.replaceChildren(el('p', { className: 'muted', textContent: `No lists yet${single() ? '' : ' for ' + viewName()} this week. Invite your staff with your business ID (see "Order day & staff invite").` })); return; }
@@ -1277,16 +1321,22 @@
   $('sideClose').addEventListener('click', () => side(false));
   // Phones: a bar of sections at the bottom, and that section's pages as tabs at the top.
   const M_GROUPS = [
-    { id: 'week', icon: 'cart', label: 'This week', tabs: [['list', 'Shopping list'], ['delivery', 'Delivery'], ['people', 'Staff']] },
-    { id: 'money', icon: 'money', label: 'Money', tabs: [['spend', 'Weekly spend'], ['report', 'Monthly report']] },
+    { id: 'week', icon: 'home', label: 'This week', tabs: [['list', 'Shopping list'], ['delivery', 'Delivery'], ['people', 'Staff']] },
+    { id: 'money', icon: 'chart', label: 'Money', tabs: [['spend', 'Weekly spend'], ['report', 'Monthly report']] },
     { id: 'stock', icon: 'box', label: 'Inventory', tabs: [['items', 'Items'], ['inventory', 'Add inventory'], ['suppliers', 'Suppliers']] },
     { id: 'activity', icon: 'clock', label: 'Activity', tabs: [['activity', 'Activity']] },
-    { id: 'settings', icon: 'gear', label: 'Settings', tabs: [['share', 'Order day & invite'], ['about', 'About']] },
+    { id: 'settings', icon: 'gear', label: 'Settings', tabs: [['share', 'Order day & invite'], ['about', 'About']], hidden: true },
   ];
   const goTab = (t) => document.querySelector(`#mainTabs [data-tab="${t}"]`)?.click();
   const groupOf = (t) => M_GROUPS.find((g) => g.tabs.some(([id]) => id === t)) || M_GROUPS[0];
   const lastIn = {};
-  const mNav = appNav.bottomNav(M_GROUPS.map((g) => ({ id: g.id, icon: g.icon, label: g.label, onClick: () => goTab(lastIn[g.id] || g.tabs[0][0]) })), 'Admin sections');
+  const mNav = appNav.bottomNav(M_GROUPS.filter((g) => !g.hidden).map((g) => ({ id: g.id, icon: g.icon, label: g.label, onClick: () => goTab(lastIn[g.id] || g.tabs[0][0]) })), 'Admin sections',
+    { label: 'Add items to the inventory', onClick: () => goTab('inventory') });
+  // Settings: a round button in the header.
+  const gear = el('button', { type: 'button', className: 'logout-btn gear-btn hidden', id: 'gearBtn', title: 'Settings', 'aria-label': 'Settings' });
+  gear.innerHTML = appNav.icon('gear');
+  gear.addEventListener('click', () => goTab(lastIn.settings || 'share'));
+  $('staffAppBtn').before(gear);
   const mTabs = appNav.topTabs(goTab, 'Pages in this section');
   $('sideOpen').after(mTabs.el);
   function mSync(t) {
@@ -1482,6 +1532,7 @@
     for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'inventory', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
     $('invEmpty').classList.toggle('hidden', items.length > 0 || tab === 'inventory');
     $('weekSel').closest('.card').classList.toggle('hidden', tab === 'inventory');
+    $('weekStrip').classList.toggle('hidden', !['list', 'delivery', 'people'].includes(tab));
     if (tab === 'spend') loadSpend().catch(e => toast(e.message));
     if (tab === 'people') loadAccounts().catch(e => toast(e.message));
     if (tab === 'about') loadAbout().catch(e => toast(e.message));
