@@ -95,6 +95,18 @@
           <p class="muted small">Your password is stored only as a secure hash. Nobody, including us, can read it.</p>
         </form>
 
+        <!-- 2c. Check your email: the 6-digit code (or the link in the email) -->
+        <form id="stVerify" class="auth-form hidden" novalidate>
+          <div class="done-ico" aria-hidden="true">✉️</div>
+          <h2>Check your email</h2>
+          <p class="muted small" id="vfText">We sent a 6-digit code to your email.</p>
+          <label>Code from the email<input id="vfCode" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required></label>
+          <p class="err" id="vfErr" role="alert"></p>
+          <button class="primary big" id="vfBtn" type="submit">Confirm email <span aria-hidden="true">→</span></button>
+          <p class="muted small vf-links"><button type="button" class="link" id="vfResend">Send a new code</button> · <button type="button" class="link" id="vfBack">Use a different email</button></p>
+          <p class="muted small">Can't find it? Check spam or promotions. The code works for 30 minutes.</p>
+        </form>
+
         <!-- 3. Registered: the business ID, then staff now or later -->
         <div id="stDone" class="auth-form hidden">
           <div class="done-ico" aria-hidden="true">🎉</div>
@@ -426,7 +438,7 @@
 
   // ---- welcome: commercial or household, register, sign in ----
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STEPS = ['stStart', 'stSignin', 'stRegister', 'stDone', 'stInv'];
+  const STEPS = ['stStart', 'stSignin', 'stRegister', 'stVerify', 'stDone', 'stInv'];
   function step(id, focus) {
     for (const x of STEPS) $(x).classList.toggle('hidden', x !== id);
     $('onb').classList.remove('bump'); void $('onb').offsetWidth; $('onb').classList.add('bump');
@@ -490,16 +502,69 @@
         const r = await fetch('/api/owner/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) return shake(err, data.error || 'Something went wrong');
-        business = data.business;
         $('rgPass').value = $('rgPass2').value = '';
-        $('doneTitle').textContent = `${business.name} is registered`;
-        $('doneCode').textContent = business.code;
-        $('inviteLink').value = `${location.origin}/?join=${business.code}`;
-        step('stDone');
-        FX.confetti?.($('onb'));
+        if (data.verify) return showVerify(data.verify); // email turned on: confirm it first
+        registered(data.business);
       } catch { shake(err, 'No internet connection right now'); }
     });
   });
+  /** Registered (and signed in): show the business ID. */
+  function registered(b) {
+    business = b;
+    $('doneTitle').textContent = `${business.name} is registered`;
+    $('doneCode').textContent = business.code;
+    $('inviteLink').value = `${location.origin}/?join=${business.code}`;
+    step('stDone');
+    FX.confetti?.($('onb'));
+  }
+  // ---- check your email ----
+  let pendingId = null, resendTimer = null;
+  function showVerify(v) {
+    pendingId = v.id;
+    $('vfText').replaceChildren('We sent a 6-digit code to ', el('b', { textContent: v.email }), '. Type it here, or tap the button in the email.');
+    $('vfCode').value = ''; $('vfErr').textContent = '';
+    step('stVerify', 'vfCode');
+    resendCountdown(v.resendIn || 60, v.sendsLeft);
+  }
+  function resendCountdown(sec, left = 1) {
+    clearInterval(resendTimer);
+    const b = $('vfResend');
+    if (left <= 0) { b.disabled = true; b.textContent = 'No more codes'; return; }
+    const tick = () => { b.disabled = sec > 0; b.textContent = sec > 0 ? `Send a new code (${sec}s)` : 'Send a new code'; if (sec-- <= 0) clearInterval(resendTimer); };
+    tick(); resendTimer = setInterval(tick, 1000);
+  }
+  $('vfCode').addEventListener('input', () => {
+    const d = $('vfCode').value.replace(/\D/g, '').slice(0, 6);
+    $('vfCode').value = d;
+    if (d.length === 6) $('stVerify').requestSubmit();
+  });
+  $('stVerify').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if ($('vfBtn').disabled) return; // already checking this code
+    const err = $('vfErr'); err.textContent = '';
+    if ($('vfCode').value.length !== 6) return shake(err, 'Enter the 6-digit code from the email');
+    submitting($('vfBtn'), async () => {
+      try {
+        const r = await fetch('/api/verify/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pendingId, code: $('vfCode').value }) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) { $('vfCode').select(); if (r.status === 410 || /register again/i.test(data.error || '')) { step('stRegister'); return shake($('rgErr'), data.error); } return shake(err, data.error || 'Something went wrong'); }
+        clearInterval(resendTimer);
+        registered(data.business);
+      } catch { shake(err, 'No internet connection right now'); }
+    });
+  });
+  $('vfResend').addEventListener('click', async () => {
+    const err = $('vfErr'); err.textContent = '';
+    try {
+      const r = await fetch('/api/verify/resend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pendingId }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) { if (r.status === 410) { step('stRegister'); return shake($('rgErr'), data.error); } return shake(err, data.error || 'Something went wrong'); }
+      toast('New code sent'); $('vfCode').value = ''; $('vfCode').focus();
+      resendCountdown(data.verify.resendIn || 60, data.verify.sendsLeft);
+    } catch { shake(err, 'No internet connection right now'); }
+  });
+  $('vfBack').addEventListener('click', () => { clearInterval(resendTimer); step('stRegister', 'rgEmail'); });
+
   const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { toast(text); } };
   $('doneCopy').addEventListener('click', () => copy(business.code, 'Business ID'));
   $('inviteCopy').addEventListener('click', () => copy($('inviteLink').value, 'Link'));
@@ -1526,6 +1591,7 @@
     // Okta owners (when ADMIN_EMAILS / ADMIN_GROUPS are set) go straight in.
     if (me.adminUsesOkta && me.isAdmin) return enter();
     const o = await fetch('/api/owner/me').then(r => r.json()).catch(() => ({}));
+    if (o.owner && location.hash === '#registered' && o.business) { history.replaceState(null, '', '/admin'); return registered(o.business); }
     if (o.owner) return enter();
     if (o.expired) { step('stSignin', 'siEmail'); $('siErr').textContent = 'You were signed out after a while without use. Please sign in again.'; }
   })();

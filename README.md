@@ -32,6 +32,22 @@ Each business only sees its own staff, lists, items, suppliers, spend, report, a
 
 `ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.
 
+## Email verification
+
+When an owner registers a business, or staff create an account, the app emails them a 6-digit code and a "Confirm my email" link. The business or account is only made once they type the code or tap the button on the link's page, within 30 minutes. Until then nothing is saved except the pending sign-up (the password is already hashed; the code and link are stored only as hashes).
+
+- 5 wrong codes and they register again. "Send a new code" waits 60 seconds between emails, with at most 5 emails for one sign-up and 6 an hour to one address.
+- Staff now enter an email when they create an account. Existing accounts are not affected.
+- Opening the link only shows a button. Email scanners that open links can't finish a sign-up.
+
+It is **on when email can be sent**. Emails go through [Resend](https://resend.com), because Railway blocks ordinary email (SMTP) on most plans:
+
+1. Create a Resend account. Under **Domains**, add your domain and add the DNS records it shows.
+2. Under **API Keys**, create a key with "Sending access".
+3. In Railway → the service → **Variables**, add `RESEND_API_KEY` (the key) and `EMAIL_FROM`, for example `Supply List <hello@yourdomain.com>`, using the domain you verified. Set `APP_URL` to the site's address if it isn't the Railway one, so the links point at it.
+
+Until you verify a domain, Resend's test sender `onboarding@resend.dev` only delivers to your own Resend email. Without `RESEND_API_KEY`, verification is off and registering works straight away, as before.
+
 ## The admin/admin test account
 
 A staff account with username `admin` and password `admin`, for trying the staff app. It is off until you set `TEST_ACCOUNT_BUSINESS_ID` to a business ID (for example `XZCV-S4BA`). It then belongs to that business only, and that business's admin console shows a warning while it is on.
@@ -109,6 +125,9 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 |--------------|---------------------------------------------------------------|----------|
 | `V1_BUSINESS_ID` | Business ID allowed to bring back the version 1.0 item list | none |
 | `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (off when not set) | none |
+| `RESEND_API_KEY` | Resend API key: turns on email verification | none (off) |
+| `EMAIL_FROM` | Sender of the verification emails | `Supply List <onboarding@resend.dev>` |
+| `EMAIL_PROVIDER` | `resend`, or `console` to print emails to the log when trying it out | `resend` when a key is set |
 | `SENT_EDIT_MINUTES` | How long after sending staff can still edit or delete a list | `60` |
 | `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `30` |
 | `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |

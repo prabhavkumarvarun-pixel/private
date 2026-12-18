@@ -90,6 +90,7 @@ const cleanName = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 60
 
 // ---------- passwords ----------
 const SCRYPT = { N: 16384, r: 8, p: 1 };
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,}$/i;
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return new Promise((resolve, reject) => crypto.scrypt(String(password), salt, 64, SCRYPT, (e, key) => e ? reject(e) : resolve({ salt, hash: key.toString('hex') })));
 }
@@ -183,12 +184,31 @@ function tooManyTries(key) {
 }
 function noteFailure(key) { (failures.get(key) || failures.set(key, []).get(key)).push(Date.now()); }
 
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }) });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, ...(u.email && { email: u.email }), createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }) });
 /** The business for a business ID typed by staff, or an error message. */
 function businessFor(code, ctx) {
   if (!String(code ?? '').trim()) return { error: 'Enter your business ID. The owner can find it in the admin console.' };
   const b = ctx.findBusiness?.(code);
   return b ? { business: b } : { error: 'No business has that ID. Check it with the owner (it looks like ABCD-2345).' };
+}
+
+/**
+ * Make the staff account from the registration details (after the email is confirmed, or straight
+ * away when email is not set up). Returns { body, headers } for the response.
+ */
+function create(payload, verified) {
+  const { username, name, email, salt, hash, businessId } = payload;
+  const no = (status, message) => Object.assign(new Error(message), { status });
+  if (users().some((u) => u.username === username)) throw no(409, 'Someone took that username in the meantime. Please register again with another one.');
+  if (email && users().some((u) => u.email === email && !u.disabled)) throw no(409, 'An account with that email already exists. Sign in instead.');
+  const business = businessId ? getDb().businesses?.find((b) => b.id === businessId && !b.closed) : null;
+  if (businessId && !business) throw no(410, 'That business is no longer on Supply List.');
+  const now = new Date().toISOString();
+  const user = { id: crypto.randomBytes(8).toString('hex'), username, name, ...(email && { email }), salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now,
+    ...(businessId && { businessId }), ...(verified && { emailVerifiedAt: now }) };
+  users().push(user);
+  saveDb();
+  return { body: { user: publicUser(user), business: business ? { name: business.name } : null }, headers: { 'Set-Cookie': cookieFor(user) } };
 }
 
 /**
@@ -202,8 +222,11 @@ async function handle(req, res, p, body, ctx) {
   if (p === '/api/account/register') {
     const username = cleanUsername(body.username);
     const name = cleanName(body.name);
+    const email = String(body.email ?? '').trim().toLowerCase();
+    const verifying = !!ctx.verify?.enabled();
     if (!USERNAME_RE.test(username)) return fail(res, 400, 'Username: 3 to 30 letters or numbers (dots, dashes and _ are fine, no spaces)'), true;
     if (!name) return fail(res, 400, 'Please enter your name'), true;
+    if ((email || verifying) && (email.length > 254 || !EMAIL_RE.test(email))) return fail(res, 400, 'Enter a valid email address'), true;
     const bad = passwordProblem(body.password);
     if (bad) return fail(res, 400, bad), true;
     if (!ctx.staffCodeOk(body.code)) return fail(res, 403, 'Wrong staff code. Ask the owner for it.'), true;
@@ -213,13 +236,17 @@ async function handle(req, res, p, body, ctx) {
     const biz = openWithoutBusiness && !body.businessId ? {} : businessFor(body.businessId, ctx);
     if (biz.error) { if (String(body.businessId ?? '').trim()) noteFailure('biz:' + ctx.ip); return fail(res, 400, biz.error), true; }
     if (users().some((u) => u.username === username)) return fail(res, 409, 'That username is taken. Try another one.'), true;
+    if (email && users().some((u) => u.email === email && !u.disabled)) return fail(res, 409, 'An account with that email already exists. Sign in instead.'), true;
     const { salt, hash } = await hashPassword(body.password);
-    const now = new Date().toISOString();
-    const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now, ...(biz.business && { businessId: biz.business.id }) };
-    users().push(user);
+    const payload = { username, name, email, salt, hash, businessId: biz.business?.id || null };
     noteFailure('reg:' + ctx.ip); // counts accounts made from one place, so it can't be flooded
-    saveDb();
-    return send(res, 200, { user: publicUser(user), business: biz.business ? { name: biz.business.name } : null }, { 'Set-Cookie': cookieFor(user) }), true;
+    // With email turned on, the account is only made once the email is confirmed (verify.js).
+    if (verifying) {
+      const v = await ctx.verify.start({ kind: 'staff', email, name: name.split(' ')[0], label: biz.business?.name, payload });
+      return send(res, 202, { verify: v }), true;
+    }
+    const r = create(payload, false);
+    return send(res, 200, r.body, r.headers), true;
   }
 
   // A signed-in account without a business (made before version 2) joins one with its ID.
@@ -273,4 +300,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };
+module.exports = { create, REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, remove, resetPassword, clearCookie };

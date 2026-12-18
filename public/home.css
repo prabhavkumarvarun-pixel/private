@@ -390,3 +390,9 @@ table.inv-rows tr.skip td { color: var(--muted); }
     background: rgba(255, 255, 255, .16); border: 1.5px solid rgba(255, 255, 255, .35); color: #fff; }
   .hnav.solid .hnav-links a.nav-admin, .hnav.solid .hnav-links a.nav-cta { background: var(--ink); border-color: var(--ink); color: #fff; }
 }
+
+/* email verification: the 6-digit code */
+.code-input { font-size: 1.6rem !important; font-weight: 800; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+.vf-links .link { padding: 0; border: 0; background: none; box-shadow: none; min-height: 0; color: var(--brand); text-decoration: underline; font: inherit; cursor: pointer; }
+.vf-links .link:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+#stVerify h2, #vfForm h2 { text-align: center; }

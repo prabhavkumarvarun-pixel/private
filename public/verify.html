@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f3437">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Confirm your email – Supply List</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
+<style>
+  .vpage { min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 24px 16px; }
+  .vcard { width: 100%; max-width: 420px; text-align: center; padding: 28px 24px; }
+  .vcard .ico { font-size: 2.6rem; }
+  .vcard h1 { font-size: 1.35rem; margin: 8px 0 6px; color: var(--ink); }
+  .vcard p { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
+  .vcard button, .vcard a.btn { width: 100%; }
+</style>
+</head>
+<body class="home">
+<div class="hero vpage">
+  <div class="card vcard" id="box">
+    <div class="ico" aria-hidden="true">✉️</div>
+    <h1>Confirm your email</h1>
+    <p id="msg">Tap the button to confirm your email and finish signing up.</p>
+    <button class="primary big" id="go" type="button">Confirm my email</button>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // Email scanners open links on their own, so the sign-up is only finished by this button.
+  const token = new URLSearchParams(location.search).get('t') || '';
+  history.replaceState(null, '', '/verify'); // keep the link out of the history
+  if (!token) { $('msg').textContent = 'This link is incomplete. Open it again from the email, or type the code from the email where you registered.'; $('go').remove(); return; }
+  $('go').addEventListener('click', async () => {
+    $('go').disabled = true; $('go').classList.add('loading');
+    try {
+      const r = await fetch('/api/verify/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Something went wrong');
+      document.querySelector('.ico').textContent = '✅';
+      document.querySelector('h1').textContent = 'Email confirmed';
+      $('msg').textContent = data.kind === 'owner' ? 'Your business is registered. Opening the admin console…' : 'Your account is ready. Opening the app…';
+      $('go').remove();
+      setTimeout(() => { location.href = data.redirect || '/'; }, 900);
+    } catch (e) {
+      document.querySelector('.ico').textContent = '⚠️';
+      $('msg').textContent = e.message || 'No internet connection right now. Try again.';
+      $('go').disabled = false; $('go').classList.remove('loading');
+      if (/expired|already used|register again/i.test($('msg').textContent)) {
+        document.querySelector('h1').textContent = 'This link has expired';
+        $('go').replaceWith(Object.assign(document.createElement('a'), { className: 'primary big btn', href: '/', textContent: 'Back to Supply List' }));
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>
