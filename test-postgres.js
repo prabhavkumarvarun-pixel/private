@@ -89,8 +89,9 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.ok(biz[0].created_at instanceof Date && biz[0].owner_id);
     const own = (await sql.query('SELECT email, first_name, last_name, business_id FROM owners ORDER BY email')).rows;
     assert.deepStrictEqual(own.map((o) => o.email), ['boss@example.com', 'sam@example.com']);
-    const st = (await sql.query('SELECT username, name, business_id, test_account FROM staff')).rows;
-    assert.deepStrictEqual(st.map((u) => [u.username, u.name, u.business_id]), [['ravi', 'Ravi Kumar', cafe.id]]);
+    const st = (await sql.query('SELECT username, name, business_id, business_code, test_account FROM staff')).rows;
+    assert.deepStrictEqual(st.map((u) => [u.username, u.name, u.business_id, u.business_code]), [['ravi', 'Ravi Kumar', cafe.id, cafe.code]], 'staff are linked to the business ID');
+    assert.deepStrictEqual((await sql.query('SELECT email, business_code FROM owners ORDER BY email')).rows.map((o) => [o.email, o.business_code]), [['boss@example.com', boss.code], ['sam@example.com', cafe.code]]);
     const keys = (await sql.query('SELECT key FROM app_data')).rows.map((x) => x.key);
     for (const k of ['items', 'submissions', 'restaurants', 'activity']) assert.ok(keys.includes(k), k);
     assert.ok(!keys.includes('owners') && !keys.includes('users') && !keys.includes('businesses'), 'people live in their own tables');
@@ -136,6 +137,23 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.strictEqual(r.status, 200);
     const data = JSON.parse(require('zlib').gunzipSync(Buffer.from(await r.arrayBuffer())).toString('utf8'));
     assert.strictEqual(data.businesses.length, 3);
+
+    // Staff managed from the platform page: the change reaches the database.
+    const raviId = (await sql.query("SELECT id FROM staff WHERE username = 'ravi'")).rows[0].id;
+    r = await call(s.base, '/api/platform/staff/move', { method: 'POST', body: { id: raviId, businessCode: boss.code }, cookie: bossC });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    r = await call(s.base, '/api/platform/staff/suspend', { method: 'POST', body: { id: raviId, suspended: true }, cookie: bossC });
+    assert.strictEqual(r.status, 200);
+    await new Promise((res) => setTimeout(res, 300));
+    const moved = (await sql.query('SELECT business_id, business_code, disabled FROM staff WHERE id = $1', [raviId])).rows[0];
+    assert.deepStrictEqual([moved.business_code, moved.disabled], [boss.code, true]);
+
+    // Rows saved before the business_code column existed get it filled in at the next start.
+    await sql.query('UPDATE staff SET business_code = NULL');
+    await s.stop();
+    s = await start({ DATABASE_URL }, dir());
+    await new Promise((res) => setTimeout(res, 300));
+    assert.strictEqual((await sql.query('SELECT business_code FROM staff WHERE id = $1', [raviId])).rows[0].business_code, boss.code);
     await s.stop();
 
     // ---- a wrong database address stops the app, rather than running with nothing saved ----

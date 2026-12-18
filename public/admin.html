@@ -1163,6 +1163,10 @@
       case 'items-imported': return ['📥', `added ${e.added} item${e.added === 1 ? '' : 's'}${e.updated ? ` and updated ${e.updated}` : ''} to the inventory ${e.how === 'manual' ? 'by hand' : 'from a file'}`];
       case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
       case 'item-removed': return ['🗂', `removed “${e.item}” from the item list`];
+      case 'staff-support': return ['🛟', {
+        suspended: `suspended ${e.staff}'s account`, reactivated: `reactivated ${e.staff}'s account`, password: `set a new password for ${e.staff}`,
+        'moved-out': `moved ${e.staff} to ${e.to}`, 'moved-in': `moved ${e.staff} here${e.from ? ` from ${e.from}` : ''}`, deleted: `deleted ${e.staff}'s account`,
+      }[e.what] || `changed ${e.staff}'s account`];
       default: return ['•', e.type];
     }
   }

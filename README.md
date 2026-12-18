@@ -49,8 +49,8 @@ In Railway's **Data** tab for the database:
 | Table | What's in it |
 |---|---|
 | `businesses` | Each business: name, business ID (`code`), type, when it registered |
-| `owners` | Each owner: email, first and last name, their business, last sign-in |
-| `staff` | Each staff account: username, name, their business, last sign-in |
+| `owners` | Each owner: email, first and last name, their business (`business_id`, and its business ID in `business_code`), last sign-in |
+| `staff` | Each staff account: username, name, their business (`business_id`, and its business ID in `business_code`), suspended or not, last sign-in |
 | `app_data` | Everything else (items, lists, suppliers, deliveries, activity), one row per kind |
 | `backups` | The backups (see below) |
 
@@ -59,6 +59,15 @@ The `record` column of each row is what the app uses. Passwords are only ever st
 ## Platform page and backups
 
 `/platform` shows every business on Supply List: its owner and their email, how many staff, items and lists it has, when it registered and was last active. It also lists every staff account. Both lists can be searched and downloaded as CSV (opens in Excel).
+
+**Managing staff:** on the Staff tab (or by tapping a business's staff count), **Manage** on any staff account lets you:
+
+- **Reset password:** set a new one and tell them. They are signed out on every phone.
+- **Move to another business:** they join that business, with the same username and password.
+- **Suspend / Reactivate:** a suspended account is signed out and can't sign in; nothing is deleted, and nobody else can take the username meanwhile.
+- **Delete account:** removed for good (type the username to confirm). Their sent lists stay with the business.
+
+Each change shows in that business's Activity in the admin console, as "Supply List support". Staff accounts, with the business they belong to, are in every backup.
 
 Only owners whose email is in `PLATFORM_ADMINS` can open it. Set it in Railway to the email you registered your business with (several, comma-separated). They then see a **Platform** button in the admin console, and on phones a "Platform" link under the business name.
 

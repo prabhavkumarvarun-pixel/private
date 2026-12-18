@@ -29,6 +29,16 @@
   a.btn:hover { border-color: var(--brand-2); }
   .err { color: var(--danger); font-size: .9rem; margin: 8px 0 0; } .err:empty { display: none; }
   dialog label { display: block; font-weight: 600; margin-top: 10px; } dialog input { margin-top: 6px; }
+  .link-btn { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .small-btn { padding: 6px 12px; font-size: .88rem; }
+  tr.off td { color: var(--muted); }
+  .choices { display: grid; gap: 8px; }
+  .choice { display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px; width: 100%; }
+  .choice .ci { font-size: 1.3rem; }
+  .choice small { display: block; color: var(--muted); font-size: .84rem; margin-top: 2px; }
+  .choice.bad b { color: #9b1c1c; }
+  button.primary.danger { background: #b42318; box-shadow: none; }
+  dialog select { margin-top: 6px; }
   .danger-btn { color: #9b1c1c; border-color: #f3c4c0; }
   .storage-ok { color: #17643a; font-weight: 700; }
   .storage-bad { color: #9b1c1c; font-weight: 700; }
@@ -82,10 +92,11 @@
     <section id="tab-staff" class="hidden">
       <div class="pf-bar">
         <div class="search-wrap"><input type="search" id="staffSearch" placeholder="Search name, username or business" aria-label="Search staff"></div>
+        <select id="staffBiz" aria-label="Business" style="width:auto;max-width:100%"><option value="">All businesses</option></select>
         <button id="staffCsv" type="button">⬇ Download CSV</button>
       </div>
       <div class="card tbl"><table>
-        <thead><tr><th>Name</th><th>Username</th><th>Business</th><th>Registered</th><th>Last signed in</th></tr></thead>
+        <thead><tr><th>Name</th><th>Username</th><th>Business</th><th>Registered</th><th>Last signed in</th><th></th></tr></thead>
         <tbody id="staffBody"></tbody>
       </table></div>
     </section>
@@ -113,6 +124,19 @@
     <div class="row">
       <button type="button" id="restoreCancel">Cancel</button>
       <button type="submit" class="primary" id="restoreGo">Restore</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="actDlg">
+  <form method="dialog" id="actForm">
+    <h2 id="actTitle"></h2>
+    <p class="muted" id="actText"></p>
+    <div id="actBody"></div>
+    <p class="err" id="actErr" role="alert"></p>
+    <div class="row">
+      <button type="button" id="actCancel">Cancel</button>
+      <button type="submit" class="primary" id="actGo">OK</button>
     </div>
   </form>
 </dialog>
@@ -157,23 +181,103 @@
       el('td', {}, el('b', { textContent: b.name }), b.closed ? el('span', { className: 'tag bad', textContent: 'closed' }) : null, b.type && b.type !== 'commercial' ? el('span', { className: 'tag', textContent: b.type }) : null),
       el('td', { className: 'code', textContent: b.code || '–' }),
       el('td', {}, b.owner ? el('div', { textContent: b.owner.name }) : '–', b.owner ? el('div', { className: 'sub' }, el('a', { href: 'mailto:' + b.owner.email, textContent: b.owner.email })) : null),
-      el('td', { className: 'n', textContent: b.staff }),
+      el('td', { className: 'n' }, b.staff ? Object.assign(el('button', { type: 'button', className: 'link-btn', textContent: `${b.staff} →`, title: `Show the staff of ${b.name}` }), { onclick: () => showStaffOf(b.code) }) : '0'),
       el('td', { className: 'n', textContent: b.items }),
       el('td', { className: 'n', textContent: b.lists }),
       el('td', { textContent: fmtDate(b.createdAt) }),
       el('td', { textContent: ago(b.lastActivityAt || b.owner?.lastLoginAt) }),
     )) : [el('tr', {}, el('td', { colSpan: 8, className: 'empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' }))]));
   }
+  function renderStaffBizOptions() {
+    const sel = $('staffBiz'), keep = sel.value;
+    sel.replaceChildren(el('option', { value: '', textContent: 'All businesses' }),
+      ...[...data.businesses].sort((a, b) => a.name.localeCompare(b.name)).map((b) => el('option', { value: b.code, textContent: `${b.name} · ${b.code}` })));
+    sel.value = data.businesses.some((b) => b.code === keep) ? keep : '';
+  }
+  function showStaffOf(code) {
+    $('staffBiz').value = code; $('staffSearch').value = '';
+    document.querySelector('.tabs [data-tab="staff"]').click();
+    renderStaff();
+  }
   function renderStaff() {
-    const q = $('staffSearch').value.trim().toLowerCase();
-    const list = data.staff.filter((u) => !q || [u.name, u.username, u.business?.name, u.business?.code].some((x) => String(x || '').toLowerCase().includes(q)));
-    $('staffBody').replaceChildren(...(list.length ? list.map((u) => el('tr', {},
-      el('td', {}, u.name || '–', u.test ? el('span', { className: 'tag', textContent: 'test account' }) : null, u.disabled ? el('span', { className: 'tag bad', textContent: 'removed' }) : null),
+    const q = $('staffSearch').value.trim().toLowerCase(), biz = $('staffBiz').value;
+    const list = data.staff.filter((u) => (!biz || u.business?.code === biz) && (!q || [u.name, u.username, u.business?.name, u.business?.code].some((x) => String(x || '').toLowerCase().includes(q))));
+    $('staffBody').replaceChildren(...(list.length ? list.map((u) => el('tr', { className: u.disabled ? 'off' : '' },
+      el('td', {}, u.name || '–', u.test ? el('span', { className: 'tag', textContent: 'test account' }) : null, u.disabled && !u.test ? el('span', { className: 'tag bad', textContent: 'suspended' }) : null),
       el('td', { textContent: u.username }),
       el('td', {}, u.business ? el('div', { textContent: u.business.name }) : el('span', { className: 'sub', textContent: 'Version 1.0' }), u.business ? el('div', { className: 'sub code', textContent: u.business.code }) : null),
       el('td', { textContent: fmtDate(u.createdAt) }),
       el('td', { textContent: ago(u.lastLoginAt) }),
-    )) : [el('tr', {}, el('td', { colSpan: 5, className: 'empty', textContent: q ? 'Nobody matches that search.' : 'No staff accounts yet.' }))]));
+      el('td', { className: 'n' }, u.test ? el('span', { className: 'sub', textContent: 'Set in Railway' }) : Object.assign(el('button', { type: 'button', className: 'small-btn', textContent: 'Manage', ariaLabel: `Manage ${u.name || u.username}` }), { onclick: () => manage(u) })),
+    )) : [el('tr', {}, el('td', { colSpan: 6, className: 'empty', textContent: q || biz ? 'Nobody matches.' : 'No staff accounts yet.' }))]));
+  }
+
+  // ---- managing a staff account ----
+  /** A dialog: `body` is extra fields; `go()` does the work and may throw (the error shows, the dialog stays). */
+  function ask({ title, text, body = [], ok = 'OK', danger = false, go }) {
+    $('actTitle').textContent = title; $('actText').textContent = text || ''; $('actText').classList.toggle('hidden', !text);
+    $('actBody').replaceChildren(...body); $('actErr').textContent = '';
+    $('actGo').textContent = ok; $('actGo').className = danger ? 'primary danger' : 'primary'; $('actGo').classList.toggle('hidden', !go);
+    $('actCancel').textContent = go ? 'Cancel' : 'Close';
+    $('actForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!go) return $('actDlg').close();
+      $('actGo').disabled = true; $('actErr').textContent = '';
+      try { await go(); $('actDlg').close(); }
+      catch (err) { if (err.status === 401) return location.reload(); $('actErr').textContent = err.message; }
+      finally { $('actGo').disabled = false; }
+    };
+    $('actDlg').showModal();
+    ($('actBody').querySelector('input, select') || $('actGo')).focus();
+  }
+  $('actCancel').addEventListener('click', () => $('actDlg').close());
+  const staffCall = (action, payload) => api('/api/platform/staff/' + action, { method: 'POST', body: JSON.stringify(payload) });
+  const done = async (msg) => { toast(msg); await load(); };
+
+  function manage(u) {
+    const who = u.name || u.username;
+    const choice = (icon, label, sub, fn, cls = '') => Object.assign(el('button', { type: 'button', className: 'choice ' + cls }, el('span', { className: 'ci', textContent: icon }), el('span', {}, el('b', { textContent: label }), el('small', { textContent: sub }))), { onclick: () => { $('actDlg').close(); fn(); } });
+    ask({
+      title: who,
+      text: `Username ${u.username} · ${u.business ? `${u.business.name} (${u.business.code})` : 'no business'}${u.disabled ? ' · suspended' : ''}`,
+      body: [el('div', { className: 'choices' },
+        choice('🔑', 'Reset password', 'Set a new password and tell them. They are signed out everywhere.', () => resetPw(u)),
+        choice('↔️', 'Move to another business', 'They join another business, with its items and lists.', () => move(u)),
+        u.disabled
+          ? choice('▶️', 'Reactivate', 'They can sign in again.', () => suspend(u, false))
+          : choice('⏸️', 'Suspend', 'They are signed out and can\'t sign in until reactivated.', () => suspend(u, true)),
+        choice('🗑', 'Delete account', 'Removed for good. Their sent lists stay with the business.', () => del(u), 'bad'))],
+    });
+  }
+  function suspend(u, on) {
+    const who = u.name || u.username;
+    ask({ title: on ? `Suspend ${who}?` : `Reactivate ${who}?`,
+      text: on ? `${who} is signed out right away and can't sign in until you reactivate the account. Nothing is deleted.` : `${who} can sign in again with their username and password.`,
+      ok: on ? 'Suspend' : 'Reactivate', danger: on,
+      go: async () => { await staffCall('suspend', { id: u.id, suspended: on }); await done(on ? `${who} is suspended` : `${who} can sign in again`); } });
+  }
+  function resetPw(u) {
+    const who = u.name || u.username;
+    const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, minLength: 8, placeholder: 'At least 8 characters' });
+    ask({ title: `New password for ${who}`, text: 'They are signed out on every phone and sign in with this password. Tell them in person or by phone.',
+      body: [el('label', {}, 'New password', input)], ok: 'Set password',
+      go: async () => { await staffCall('password', { id: u.id, password: input.value }); await done(`Password changed for ${who}`); } });
+  }
+  function move(u) {
+    const who = u.name || u.username;
+    const others = [...data.businesses].filter((b) => b.code !== u.business?.code && !b.closed).sort((a, b) => a.name.localeCompare(b.name));
+    if (!others.length) return ask({ title: 'No other business', text: 'There is no other business to move them to yet.' });
+    const sel = el('select', {}, el('option', { value: '', textContent: 'Choose a business' }), ...others.map((b) => el('option', { value: b.code, textContent: `${b.name} · ${b.code}` })));
+    ask({ title: `Move ${who}`, text: `${who} leaves ${u.business ? u.business.name : 'their business'} and joins the business you choose. They sign in again, with the same username and password.`,
+      body: [el('label', {}, 'Business', sel)], ok: 'Move',
+      go: async () => { if (!sel.value) throw new Error('Choose a business'); await staffCall('move', { id: u.id, businessCode: sel.value }); await done(`${who} moved to ${others.find((b) => b.code === sel.value).name}`); } });
+  }
+  function del(u) {
+    const who = u.name || u.username;
+    const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, autocapitalize: 'none' });
+    ask({ title: `Delete ${who}'s account?`, text: `The account is removed for good; the lists they sent stay with the business. To keep the account but stop them signing in, suspend it instead. Backups made before now still have it.`,
+      body: [el('label', {}, `Type ${u.username} to confirm`, input)], ok: 'Delete', danger: true,
+      go: async () => { await staffCall('delete', { id: u.id, confirm: input.value.trim() }); await done(`${who}'s account was deleted`); } });
   }
 
   // CSV that Excel opens correctly (with accents), and safe from formulas in names.
@@ -188,11 +292,12 @@
     ...data.businesses.map((b) => [b.name, b.code, b.type, b.owner?.name, b.owner?.email, b.staff, b.items, b.lists, b.createdAt, b.lastActivityAt || b.owner?.lastLoginAt || '', b.closed ? 'yes' : '']),
   ]));
   $('staffCsv').addEventListener('click', () => csv('supply-list-staff', [
-    ['Name', 'Username', 'Business', 'Business ID', 'Registered', 'Last signed in', 'Removed', 'Test account'],
-    ...data.staff.map((u) => [u.name, u.username, u.business?.name || 'Version 1.0', u.business?.code || '', u.createdAt, u.lastLoginAt, u.disabled ? 'yes' : '', u.test ? 'yes' : '']),
+    ['Name', 'Username', 'Business', 'Business ID', 'Registered', 'Last signed in', 'Suspended', 'Test account'],
+    ...data.staff.map((u) => [u.name, u.username, u.business?.name || 'Version 1.0', u.business?.code || '', u.createdAt, u.lastLoginAt, u.disabled && !u.test ? 'yes' : '', u.test ? 'yes' : '']),
   ]));
   $('bizSearch').addEventListener('input', renderBiz);
   $('staffSearch').addEventListener('input', renderStaff);
+  $('staffBiz').addEventListener('change', renderStaff);
 
   // ---- backups ----
   let restoring = null;
@@ -263,7 +368,7 @@
     $('tStore').replaceChildren(el('span', { className: st.ok ? 'storage-ok' : 'storage-bad', textContent: st.ok ? '✓ Saving' : '⚠ Not saving' }));
     $('tStoreLbl').textContent = st.mode + (st.permanent === false ? ' (not permanent: no volume)' : '');
     $('headerLine').textContent = `${data.totals.businesses} business${data.totals.businesses === 1 ? '' : 'es'} · ${data.totals.staff} staff`;
-    renderBiz(); renderStaff();
+    renderStaffBizOptions(); renderBiz(); renderStaff();
   }
   load();
 })();

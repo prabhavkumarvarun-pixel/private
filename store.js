@@ -19,10 +19,10 @@ const TABLES = {
     code: (r) => r.code ?? null, name: (r) => r.name ?? null, type: (r) => r.type ?? null,
     owner_id: (r) => r.ownerId ?? null, closed: (r) => !!r.closed, created_at: (r) => iso(r.createdAt) } },
   owners: { table: 'owners', cols: {
-    business_id: (r) => r.businessId ?? null, email: (r) => r.email ?? null, first_name: (r) => r.firstName ?? null,
+    business_id: (r) => r.businessId ?? null, business_code: (r, x) => x.codeOf(r.businessId), email: (r) => r.email ?? null, first_name: (r) => r.firstName ?? null,
     last_name: (r) => r.lastName ?? null, disabled: (r) => !!r.disabled, created_at: (r) => iso(r.createdAt), last_login_at: (r) => iso(r.lastLoginAt) } },
   users: { table: 'staff', cols: {
-    business_id: (r) => r.businessId ?? null, username: (r) => r.username ?? null, name: (r) => r.name ?? null,
+    business_id: (r) => r.businessId ?? null, business_code: (r, x) => x.codeOf(r.businessId), username: (r) => r.username ?? null, name: (r) => r.name ?? null,
     disabled: (r) => !!r.disabled, test_account: (r) => !!r.test, created_at: (r) => iso(r.createdAt), last_login_at: (r) => iso(r.lastLoginAt) } },
 };
 const COLTYPE = { closed: 'boolean', disabled: 'boolean', test_account: 'boolean', created_at: 'timestamptz', last_login_at: 'timestamptz' };
@@ -34,6 +34,9 @@ const SCHEMA = [
     pos integer NOT NULL DEFAULT 0,
     record jsonb NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now())`),
+  // Added later: the business ID (ABCD-2345) next to each owner and staff account.
+  'ALTER TABLE owners ADD COLUMN IF NOT EXISTS business_code text',
+  'ALTER TABLE staff ADD COLUMN IF NOT EXISTS business_code text',
   `CREATE TABLE IF NOT EXISTS app_data (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS backups (id serial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), reason text NOT NULL, size integer NOT NULL, data bytea NOT NULL)`,
 ];
@@ -73,9 +76,10 @@ async function read() {
     cache.set('k:' + key, json(value));
   }
   for (const [key, { table }] of Object.entries(TABLES)) {
-    const rows = (await pool.query(`SELECT id, pos, record FROM ${table} ORDER BY pos, id`)).rows;
+    const coded = 'business_code' in TABLES[key].cols;
+    const rows = (await pool.query(`SELECT id, pos, record${coded ? ', business_code' : ''} FROM ${table} ORDER BY pos, id`)).rows;
     if (rows.length) any = true;
-    for (const r of rows) cache.set(`${table}:${r.id}`, json([r.pos, r.record]));
+    for (const r of rows) cache.set(`${table}:${r.id}`, json([r.pos, r.record, coded ? r.business_code : undefined]));
     if (!(key in db)) db[key] = rows.map((r) => r.record);
   }
   return any ? db : null;
@@ -85,18 +89,20 @@ async function read() {
 async function write(db) {
   const ops = [];
   const seen = new Set();
+  const codes = new Map((Array.isArray(db.businesses) ? db.businesses : []).map((b) => [b && b.id, b && b.code]));
+  const x = { codeOf: (id) => (id && codes.get(id)) || null };
   for (const [key, value] of Object.entries(db)) {
     if (value === undefined) continue;
     const t = TABLES[key];
     if (t && rowsFit(value)) {
       value.forEach((r, pos) => {
-        const id = `${t.table}:${r.id}`, text = json([pos, r]);
+        const id = `${t.table}:${r.id}`, text = json([pos, r, 'business_code' in t.cols ? x.codeOf(r.businessId) : undefined]);
         seen.add(id);
         if (cache.get(id) === text) return;
         const cols = Object.keys(t.cols);
         ops.push({ id, text, sql: `INSERT INTO ${t.table} (id, ${cols.join(', ')}, pos, record, updated_at) VALUES ($1, ${cols.map((c, i) => `$${i + 2}::${COLTYPE[c] || 'text'}`).join(', ')}, $${cols.length + 2}, $${cols.length + 3}::jsonb, now())
           ON CONFLICT (id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, pos = EXCLUDED.pos, record = EXCLUDED.record, updated_at = now()`,
-        params: [r.id, ...cols.map((c) => t.cols[c](r)), pos, json(r)] });
+        params: [r.id, ...cols.map((c) => t.cols[c](r, x)), pos, json(r)] });
       });
       continue;
     }

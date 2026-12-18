@@ -58,6 +58,60 @@ const { createServer } = require('./server');
     const text = JSON.stringify(o);
     assert.ok(!/"(hash|salt|tokenVersion)"/.test(text), 'no passwords or secrets');
 
+    // ---- managing staff ----
+    const ravi = o.staff[0];
+    const staffLogin = (password = 'curry-leaves-9') => call('/api/account/login', { method: 'POST', body: { username: 'ravi', password } });
+    const pcall = (action, body, cookie = boss.cookie) => call('/api/platform/staff/' + action, { method: 'POST', body, cookie });
+    assert.strictEqual((await pcall('suspend', { id: ravi.id, suspended: true }, shop.cookie)).status, 403, 'only platform admins');
+    assert.strictEqual((await pcall('suspend', { id: 'nope', suspended: true })).status, 404);
+    // Suspend: signed out at once, can't sign in, the owner no longer sees them; reactivate brings them back.
+    let sc = (await staffLogin()).cookie;
+    assert.strictEqual((await call('/api/me', { cookie: sc })).body.user.username, 'ravi');
+    assert.strictEqual((await pcall('suspend', { id: ravi.id, suspended: true })).status, 200);
+    assert.strictEqual((await call('/api/me', { cookie: sc })).body.user, null, 'signed out');
+    assert.strictEqual((await staffLogin()).status, 401);
+    assert.deepStrictEqual((await call('/api/admin/accounts', { cookie: shop.cookie })).body.accounts, []);
+    r = await call('/api/platform/overview', { cookie: boss.cookie });
+    assert.deepStrictEqual([r.body.staff[0].disabled, r.body.totals.staff, r.body.businesses.find((b) => b.code === shop.code).staff], [true, 0, 0]);
+    assert.strictEqual((await pcall('suspend', { id: ravi.id, suspended: false })).status, 200);
+    assert.strictEqual((await staffLogin()).status, 200);
+    // New password: signed out everywhere, the old one stops working.
+    sc = (await staffLogin()).cookie;
+    assert.strictEqual((await pcall('password', { id: ravi.id, password: 'short' })).status, 400);
+    assert.strictEqual((await pcall('password', { id: ravi.id, password: 'new-masala-77' })).status, 200);
+    assert.strictEqual((await call('/api/me', { cookie: sc })).body.user, null);
+    assert.strictEqual((await staffLogin()).status, 401);
+    assert.strictEqual((await staffLogin('new-masala-77')).status, 200);
+    // Move to another business (by its business ID).
+    assert.strictEqual((await pcall('move', { id: ravi.id, businessCode: 'ZZZZ-ZZZZ' })).status, 400);
+    assert.strictEqual((await pcall('move', { id: ravi.id, businessCode: shop.code })).status, 400, 'already there');
+    assert.strictEqual((await pcall('move', { id: ravi.id, businessCode: boss.code.toLowerCase() })).status, 200);
+    sc = (await staffLogin('new-masala-77')).cookie;
+    assert.deepStrictEqual((await call('/api/me', { cookie: sc })).body.user.restaurants, [boss.id]);
+    assert.deepStrictEqual((await call('/api/admin/accounts', { cookie: boss.cookie })).body.accounts.map((a) => a.username), ['ravi']);
+    assert.deepStrictEqual((await call('/api/admin/accounts', { cookie: shop.cookie })).body.accounts, []);
+    // Both businesses see what support did, in their activity.
+    const acts = async (c) => (await call('/api/admin/activity', { cookie: c })).body;
+    const shopActs = JSON.stringify(await acts(shop.cookie)), bossActs = JSON.stringify(await acts(boss.cookie));
+    for (const w of ['"suspended"', '"reactivated"', '"password"', '"moved-out"']) assert.ok(shopActs.includes(w), w);
+    assert.ok(shopActs.includes('Supply List support'));
+    assert.ok(bossActs.includes('"moved-in"') && bossActs.includes('Corner Cafe'));
+    // Delete: needs the username typed.
+    const tmp = await call('/api/account/register', { method: 'POST', body: { businessId: shop.code, name: 'Temp Person', username: 'temp1', password: 'curry-leaves-9' } });
+    const tmpId = (await call('/api/platform/overview', { cookie: boss.cookie })).body.staff.find((u) => u.username === 'temp1').id;
+    assert.deepStrictEqual([(await pcall('delete', { id: tmpId, confirm: 'nope' })).body.error], ['Type the username (temp1) to confirm']);
+    assert.strictEqual((await pcall('delete', { id: tmpId, confirm: 'temp1' })).status, 200);
+    assert.strictEqual((await call('/api/me', { cookie: tmp.cookie })).body.user, null);
+    assert.ok(!(await call('/api/platform/overview', { cookie: boss.cookie })).body.staff.some((u) => u.username === 'temp1'));
+    // A suspended account keeps its username: nobody else can register it meanwhile.
+    assert.strictEqual((await pcall('suspend', { id: ravi.id, suspended: true })).status, 200);
+    const other = await call('/api/account/register', { method: 'POST', body: { businessId: shop.code, name: 'Other Ravi', username: 'ravi', password: 'curry-leaves-9' } });
+    assert.strictEqual(other.status, 409, 'the username stays reserved');
+    assert.strictEqual((await pcall('suspend', { id: ravi.id, suspended: false })).status, 200);
+    // Back where the rest of this test expects: ravi in Corner Cafe, with the first password.
+    assert.strictEqual((await pcall('move', { id: ravi.id, businessCode: shop.code })).status, 200);
+    assert.strictEqual((await pcall('password', { id: ravi.id, password: 'curry-leaves-9' })).status, 200);
+
     // ---- backups ----
     r = await call('/api/platform/backups', { cookie: boss.cookie });
     assert.deepStrictEqual([r.status, r.body.where, r.body.keep.daily], [200, 'file', 14]);

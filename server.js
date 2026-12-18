@@ -796,7 +796,7 @@ function platformOverview() {
   const bizById = new Map(db.businesses.map((b) => [b.id, b]));
   const staff = users.map((u) => {
     const b = bizById.get(u.businessId);
-    return { name: u.name || '', username: u.username, business: b ? { name: b.name, code: b.code } : null, createdAt: u.createdAt || null, lastLoginAt: u.lastLoginAt || null, disabled: !!u.disabled, test: !!u.test };
+    return { id: u.id, name: u.name || '', username: u.username, business: b ? { name: b.name, code: b.code } : null, createdAt: u.createdAt || null, lastLoginAt: u.lastLoginAt || null, disabled: !!u.disabled, test: !!u.test };
   }).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   const real = staff.filter((u) => !u.test);
   return {
@@ -807,8 +807,54 @@ function platformOverview() {
       : { mode: 'data.json file', ok: storageWritable(), permanent: !STORAGE_NOT_PERMANENT },
   };
 }
+// Changes made from the platform page show up in the business's activity as this.
+const SUPPORT = 'Supply List support';
+/** Manage one staff account from the platform page. Returns [status, body]. */
+async function platformStaff(action, body) {
+  const users = (db.users ||= []);
+  const u = users.find((x) => x.id === String(body.id || ''));
+  if (!u) return [404, { error: 'No such staff account' }];
+  if (u.test) return [400, { error: 'The admin/admin test account is turned on and off with TEST_ACCOUNT_BUSINESS_ID in Railway.' }];
+  const who = u.name || u.username;
+  const note = (rid, what, extra = {}) => rid && logActivity(rid, SUPPORT, 'staff-support', { what, staff: who, ...extra });
+  const signOut = () => { u.tokenVersion = (u.tokenVersion || 0) + 1; };
+  if (action === 'suspend') {
+    if (body.suspended) {
+      if (u.disabled) return [200, { ok: true }];
+      u.disabled = true; u.suspendedAt = new Date().toISOString(); signOut();
+      note(u.businessId, 'suspended');
+    } else {
+      if (!u.disabled) return [200, { ok: true }];
+      if (users.some((x) => x !== u && !x.disabled && x.username === u.username)) return [409, { error: `Someone else now uses the username ${u.username}, so this account can't come back.` }];
+      if (u.businessId && !db.businesses.some((b) => b.id === u.businessId)) return [409, { error: 'Their business no longer exists. Move them to another business first.' }];
+      delete u.disabled; delete u.suspendedAt;
+      note(u.businessId, 'reactivated');
+    }
+  } else if (action === 'password') {
+    const err = await accounts.resetPassword(u.id, body.password);
+    if (err) return [400, { error: err }];
+    note(u.businessId, 'password');
+  } else if (action === 'move') {
+    const to = owners.findByCode(body.businessCode);
+    if (!to) return [400, { error: 'No open business has that ID (it looks like ABCD-2345).' }];
+    if (to.id === u.businessId) return [400, { error: `${who} is already in ${to.name}.` }];
+    const from = db.businesses.find((b) => b.id === u.businessId);
+    u.businessId = to.id; delete u.restaurants; signOut();
+    note(from?.id, 'moved-out', { to: to.name });
+    note(to.id, 'moved-in', { from: from?.name || null });
+  } else if (action === 'delete') {
+    if (String(body.confirm || '') !== u.username) return [400, { error: `Type the username (${u.username}) to confirm` }];
+    db.users = users.filter((x) => x !== u);
+    note(u.businessId, 'deleted');
+  } else return [404, { error: 'Not found' }];
+  save();
+  return [200, { ok: true }];
+}
+
 async function platformApi(req, res, m, p, body) {
   if (m === 'GET' && p === '/api/platform/overview') return send(res, 200, platformOverview());
+  const sm = /^\/api\/platform\/staff\/(suspend|password|move|delete)$/.exec(p);
+  if (m === 'POST' && sm) { const [status, out] = await platformStaff(sm[1], body); return send(res, status, out); }
   if (m === 'GET' && p === '/api/platform/backups') return send(res, 200, { backups: await backups.list(), keep: backups.KEEP, where: store.enabled ? 'database' : 'file' });
   if (m === 'POST' && p === '/api/platform/backups') {
     if (store.enabled) await store.flush();
