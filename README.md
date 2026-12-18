@@ -108,6 +108,8 @@ A staff account with username `admin` and password `admin`, for trying the staff
 
 Setting the variable to another business moves the account there and signs out anyone using it. Deleting the variable turns it off at the next restart. `NO_TEST_ACCOUNT=1` leaves it alone. A real account that is already called `admin` is never changed.
 
+**Demo business.** Set `TEST_ACCOUNT_BUSINESS_ID=demo` instead, and `admin` / `admin` signs in to a separate **Demo Kitchen** business (made the first time, with sample items) in both the staff app and the admin console (type `admin` in the email box). The sign-in pages offer it ("Try the demo"). Because the password is public, staff accounts and settings (order day, reminders, WhatsApp, About) are locked in its admin console; the shopping list, inventory, suppliers, spend, report and activity can all be tried. Your real businesses are not affected. Deleting the variable turns the demo sign-in off at the next restart and signs out anyone using it (the Demo Kitchen data stays).
+
 ## Two restaurants: CB and KCE (version 1.0)
 
 - **One shared item list.** Each item is ticked for CB, KCE or both (owner page → **Manage items**). Staff only see their restaurant's items. It starts with the 74 items from the KCE grocery list, used by both.
@@ -179,7 +181,7 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | Setting      | What it does                                                  | Default  |
 |--------------|---------------------------------------------------------------|----------|
 | `V1_BUSINESS_ID` | Business ID allowed to bring back the version 1.0 item list | none |
-| `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (off when not set) | none |
+| `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (off when not set); `demo` for the Demo Kitchen business, in the staff app and the admin console | none |
 | `SENT_EDIT_MINUTES` | How long after sending staff can still edit or delete a list | `60` |
 | `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `30` |
 | `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |

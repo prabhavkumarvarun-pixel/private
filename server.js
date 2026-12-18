@@ -1236,6 +1236,10 @@ async function api(req, res, url) {
   const inScope = (rid) => scope.includes(rid);
   // Who made a change in the admin console, for the activity log: the owner's own name.
   const actor = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'Owner');
+  // The demo business (admin/admin, a public password): staff accounts and settings are locked.
+  if (owner?.demo && m !== 'GET' && (p.startsWith('/api/admin/accounts') || /^\/api\/admin\/(whatsapp|order-days|about|reminders)(\/|$)/.test(p))) {
+    return fail(res, 403, 'Staff accounts and settings are locked in the demo account');
+  }
   // Nothing outside the owner's business can be read or changed, whatever the request names.
   for (const k of Object.keys(body)) if (findRestaurant(k) && !inScope(k)) return fail(res, 403, 'Not your business');
   if (body.restaurant !== undefined && String(body.restaurant).toLowerCase() !== ALL && findRestaurant(body.restaurant) && !inScope(String(body.restaurant).toLowerCase())) return fail(res, 403, 'Not your business');
@@ -1251,7 +1255,7 @@ async function api(req, res, url) {
 
   if (m === 'GET' && p === '/api/admin/check') {
     const business = owner ? owners.publicBusiness(owners.businessOf(owner)) : null;
-    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || '') });
+    return send(res, 200, { ok: true, owner: owner && { name: `${owner.firstName} ${owner.lastName}`, firstName: owner.firstName, email: owner.email }, business, storageNotPermanent: STORAGE_NOT_PERMANENT, storageBroken: !storageWritable(), testAccount: KEEP_V1_ITEMS ? accounts.hasTestAccount() : inScope(accounts.testAccountBusiness() || ''), ...(owner?.demo && { demo: true }) });
   }
   if (m === 'GET' && p === '/api/admin/weeks') {
     if (!needView()) return;
@@ -1753,16 +1757,27 @@ platform.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsW
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
 owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });
 /** Turn the admin/admin test account on for the right business, or off. */
+const DEMO_ITEMS = [['Onions', 'Produce'], ['Tomatoes', 'Produce'], ['Potatoes', 'Produce'], ['Garlic', 'Produce'], ['Coriander', 'Produce'],
+  ['Milk', 'Dairy'], ['Butter', 'Dairy'], ['Paneer', 'Dairy'], ['Basmati rice', 'Dry goods'], ['Flour', 'Dry goods'], ['Lentils', 'Dry goods'],
+  ['Cumin', 'Spices'], ['Turmeric', 'Spices'], ['Chili powder', 'Spices'], ['Cooking oil', 'Oils'], ['Takeaway boxes', 'Packaging'], ['Napkins', 'Packaging']];
+function seedDemo(rid) {
+  for (const [name, category] of DEMO_ITEMS) db.items.push({ id: newId(), name, category, unit: '', restaurants: [rid], active: true });
+}
+/** Turn the admin/admin test account on for the right business, or off. TEST_ACCOUNT_BUSINESS_ID=demo: the Demo Kitchen business, for the staff app and the admin console. */
 function syncTestAccount() {
   if (KEEP_V1_ITEMS || process.env.NO_TEST_ACCOUNT) return null;
   let biz = null;
-  if (TEST_ACCOUNT_BUSINESS_ID) {
+  const demo = TEST_ACCOUNT_BUSINESS_ID.toLowerCase() === 'demo';
+  const d = owners.setDemo(demo, { createPlace, seed: seedDemo });
+  if (d === 'taken') console.log('  Demo: a real owner already signs in as "admin", so the demo admin console sign-in is off.');
+  else if (d) { biz = d; console.log(`  Demo business: ${d.name} (${d.code}). admin/admin signs in to its staff app and admin console.`); }
+  if (TEST_ACCOUNT_BUSINESS_ID && !demo) {
     biz = owners.findByCode(TEST_ACCOUNT_BUSINESS_ID);
     if (!biz) console.log(`  Test account: no business with the ID ${TEST_ACCOUNT_BUSINESS_ID}, so admin/admin is off.`);
   }
   const r = accounts.setTestAccount(biz ? biz.id : null);
   if (r === 'taken') console.log('  Test account: a real account already uses the username "admin", so the test account is off.');
-  if (r === 'on' && biz) console.log(`  Test account admin/admin is on, in ${biz.name} (${biz.code}).`);
+  if (r === 'on' && biz && !demo) console.log(`  Test account admin/admin is on, in ${biz.name} (${biz.code}).`);
   return biz;
 }
 syncTestAccount();

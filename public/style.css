@@ -921,3 +921,5 @@ body:has(.adm) main { max-width: 1240px; }
 }
 @media (max-width: 699px) { .m-tabs button { margin-bottom: 0 !important; } }
 @media (max-width: 699px) { .m-nav { z-index: 35; } } /* under the menu, the list panel and dialogs */
+.demo-hint { margin: 4px 0 10px; padding: 9px 12px; border-radius: 12px; background: var(--warn-bg); font-size: .88rem; line-height: 1.4; }
+.demo-hint.hidden { display: none; }

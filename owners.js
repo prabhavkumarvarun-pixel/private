@@ -144,8 +144,8 @@ function tooMany(key, max) {
 }
 const note = (key) => (failures.get(key) || failures.set(key, []).get(key)).push(Date.now());
 
-const publicOwner = (o) => ({ id: o.id, email: o.email, firstName: o.firstName, lastName: o.lastName, name: `${o.firstName} ${o.lastName}` });
-const publicBusiness = (b) => b && ({ id: b.id, code: b.code, name: b.name, type: b.type, createdAt: b.createdAt });
+const publicOwner = (o) => ({ id: o.id, email: o.email, firstName: o.firstName, lastName: o.lastName, name: `${o.firstName} ${o.lastName}`, ...(o.demo && { demo: true }) });
+const publicBusiness = (b) => b && ({ id: b.id, code: b.code, name: b.name, type: b.type, createdAt: b.createdAt, ...(b.demo && { demo: true }) });
 const businessOf = (o) => businesses().find((b) => b.id === o.businessId) || null;
 
 /**
@@ -158,7 +158,8 @@ async function handle(req, res, m, p, body, ctx) {
   if (m === 'GET' && p === '/api/owner/policy') return send(res, 200, { rules: POLICY }), true;
   if (m === 'GET' && p === '/api/owner/me') {
     const x = session(req);
-    if (!x?.owner) return send(res, 200, { owner: null, expired: !!x?.expired }), true;
+    // demo: the demo business's admin/admin sign-in is on (the sign-in pages offer it).
+    if (!x?.owner) return send(res, 200, { owner: null, expired: !!x?.expired, ...(owners().some((o) => o.demo && !o.disabled) && { demo: true }) }), true;
     refresh(req, res, x);
     return send(res, 200, { owner: publicOwner(x.owner), business: publicBusiness(businessOf(x.owner)) }), true;
   }
@@ -211,4 +212,36 @@ async function handle(req, res, m, p, body, ctx) {
   return false;
 }
 
-module.exports = { COOKIE, init, handle, session, refresh, passwordProblem, POLICY, findByCode, normCode, businessOf, publicBusiness, businesses, owners, clearCookie, hashPassword };
+// ---------- the demo business (admin/admin) ----------
+/**
+ * Turns the demo business's owner sign-in (email "admin", password "admin") on or off.
+ * On: makes the "Demo Kitchen" business the first time (createPlace + seed fill it). Returns the
+ * business, null when off, or 'taken' when a real owner already uses "admin".
+ */
+function setDemo(on, { createPlace, seed } = {}) {
+  let o = owners().find((x) => x.demo);
+  if (!on) {
+    if (o && !o.disabled) { o.disabled = true; o.tokenVersion = (o.tokenVersion || 0) + 1; saveDb(); }
+    return null;
+  }
+  if (owners().some((x) => x.email === 'admin' && !x.demo)) return 'taken';
+  let b = o && businessOf(o);
+  if (!b) {
+    const now = new Date().toISOString();
+    b = { id: '', code: newCode(), name: 'Demo Kitchen', type: 'commercial', demo: true, createdAt: now };
+    b.id = createPlace(b);
+    const salt = crypto.randomBytes(16).toString('hex');
+    o = { id: crypto.randomBytes(8).toString('hex'), businessId: b.id, email: 'admin', firstName: 'Demo', lastName: 'Admin', demo: true,
+      salt, hash: crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex'), tokenVersion: 0, createdAt: now, lastLoginAt: null };
+    b.ownerId = o.id;
+    businesses().push(b);
+    owners().push(o);
+    seed?.(b.id);
+  } else if (o.disabled) {
+    o.disabled = false;
+  }
+  saveDb();
+  return b;
+}
+
+module.exports = { setDemo, COOKIE, init, handle, session, refresh, passwordProblem, POLICY, findByCode, normCode, businessOf, publicBusiness, businesses, owners, clearCookie, hashPassword };

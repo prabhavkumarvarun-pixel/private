@@ -94,6 +94,7 @@
           <label>Email<input id="siEmail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
           <label>Password<span class="pw"><input id="siPass" type="password" autocomplete="current-password" required><button type="button" class="eye" aria-label="Show password">👁</button></span></label>
           <p class="err" id="siErr" role="alert"></p>
+          <p class="demo-hint hidden" id="siDemo">🧪 Just looking? Try the demo: email <b>admin</b>, password <b>admin</b>. <a href="#" id="siDemoGo">Fill it in</a></p>
           <button class="primary big" id="siBtn" type="submit">Sign in <span aria-hidden="true">→</span></button>
           <p class="muted small">New here? <a href="#" data-step="start">Register your business</a></p>
         </form>
@@ -184,6 +185,7 @@
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
     </nav>
     <div class="adm-main">
+    <div id="demoWarn" class="banner hidden">🧪 <b>Demo account.</b> Anyone can sign in here and in the staff app with <code>admin</code> / <code>admin</code>, so staff accounts and settings are locked. Try the shopping list, inventory, suppliers, spend and reports.</div>
     <div id="testAcctWarn" class="banner hidden">🧪 <b>Test account is on for your business:</b> anyone can sign in on the home page with username <code>admin</code> and password <code>admin</code> and add to your board. To turn it off, remove <code>TEST_ACCOUNT_BUSINESS_ID</code> in Railway (or remove the account under <b>Who sent lists → Staff accounts</b> until the next restart).</div>
     <div id="storageBroken" class="banner hidden" style="background:#fde2e0"><b>⚠ The app cannot save anything right now.</b> Changes are lost until the storage works again. In Railway, check the PostgreSQL database (or the volume at <code>/data</code>) is attached to this service, then redeploy. The deploy logs show the exact error.</div>
     <div id="storageWarn" class="banner hidden" style="background:#fde2e0"><b>⚠ Lists are not being saved permanently.</b> This app has no Railway volume, so every list is erased whenever the app restarts or updates. In Railway, right-click the service → <b>Attach volume</b> → mount path <code>/data</code>.</div>
@@ -614,7 +616,8 @@
       if (business) { bizName = business.name; document.querySelector('header.top h1').textContent = business.name; }
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
-      $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
+      $('testAcctWarn').classList.toggle('hidden', !r.testAccount || !!r.demo);
+      $('demoWarn').classList.toggle('hidden', !r.demo);
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();
       const last = localStorage.getItem('owner-tab');
@@ -1622,6 +1625,10 @@
     if (me.adminUsesOkta && me.isAdmin) return enter();
     const o = await fetch('/api/owner/me').then(r => r.json()).catch(() => ({}));
     if (o.owner) return enter();
+    if (o.demo) {
+      $('siDemo').classList.remove('hidden');
+      $('siDemoGo').addEventListener('click', (e) => { e.preventDefault(); $('siEmail').value = 'admin'; $('siPass').value = 'admin'; $('siBtn').focus(); });
+    }
     if (o.expired) { step('stSignin', 'siEmail'); $('siErr').textContent = 'You were signed out after a while without use. Please sign in again.'; }
   })();
 })();

@@ -62,6 +62,7 @@
           <span class="pw"><input id="lPass" name="password" type="password" autocomplete="current-password" required><button type="button" class="eye" aria-label="Show password">👁</button></span>
         </label>
         <p class="err" id="lErr" role="alert"></p>
+        <p class="demo-hint hidden" id="lDemo">🧪 Just looking? Try the demo: username <b>admin</b>, password <b>admin</b>. <a href="#" id="lDemoGo">Fill it in</a></p>
         <button class="primary big" id="lBtn" type="submit">Sign in <span aria-hidden="true">→</span></button>
         <p class="muted small">New here? <a href="#" data-go="register">Create an account</a> — it takes 20 seconds.</p>
         <p class="muted small">Forgot your password? Ask the owner to reset it.</p>
@@ -190,6 +191,12 @@
     $('loginForm').classList.toggle('hidden', reg); $('regForm').classList.toggle('hidden', !reg);
     (reg ? ($('rBiz').value ? $('rName') : $('rBiz')) : $('lUser')).focus({ preventScroll: true });
   }
+  // The demo business is on: offer its admin/admin sign-in.
+  fetch('/api/owner/me').then(r => r.json()).then(o => {
+    if (!o.demo) return;
+    $('lDemo').classList.remove('hidden');
+    $('lDemoGo').addEventListener('click', (e) => { e.preventDefault(); showTab('login'); $('lUser').value = 'admin'; $('lPass').value = 'admin'; $('lBtn').focus(); });
+  }).catch(() => {});
   $('tabLogin').onclick = () => showTab('login');
   $('tabRegister').onclick = () => showTab('register');
   document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', (e) => {
