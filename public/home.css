@@ -383,3 +383,10 @@ table.inv-rows tr.skip td { color: var(--muted); }
 .st-new { background: #e3f4e4; color: #23692a; }
 .st-have { background: #fff1d6; color: #7a5310; }
 .st-skip { background: #eee; color: #777; }
+/* phones: Admin and Sign in are the same kind of pill */
+@media (max-width: 520px) {
+  .hnav-links a.nav-admin, .hnav-links a.nav-cta { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 13px; border-radius: 999px;
+    font-size: .9rem; font-weight: 600; line-height: 1; opacity: 1; text-decoration: none;
+    background: rgba(255, 255, 255, .16); border: 1.5px solid rgba(255, 255, 255, .35); color: #fff; }
+  .hnav.solid .hnav-links a.nav-admin, .hnav.solid .hnav-links a.nav-cta { background: var(--ink); border-color: var(--ink); color: #fff; }
+}
