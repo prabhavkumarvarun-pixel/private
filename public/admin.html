@@ -397,6 +397,7 @@
 <script src="/fx.js"></script>
 <script src="/idle.js"></script>
 <script src="/activity-text.js"></script>
+<script src="/appnav.js"></script>
 <dialog id="mgDlg" class="mg">
   <form method="dialog" id="mgForm" novalidate>
     <h2 id="mgTitle"></h2>
@@ -442,7 +443,7 @@
   }
   let idle = null, business = null;
   let restaurants = [], view = localStorage.getItem('owner-view') || 'all';
-  let summary = null, items = [], suppliers = [], tab = 'list', me = {};
+  let summary = null, items = [], suppliers = [], tab = 'list', me = {}, bizName = '';
   let groupBy = localStorage.getItem('owner-group') === 'supplier' ? 'supplier' : 'category';
   const rName = (id) => restaurants.find(r => r.id === id)?.name || id;
   const isAll = () => view === 'all';
@@ -608,8 +609,9 @@
       }
       $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
-      $('headerLine').replaceChildren(`Admin console${r.owner ? ' · ' + r.owner.name : ''}${business ? ' · Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' }));
-      if (business) document.querySelector('header.top h1').textContent = business.name;
+      $('headerLine').replaceChildren(el('span', { className: 'hl-desk' }, 'Admin console'), el('span', { className: 'hl-desk' }, r.owner || business ? ' · ' : ''), `${r.owner ? r.owner.name : ''}${r.owner && business ? ' · ' : ''}${business ? 'Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), el('span', { className: 'hl-desk' }, ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' })));
+      // On phones the business's name is the title.
+      if (business) { bizName = business.name; document.querySelector('header.top h1').textContent = business.name; }
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
       $('storageBroken').classList.toggle('hidden', !r.storageBroken);
       $('testAcctWarn').classList.toggle('hidden', !r.testAccount);
@@ -631,7 +633,9 @@
       b.addEventListener('click', () => { view = id; localStorage.setItem('owner-view', id); renderViewBtns(); loadWeeks().then(() => tab === 'spend' ? loadSpend() : tab === 'activity' ? loadActivity() : null).catch(e => toast(e.message)); });
       return b;
     }));
-    document.querySelector('header.top h1').textContent = single() ? 'Weekly shopping list' : 'Weekly shopping list · ' + viewName();
+    const h1 = single() ? 'Weekly shopping list' : 'Weekly shopping list · ' + viewName();
+    // On phones the business's name is the title.
+    document.querySelector('header.top h1').replaceChildren(el('span', { className: 'hl-desk', textContent: h1 }), el('span', { className: 'hl-phone', textContent: bizName || h1 }));
   }
 
   async function loadWeeks() {
@@ -1268,6 +1272,28 @@
   revealTab(document.querySelector('#mainTabs button[data-tab].active'));
   $('sideOpen').addEventListener('click', () => side(true));
   $('sideClose').addEventListener('click', () => side(false));
+  // Phones: a bar of sections at the bottom, and that section's pages as tabs at the top.
+  const M_GROUPS = [
+    { id: 'week', icon: 'cart', label: 'This week', tabs: [['list', 'Shopping list'], ['delivery', 'Delivery'], ['people', 'Staff']] },
+    { id: 'money', icon: 'money', label: 'Money', tabs: [['spend', 'Weekly spend'], ['report', 'Monthly report']] },
+    { id: 'stock', icon: 'box', label: 'Inventory', tabs: [['items', 'Items'], ['inventory', 'Add inventory'], ['suppliers', 'Suppliers']] },
+    { id: 'activity', icon: 'clock', label: 'Activity', tabs: [['activity', 'Activity']] },
+    { id: 'settings', icon: 'gear', label: 'Settings', tabs: [['share', 'Order day & invite'], ['about', 'About']] },
+  ];
+  const goTab = (t) => document.querySelector(`#mainTabs [data-tab="${t}"]`)?.click();
+  const groupOf = (t) => M_GROUPS.find((g) => g.tabs.some(([id]) => id === t)) || M_GROUPS[0];
+  const lastIn = {};
+  const mNav = appNav.bottomNav(M_GROUPS.map((g) => ({ id: g.id, icon: g.icon, label: g.label, onClick: () => goTab(lastIn[g.id] || g.tabs[0][0]) })), 'Admin sections');
+  const mTabs = appNav.topTabs(goTab, 'Pages in this section');
+  $('sideOpen').after(mTabs.el);
+  function mSync(t) {
+    const g = groupOf(t);
+    lastIn[g.id] = t;
+    mNav.setActive(g.id);
+    mTabs.set(g.tabs.map(([id, label]) => ({ id, label })), t);
+  }
+  document.querySelectorAll('#mainTabs button[data-tab]').forEach((b) => b.addEventListener('click', () => mSync(b.dataset.tab)));
+  mSync(document.querySelector('#mainTabs button[data-tab].active')?.dataset.tab || 'list');
   $('sideBack').addEventListener('click', () => side(false));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('adm-on')) side(false); });
 

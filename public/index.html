@@ -145,6 +145,7 @@
 <div class="scrim" id="scrim"></div>
 
 <script src="/idle.js"></script>
+<script src="/appnav.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -180,6 +181,7 @@
   let myLists = [];   // lists sent for this restaurant (newest first)
   let editing = null; // a sent list being changed here: { id, employee, submittedAt, week }; the board is left alone meanwhile
   let openList = null; // which sent list is opened in "Sent lists"
+  let mNav = null;    // the bar at the bottom on phones
   let view = 'order';
   const tiles = new Map(); // key -> tile element
 
@@ -547,6 +549,7 @@
     $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} saved` : 'Tap + to add';
     $('reviewBtn').textContent = editing ? 'Review & save →' : 'Saved list →';
     document.querySelectorAll('.saved-n').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !!editing); });
+    mNav?.setBadge('send', editing ? 0 : n);
     if (RID) { renderStatus(); renderUsual(); }
     if (animate) bump($('cartIco'));
   }
@@ -856,8 +859,8 @@
         el('div', { className: 'wc-hi', textContent: hi }),
         el('div', { className: 'wc-sub', textContent: od ? `Order day: ${DAYS[od.day]} at ${fmtTime(od.time)} · sends itself` : 'Add things as they run low · send when it is time' }),
         el('div', { className: 'wc-stats' },
-          el('span', {}, '🧺 ', el('b', { textContent: keys.length }), keys.length === 1 ? ' item saved' : ' items saved'),
-          el('span', {}, '👥 ', el('b', { textContent: people.size }), people.size === 1 ? ' person adding' : ' people adding'),
+          el('span', { className: 'wc-kpi' }, el('b', { textContent: keys.length }), ' ', el('small', { textContent: keys.length === 1 ? 'item on the board' : 'items on the board' })),
+          el('span', { className: 'wc-kpi' }, el('b', { textContent: people.size }), ' ', el('small', { textContent: people.size === 1 ? 'person adding' : 'people adding' })),
           remindBtn(od)),
         reminderAlert(od)),
       ring);
@@ -1246,6 +1249,15 @@
     });
     $('editLastBtn').addEventListener('click', () => { const l = lastEditable(); closeSide(); if (l) startEdit(l); else toast('No sent order can be changed now'); });
     $('weekSideBtn').addEventListener('click', () => { closeSide(); showView('order'); try { $('weekInput').showPicker(); } catch { $('weekInput').focus(); } });
+    // Phones: the things done most often, in a bar at the bottom.
+    mNav = appNav.bottomNav([
+      { id: 'search', icon: 'search', label: 'Search', onClick: () => $('searchSideBtn').click() },
+      { id: 'usual', icon: 'bolt', label: 'Usual', onClick: () => $('usualSideBtn').click() },
+      { id: 'send', icon: 'send', label: 'Send', primary: true, onClick: () => $('sendSideBtn').click() },
+      { id: 'new', icon: 'plus', label: 'New item', onClick: () => $('addCustomBtn').click() },
+      { id: 'more', icon: 'menu', label: 'More', onClick: openSide },
+    ], 'Quick actions');
+    mNav.setBadge('send', Object.keys(cart).length);
   }
   init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
 })();
