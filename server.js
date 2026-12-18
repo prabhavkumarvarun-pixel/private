@@ -1780,7 +1780,7 @@ function syncTestAccount() {
   if (r === 'on' && biz && !demo) console.log(`  Test account admin/admin is on, in ${biz.name} (${biz.code}).`);
   return biz;
 }
-syncTestAccount();
+if (!store.enabled) syncTestAccount(); // with DATABASE_URL, once the database is read (usePostgres)
 
 /** With DATABASE_URL: use the database. The first time, it gets everything from data.json. */
 async function usePostgres() {
@@ -1791,6 +1791,7 @@ async function usePostgres() {
     syncTestAccount();
     console.log(`  Data: PostgreSQL database (${store.where()})`);
   } else {
+    syncTestAccount();
     const n = db.businesses.length;
     console.log(`  Data: PostgreSQL database (${store.where()}), empty: copying ${fs.existsSync(DATA_FILE) ? DATA_FILE : 'the starting data'} into it (${n} business${n === 1 ? '' : 'es'}).`);
     store.queue();
