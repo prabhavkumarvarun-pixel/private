@@ -1280,7 +1280,7 @@
       { id: 'order', icon: 'home', label: 'Board', onClick: () => showView('order') },
       { id: 'saved', icon: 'cart', label: 'Cart', onClick: () => showView('saved') },
       { id: 'more', icon: 'menu', label: 'More', onClick: openSide },
-    ], 'Staff app', { label: 'Add items', onClick: () => $('searchSideBtn').click() });
+    ], 'Staff app');
     mNav.setActive(document.body.dataset.view || 'order');
     mNav.setBadge('saved', Object.keys(cart).length);
   }
