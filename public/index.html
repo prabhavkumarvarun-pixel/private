@@ -184,21 +184,9 @@
   let view = 'order';
   const tiles = new Map(); // key -> tile element
 
-  const EMOJI = [[/ready-made/, '🫓'], [/sweet/, '🍮'], [/snack/, '🍿'], [/takeaway|box/, '🥡'], [/plate|cutlery/, '🍴'], [/^drinks$/, '🥤'], [/^cleaning$/, '🧽'],
-    [/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
-    [/tin|sauce|condiment/, '🥫'], [/rice|bread|noodle|grain/, '🍚'], [/dal|pulse|bean|lentil/, '🫘'], [/oil/, '🫗'],
-    [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
-  const emojiFor = (cat) => (EMOJI.find(([re]) => re.test(cat.toLowerCase())) || [, '📦'])[1];
+  const emojiFor = (cat) => appNav.catEmoji(cat);
   /** A colour for each category (the same every time), for its icon tile. */
-  // Each category gets its own colour: picked in inventory order from a set of soft, clearly different hues.
-  const CAT_HUES = [140, 30, 215, 280, 5, 175, 48, 330, 250, 95, 195, 15];
-  const hueFor = (cat) => {
-    if (hueFor.src !== catalog) { hueFor.src = catalog; hueFor.cats = [...new Set((catalog || []).map(it => it.category))]; }
-    const i = hueFor.cats.indexOf(cat);
-    if (i >= 0) return CAT_HUES[i % CAT_HUES.length];
-    let h = 0; for (const c of String(cat)) h = (h * 31 + c.charCodeAt(0)) % 997;
-    return CAT_HUES[h % CAT_HUES.length];
-  };
+  const hueFor = (cat) => appNav.catHue(cat, catalog); // each category has its own colour
 
   function toast(msg) {
     document.querySelectorAll('.toast').forEach(t => t.remove());

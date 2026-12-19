@@ -1078,3 +1078,11 @@ header.top .gear-btn { background: var(--t-blue-bg) !important; color: var(--t-b
 .bi-qty b { color: hsl(var(--hue) 40% 32%); }
 .cat[style*="--hue"] .cat-head .n { background: hsl(var(--hue) 45% 45%); }
 .chips .cat-chip .n { background: hsl(var(--hue) 45% 45%); }
+
+/* ---- Colour-coded categories in the admin console ---- */
+tr.cat.cat-col td { background: linear-gradient(90deg, hsl(var(--hue) 75% 94%), hsl(var(--hue) 70% 97%)) !important; color: hsl(var(--hue) 40% 28%) !important; box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 60%); letter-spacing: .04em; }
+tr.cat.cat-col .cat-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 8px; background: #fff; font-size: .9rem; letter-spacing: 0; vertical-align: middle; }
+tr.cat-item td:first-child { box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 72%); }
+.cat-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 8px; background: hsl(var(--hue) 70% 92%); font-size: .85rem; vertical-align: middle; }
+.rep-bar.cat-bar { background: hsl(var(--hue) 60% 94%); }
+.rep-bar.cat-bar i { background: linear-gradient(90deg, hsl(var(--hue) 55% 55%), hsl(var(--hue) 60% 70%)); }

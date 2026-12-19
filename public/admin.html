@@ -698,8 +698,13 @@
       el('div', {}, badge(b.restaurant), ' ', el('b', { textContent: b.unsent ? (b.sentAt ? `Board changed since it was sent (${b.items} item${b.items === 1 ? '' : 's'} on it)` : `Board: ${b.items} item${b.items === 1 ? '' : 's'}, not sent yet`) : '✓ Board sent' }),
         el('div', { className: 'muted', textContent: b.sentAt ? `Sent by ${b.sentBy}, ${ago(b.sentAt)}` : `Last change ${ago(b.updatedAt)}. Staff send it on order day, or it's sent automatically if you set an order day under "Order day & staff invite".` })))));
   }
+  // Category colours and icons: the same as in the staff app.
+  const catHue = (c) => appNav.catHue(c, items);
+  const catHead = (c, cols) => el('tr', { className: 'cat cat-col', style: `--hue:${catHue(c)}` }, el('td', { colSpan: cols },
+    el('span', { className: 'cat-ic', textContent: appNav.catEmoji(c) }), el('span', { textContent: c })));
   async function loadItems() {
     const r = await api('/api/admin/items'); items = r.items; renderItems();
+    if (summary) renderList();
     $('invEmpty').classList.toggle('hidden', items.length > 0 || tab === 'inventory');
     const n = (r.archived || {})['v1-uploaded-list'] || 0;
     $('archiveCard').classList.toggle('hidden', !n);
@@ -739,7 +744,7 @@
       if (groupBy === 'supplier') {
         const sid = supName(r.supplierId) ? r.supplierId : '';
         if (sid !== cat) { cat = sid; tbody.append(supplierHead(sid, cols)); }
-      } else if (r.category !== cat) { cat = r.category; tbody.append(el('tr', { className: 'cat' }, el('td', { colSpan: cols, textContent: cat }))); }
+      } else if (r.category !== cat) { cat = r.category; tbody.append(catHead(cat, cols)); }
       const cb = el('input', { type: 'checkbox', className: 'check', checked: r.purchased, ariaLabel: 'Bought ' + r.name });
       cb.addEventListener('change', async () => {
         r.purchased = cb.checked;
@@ -1010,7 +1015,9 @@
       (!f || (f.startsWith('only:') ? it.restaurants.length === 1 && it.restaurants[0] === f.slice(5) : it.restaurants.includes(f))))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
     const tbody = el('tbody');
+    let lastCat = null;
     for (const it of shown) {
+      if (it.category !== lastCat) { lastCat = it.category; tbody.append(catHead(lastCat, 5 + (single() ? 0 : restaurants.length))); }
       const save = async (change, undo) => {
         try { const r = await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify(change) }); Object.assign(it, r.item); toast('Saved'); }
         catch (e) { toast(e.message); undo(); }
@@ -1037,7 +1044,7 @@
       const sup = el('select', { ariaLabel: 'Supplier of ' + it.name }, el('option', { value: '', textContent: '–' }), ...suppliers.map(x => el('option', { value: x.id, textContent: x.name })));
       sup.value = it.supplierId && supName(it.supplierId) ? it.supplierId : '';
       sup.addEventListener('change', () => save({ supplierId: sup.value || null }, () => { sup.value = it.supplierId || ''; }).then(loadSuppliers));
-      tbody.append(el('tr', {}, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), el('td', { style: 'min-width:120px' }, sup), ...ticks, el('td', { style: 'width:90px' }, rm)));
+      tbody.append(el('tr', { className: 'cat-item', style: `--hue:${catHue(it.category)}` }, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), el('td', { style: 'min-width:120px' }, sup), ...ticks, el('td', { style: 'width:90px' }, rm)));
     }
     const counts = restaurants.map(r => `${pre(r)}${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: single() ? `${items.length} item${items.length === 1 ? '' : 's'}. Changes save automatically.` : `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
@@ -1189,10 +1196,10 @@
     cats.sort((a, b) => catTotal(b) - catTotal(a));
     const maxCat = Math.max(1, ...cats.map(catTotal));
     const catTable = el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Category' }), ...(single() ? [] : R.map(r => el('th', { className: 'qty' }, badge(r.id)))), el('th', { className: 'qty', textContent: 'Total' }), el('th', { textContent: '' }))),
-      el('tbody', {}, ...cats.map(name => el('tr', {}, el('td', { textContent: name }),
+      el('tbody', {}, ...cats.map(name => el('tr', { style: `--hue:${catHue(name)}` }, el('td', {}, el('span', { className: 'cat-dot', textContent: appNav.catEmoji(name) }), name),
         ...(single() ? [] : R.map(r => { const c = catOf(r, name); return el('td', { className: 'qty', textContent: c ? (c.cost ? fmtMoney(c.cost) : `${fmtQty(c.qty)} items`) : '–' }); })),
         el('td', { className: 'qty', textContent: fmtMoney(catTotal(name)) }),
-        el('td', { style: 'width:30%' }, el('div', { className: 'rep-bar' }, el('i', { style: `width:${(catTotal(name) / maxCat * 100).toFixed(1)}%` })))))),
+        el('td', { style: 'width:30%' }, el('div', { className: 'rep-bar cat-bar' }, el('i', { style: `width:${(catTotal(name) / maxCat * 100).toFixed(1)}%` })))))),
       el('tfoot', {}, el('tr', {}, el('td', { textContent: 'Total', style: 'font-weight:700' }), ...(single() ? [] : R.map(r => el('td', { className: 'qty', textContent: fmtMoney(r.estimated) }))), el('td', { className: 'qty', textContent: fmtMoney(total('estimated')) }), el('td'))));
     const tops = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card' },
       el('h3', { style: 'margin:0 0 8px;font-size:1rem' }, '🏆 Most ordered', ...(single() ? [] : [' · ', badge(r.id)])),

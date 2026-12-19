@@ -128,5 +128,23 @@
     return box;
   }
 
-  window.appNav = { bottomNav, topTabs, icon, ring, strip };
+  // ---- Category colours and icons (the same in the staff app and the admin console) ----
+  // Colours are handed out in inventory order from soft, clearly different hues.
+  const CAT_HUES = [140, 30, 215, 280, 5, 175, 48, 330, 250, 95, 195, 15];
+  const EMOJI = [[/ready-made/, '🫓'], [/sweet/, '🍮'], [/snack/, '🍿'], [/takeaway|box/, '🥡'], [/plate|cutlery/, '🍴'], [/^drinks$/, '🥤'], [/^cleaning$/, '🧽'],
+    [/meat|chicken|egg|seafood/, '🍗'], [/dairy|milk|cheese/, '🥛'], [/veg|produce|herb/, '🥬'], [/frozen/, '❄️'],
+    [/tin|sauce|condiment/, '🥫'], [/rice|bread|noodle|grain/, '🍚'], [/dal|pulse|bean|lentil/, '🫘'], [/oil/, '🫗'],
+    [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
+  const catEmoji = (cat) => (EMOJI.find(([re]) => re.test(String(cat || '').toLowerCase())) || [, '📦'])[1];
+  let hueSrc = null, hueCats = [];
+  /** The hue (0-359) for a category. `items` is the inventory, in its own order. */
+  function catHue(cat, items) {
+    if (items !== hueSrc) { hueSrc = items; hueCats = [...new Set((items || []).map((it) => it.category))]; }
+    const i = hueCats.indexOf(cat);
+    if (i >= 0) return CAT_HUES[i % CAT_HUES.length];
+    let h = 0; for (const c of String(cat)) h = (h * 31 + c.charCodeAt(0)) % 997;
+    return CAT_HUES[h % CAT_HUES.length];
+  }
+
+  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji };
 })();
