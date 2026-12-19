@@ -1047,13 +1047,10 @@
   /** A sent list as a WhatsApp message, grouped by category. */
   function waText(l) {
     const out = [`*${document.body.dataset.places === '1' ? 'Order' : RNAME + ' order'}* – week of ${fmtWeek(l.week)}`, `Sent by ${l.employee}, ${fmtWhen(l.submittedAt)}`];
-    const order = new Map(catalog.map((i, n) => [i.id, n]));
-    const items = [...l.items].sort((a, b) => (order.get(a.itemId) ?? 1e9) - (order.get(b.itemId) ?? 1e9));
-    let cat = null;
-    for (const it of items) {
-      const c = catalog.find(i => i.id === it.itemId)?.category || it.category || 'Other';
-      if (c !== cat) { cat = c; out.push('', `*${c}*`); }
-      out.push(`• ${it.name} – ${fmtQty(it.qty)}${it.note ? ` (${it.note})` : ''}`);
+    // One heading per category, in the inventory's order, each with its items.
+    for (const [c, its] of sentGroups(l.items)) {
+      out.push('', `*${emojiFor(c)} ${c}*`);
+      for (const it of its) out.push(`• ${it.name} – ${fmtQty(it.qty)}${it.note ? ` (${it.note})` : ''}`);
     }
     if (l.note) out.push('', `📝 ${l.note}`);
     return out.join('\n');

@@ -431,10 +431,14 @@ function weekSummary(rid, week, { lite = false } = {}) {
     row.price = prices.every((x) => x === prices[0]) ? prices[0] : null;
     row.cost = prices.every((x) => x != null) ? money(Object.keys(row.byRestaurant).reduce((t, r, i) => t + row.byRestaurant[r] * prices[i], 0)) : null;
   }
+  // Grouped by category (in the order categories first appear in the inventory), then in inventory order.
+  const catRank = new Map();
+  for (const i of db.items) if (i.restaurants?.some((r) => rids.includes(r)) && !catRank.has(i.category)) catRank.set(i.category, catRank.size);
+  const rank = (c) => (catRank.has(c) ? catRank.get(c) : 1e9);
   const rows = [...agg.values()].sort((a, b) => {
     const ia = order.has(a.key) ? order.get(a.key) : 1e9;
     const ib = order.has(b.key) ? order.get(b.key) : 1e9;
-    return ia - ib || a.name.localeCompare(b.name);
+    return rank(a.category) - rank(b.category) || String(a.category).localeCompare(String(b.category)) || ia - ib || a.name.localeCompare(b.name);
   });
   return {
     restaurant: rid === ALL ? { id: ALL, name: 'Both restaurants' } : findRestaurant(rid),

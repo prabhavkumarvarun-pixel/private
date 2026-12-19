@@ -810,8 +810,13 @@
   }
   /** One supplier's part of the list, as text to send them. */
   function supplierText(sid) {
-    const lines = [`Order${single() ? '' : ' from ' + viewName()}, week of ${fmtWeek(summary.week)}`, ''];
-    for (const r of summary.rows) if (!r.purchased && (supName(r.supplierId) ? r.supplierId : '') === sid) lines.push(`- ${r.name}: ${fmtQty(r.total)}`);
+    const lines = [`Order${single() ? '' : ' from ' + viewName()}, week of ${fmtWeek(summary.week)}`];
+    let cat = null; // the rows come sorted by category
+    for (const r of summary.rows) {
+      if (r.purchased || (supName(r.supplierId) ? r.supplierId : '') !== sid) continue;
+      if (r.category !== cat) { cat = r.category; lines.push('', `*${appNav.catEmoji(cat)} ${cat}*`); }
+      lines.push(`- ${r.name}: ${fmtQty(r.total)}`);
+    }
     return lines.join('\n');
   }
   function supplierHead(sid, cols) {
@@ -984,7 +989,7 @@
     let cat = null;
     for (const r of summary.rows) {
       if (r.purchased) continue;
-      if (r.category !== cat) { cat = r.category; lines.push('', `*${cat}*`); }
+      if (r.category !== cat) { cat = r.category; lines.push('', `*${appNav.catEmoji(cat)} ${cat}*`); }
       const parts = split ? ' (' + summary.restaurants.filter(x => r.byRestaurant[x.id]).map(x => `${x.name} ${fmtQty(r.byRestaurant[x.id])}`).join(', ') + ')' : '';
       const notes = r.requests.filter(q => q.note).map(q => q.note).join('; ');
       lines.push(`- ${r.name}: ${fmtQty(r.total)}${parts}${notes ? ` – ${notes}` : ''}`);

@@ -111,6 +111,7 @@ const { createServer } = require('./server');
     assert.strictEqual((await call('/api/submit', { method: 'POST', cookie: ravi, body: { restaurant: rid, employee: 'Ravi', week, items: [{ itemId: item.id, qty: 2 }] } })).status, 200);
     r = await call(`/api/admin/summary?week=${week}`, { cookie: owner1 });
     assert.strictEqual(r.body.rows[0].total, 2, 'no restaurant needed: the owner sees their business');
+
     assert.strictEqual((await call('/board', { cookie: owner1 })).status, 200, 'the owner can open the staff app too');
 
     // ---- a second business sees none of it ----
@@ -159,6 +160,17 @@ const { createServer } = require('./server');
 
     // Old links and sign-out without Okta
     assert.strictEqual((await call('/auth/logout')).location, '/?signout');
+    // ---- the shopping list keeps each category together, even for items added to it later ----
+    r = await reg({ businessName: 'Order Test', email: 'order@example.com', firstName: 'Ola', lastName: 'Test' });
+    const o3 = r.cookie, rid3 = r.body.business.id;
+    for (const [name, category] of [['Basmati rice', 'Rice'], ['Milk', 'Dairy'], ['Jasmine rice', 'Rice'], ['Ghee', 'Dairy']]) await call('/api/admin/items', { method: 'POST', cookie: o3, body: { name, category } });
+    r = await staff({ username: 'olga', businessId: r.body.business.code });
+    const olga = r.cookie, week3 = (await call(`/api/config?r=${rid3}`, { cookie: olga })).body.nextWeek;
+    const cat3 = (await call(`/api/catalog?r=${rid3}`, { cookie: olga })).body.items;
+    assert.strictEqual((await call('/api/submit', { method: 'POST', cookie: olga, body: { restaurant: rid3, employee: 'Olga', week: week3, items: cat3.map((i) => ({ itemId: i.id, qty: 1 })) } })).status, 200);
+    r = await call(`/api/admin/summary?week=${week3}`, { cookie: o3 });
+    assert.deepStrictEqual(r.body.rows.map((x) => x.name), ['Basmati rice', 'Jasmine rice', 'Milk', 'Ghee'], 'each category once, in order');
+
     console.log('All business tests passed');
   } finally {
     server.close();
