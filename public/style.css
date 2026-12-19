@@ -1139,3 +1139,42 @@ tr.cat.sup.sup-none td { background: #f4f4f6 !important; box-shadow: inset 4px 0
   .card:has(> #itemsBox) { padding: 0; }
   .card:has(> #listBox) { padding: 0; }
 }
+
+/* Delivery check and "Who sent lists": coloured categories */
+.mini-cat { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; padding: 6px 10px; border-radius: 12px; font-weight: 700; font-size: .82rem;
+  background: hsl(var(--hue) 70% 95%); color: hsl(var(--hue) 40% 28%); box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 60%); }
+.mini-cat > span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: #fff; font-size: .8rem; }
+.mini-cat > b { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 999px; background: hsl(var(--hue) 45% 48%); color: #fff; font-size: .72rem; text-align: center; }
+.dl-list .mini-cat:first-child { margin-top: 4px; }
+.pp-group ul { list-style: none; padding: 0; margin: 0 0 4px; }
+.pp-group li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.pp-group li:last-child { border-bottom: 0; }
+
+/* Staff app: item tiles carry a faint tint of their category's colour */
+.cat[style*="--hue"] .tile:not(.custom) { background: hsl(var(--hue) 70% 98.6%); border-color: hsl(var(--hue) 40% 91%); }
+.cat[style*="--hue"] .tile.on { background: linear-gradient(180deg, #fff 30%, hsl(var(--hue) 70% 91%)); border-color: hsl(var(--hue) 50% 65%); }
+.cat[style*="--hue"] .tile .add { background: hsl(var(--hue) 70% 93%); border-color: transparent; color: hsl(var(--hue) 40% 28%); }
+.cat[style*="--hue"] .tile .badge { background: hsl(var(--hue) 45% 45%); }
+
+/* Loading placeholders: grey shapes that shimmer until the real content arrives */
+.skel-wrap { display: grid; gap: 10px; padding: 4px 0; }
+.skel-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.skel { border-radius: 18px; background: linear-gradient(90deg, #ececf3 0%, #f7f7fb 40%, #ececf3 80%); background-size: 300% 100%; animation: skel 1.3s ease-in-out infinite; }
+.skel-line { height: 18px; border-radius: 9px; }
+.skel-card { height: 170px; border-radius: 26px; }
+.skel-mini { height: 150px; border-radius: 22px; }
+.skel-bar { height: 58px; }
+@keyframes skel { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* Friendly empty screens */
+.empty-state { text-align: center; padding: 26px 16px 22px; color: var(--muted); }
+.empty-state b { display: block; color: var(--ink); font-size: 1.05rem; margin: 10px 0 4px; }
+.empty-state p { margin: 0 auto; max-width: 340px; font-size: .9rem; line-height: 1.45; }
+.es-ico, .empty .big { display: inline-grid; place-items: center; width: 76px; height: 76px; border-radius: 26px; font-size: 2.2rem;
+  background: radial-gradient(circle at 30% 25%, #fff, #efecff 70%); box-shadow: 0 10px 26px -12px rgba(106, 91, 214, .45); animation: es-bob 3.2s ease-in-out infinite; }
+.empty .big { margin-bottom: 6px; }
+@keyframes es-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { .es-ico, .empty .big { animation: none; } }
+.empty .empty-t { display: block; color: var(--ink); font-size: 1.05rem; margin: 4px 0 2px; }
+.empty p { max-width: 340px; margin: 4px auto 8px; line-height: 1.45; }
