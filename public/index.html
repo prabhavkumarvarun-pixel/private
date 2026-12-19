@@ -23,8 +23,8 @@
       </label></p>
       <p id="changeLink" style="font-size:.85rem"></p>
     </div>
-    <a class="logout-btn admin-btn" href="/admin" title="Admin portal: shopping list, spend, items and settings">🛡️ <span class="ab-long">Admin portal</span><span class="ab-short">Admin</span></a>
-    <a class="logout-btn hidden" id="logoutBtn" href="/?signout" title="Log out">🚪 <span>Log out</span></a>
+    <a class="logout-btn admin-btn" href="/admin" title="Admin portal: shopping list, spend, items and settings"><span class="b-ic" aria-hidden="true">🛡️</span> <span class="ab-long">Admin portal</span><span class="ab-short">Admin</span></a>
+    <a class="logout-btn hidden" id="logoutBtn" href="/?signout" title="Log out"><span class="b-ic" aria-hidden="true">🚪</span> <span>Log out</span></a>
   </div>
 </header>
 
@@ -1016,8 +1016,10 @@
 
   // ---------- which week the list is for ----------
   function weekText() {
-    const tag = week === config.nextWeek ? ' (next week)' : week === config.firstWeek ? ' (this week)' : '';
-    return '📅 Week of ' + fmtWeek(week) + tag;
+    const rel = week === config.nextWeek ? 'next week' : week === config.firstWeek ? 'this week' : '';
+    if (matchMedia('(max-width: 699px)').matches)
+      return 'Week of ' + new Date(week + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (rel ? ' · ' + rel : '');
+    return 'Week of ' + fmtWeek(week) + (rel ? ` (${rel})` : '');
   }
   function applyWeek(w) {
     week = w;

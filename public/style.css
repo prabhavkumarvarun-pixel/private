@@ -950,9 +950,13 @@ button.strip-day:hover:not(:disabled) { background: rgba(255, 255, 255, .5); }
   header.top p { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-size: .8rem; }
   #headerLine .hl-desk { display: none; }
   header.top .monogram { display: none; }
-  .week-pick { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 3px 10px !important; font-size: .8rem !important; white-space: nowrap; }
-  header.top .logout-btn { margin-left: 0; width: 42px; height: 42px; padding: 0; justify-content: center; font-size: 1.05rem; border-radius: 999px; gap: 0; overflow: hidden; flex: none; }
-  header.top .logout-btn > span { display: none !important; }
+  .week-pick { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; padding: 3px 9px !important; font-size: .7rem !important; white-space: nowrap; }
+  header.top .logout-btn { margin-left: 0; height: 36px; padding: 0 13px; justify-content: center; font-size: .82rem; font-weight: 700; border-radius: 999px; gap: 0; flex: none; white-space: nowrap; }
+  header.top .logout-btn .b-ic, header.top .logout-btn .ab-long { display: none !important; }
+  header.top .logout-btn .ab-short { display: inline !important; }
+  header.top .gear-btn { width: 36px; padding: 0; }
+  header.top .inner { align-items: flex-start; }
+  header.top .inner > .logout-btn { margin-top: 4px; }
   header.top .logout-btn.hidden { display: none; }
   header.top .gear-btn { margin-left: auto; }
 
