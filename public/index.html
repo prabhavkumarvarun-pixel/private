@@ -79,8 +79,7 @@
     <div class="view-tabs" id="viewTabs">
       <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
       <button data-view="order" class="active">📝 Add items</button>
-      <button data-view="saved">🧺 Saved list <span class="n saved-n hidden"></span></button>
-      <button data-view="history">📋 Sent <span class="n hist-n hidden"></span></button>
+      <button data-view="saved">🧺 Saved &amp; sent <span class="n saved-n hidden"></span></button>
     </div>
     <div id="status"></div>
 
@@ -690,10 +689,13 @@
 
   /** Switch between "New list" and "My sent lists". Each switch is a step the browser's Back button can undo. */
   function showView(v, { push = true } = {}) {
-    if (push && v !== view) history.pushState({ view: v }, '', location.pathname + (v === 'history' ? '#sent' : ''));
+    // Sent lists live under the saved list now: "history" opens the saved page at the sent lists.
+    const toSent = v === 'history';
+    if (toSent) v = 'saved';
+    if (push && v !== view) history.pushState({ view: v }, '', location.pathname);
     view = v;
     $('order').classList.toggle('hidden', v !== 'order');
-    $('history').classList.toggle('hidden', v !== 'history');
+    $('history').classList.toggle('hidden', v !== 'saved');
     $('about').classList.toggle('hidden', v !== 'about');
     $('saved').classList.toggle('hidden', v !== 'saved');
     placeSheet();
@@ -701,9 +703,10 @@
     mNav?.setActive(v);
     $('status').classList.toggle('hidden', v !== 'order'); // the sent-lists page already shows it
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-    if (v === 'history') { renderHistory(); loadMyLists(); }
+    if (v === 'saved') { renderHistory(); loadMyLists(); }
     if (v === 'about') renderAbout();
-    window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
+    if (toSent) setTimeout(() => ($('history').querySelector('.sl.open') || $('history')).scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    else window.scrollTo({ top: 0, behavior: push ? 'smooth' : 'auto' });
   }
 
   // ---------- about the app (the owner can change the text) ----------
@@ -745,7 +748,7 @@
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
     renderEditLast();
     renderStatus(); renderUsual();
-    if (view === 'history') renderHistory();
+    if (view === 'saved') renderHistory();
   }
   /** "Your usual items": what this restaurant orders most often, one tap to add. */
   function renderUsual() {
@@ -899,7 +902,7 @@
   // ---------- changing a list that was already sent ----------
   const editWindowText = () => { const m = config?.sentEditMinutes || 60; return m === 60 ? 'an hour' : m + ' minutes'; };
   // Keep the sent lists' "can be changed for…" up to date, and hide Edit when the hour is up.
-  setInterval(() => { if (view === 'history' && !editing) renderHistory(); }, 30000);
+  setInterval(() => { if (view === 'saved' && !editing) renderHistory(); }, 30000);
   // The owner ticks items as bought and checks the delivery: show that here within a minute.
   setInterval(() => { if (document.visibilityState === 'visible' && !editing && navigator.onLine) loadMyLists(); }, 60000);
   function startEdit(l) {
@@ -973,9 +976,8 @@
   /** Sent lists: one row per list, newest first; tap a row to open it. */
   function renderHistory() {
     const box = $('history');
-    const back = el('button', { className: 'chip', textContent: '← Back to the board', onclick: () => history.state?.view === 'history' ? history.back() : showView('order') });
-    const head = el('div', { className: 'hist-head' }, back, el('h2', { textContent: '📋 Sent lists' }),
-      el('p', { className: 'muted', textContent: 'Everything sent to the owner, newest first. Tap a list to open it.' }));
+    const head = el('div', { className: 'hist-head' }, el('h2', { textContent: '📋 Sent lists' }),
+      el('p', { className: 'muted', textContent: 'Every list sent to the owner, newest first, with who sent it and when. Tap one to open it.' }));
     if (!myLists.length) { box.replaceChildren(head, el('div', { className: 'card empty' }, el('div', { className: 'big', textContent: '📭' }), el('p', { textContent: 'Nothing has been sent yet.' }))); return; }
     const rows = myLists.map((l) => {
       // A sent list can be changed (or deleted) for an hour after sending, while its week is on.
@@ -1011,7 +1013,6 @@
       return row;
     });
     box.replaceChildren(head, el('div', { className: 'card sl-list' }, ...rows));
-    if (openList) box.querySelector('.sl.open')?.scrollIntoView({ block: 'nearest' });
   }
 
   // ---------- which week the list is for ----------
@@ -1201,7 +1202,7 @@
         if (c.version !== config.version && !editing && !pending.size && !noteDirty) { await flush(); location.reload(); return; }
       } catch {}
       refreshBoard();
-      if (view === 'history' && !editing) loadMyLists();
+      if (view === 'saved' && !editing) loadMyLists();
     };
     setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 15000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else flush(); });
@@ -1268,8 +1269,7 @@
     // Phones: the things done most often, in a bar at the bottom.
     mNav = appNav.bottomNav([
       { id: 'order', icon: 'home', label: 'Board', onClick: () => showView('order') },
-      { id: 'saved', icon: 'cart', label: 'Saved', onClick: () => showView('saved') },
-      { id: 'history', icon: 'list', label: 'Sent', onClick: () => showView('history') },
+      { id: 'saved', icon: 'cart', label: 'Saved & sent', onClick: () => showView('saved') },
       { id: 'more', icon: 'menu', label: 'More', onClick: openSide },
     ], 'Staff app', { label: 'Add items', onClick: () => $('searchSideBtn').click() });
     mNav.setActive(document.body.dataset.view || 'order');

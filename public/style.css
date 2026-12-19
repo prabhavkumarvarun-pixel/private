@@ -722,7 +722,7 @@ body:has(.adm) main { max-width: 1240px; }
   .layout > .sheet:not(.inline) { display: none; }
   body.editing .layout { grid-template-columns: 270px minmax(0, 1fr) 360px; max-width: 1400px; }
   body.editing .layout > .sheet:not(.inline) { display: flex; }
-  #saved .sheet.inline { max-width: 760px; }
+  #saved .sheet.inline, #saved + #history { max-width: 760px; }
 }
 .board-back { display: inline-block; margin: 0 0 8px; }
 
