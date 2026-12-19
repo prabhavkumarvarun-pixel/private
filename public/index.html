@@ -190,7 +190,15 @@
     [/spice|masala/, '🌶️'], [/dry|baking/, '🧂'], [/drink|beverage/, '🥤'], [/clean|dispos/, '🧽'], [/added by you|other/, '📝']];
   const emojiFor = (cat) => (EMOJI.find(([re]) => re.test(cat.toLowerCase())) || [, '📦'])[1];
   /** A colour for each category (the same every time), for its icon tile. */
-  const hueFor = (cat) => { let h = 0; for (const c of cat) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  // Each category gets its own colour: picked in inventory order from a set of soft, clearly different hues.
+  const CAT_HUES = [140, 30, 215, 280, 5, 175, 48, 330, 250, 95, 195, 15];
+  const hueFor = (cat) => {
+    if (hueFor.src !== catalog) { hueFor.src = catalog; hueFor.cats = [...new Set((catalog || []).map(it => it.category))]; }
+    const i = hueFor.cats.indexOf(cat);
+    if (i >= 0) return CAT_HUES[i % CAT_HUES.length];
+    let h = 0; for (const c of String(cat)) h = (h * 31 + c.charCodeAt(0)) % 997;
+    return CAT_HUES[h % CAT_HUES.length];
+  };
 
   function toast(msg) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -479,7 +487,7 @@
     const box = $('catalog');
     // On phones each category folds open and shut (one at a time), so the page stays short.
     // While searching, every match is shown.
-    box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat' + (q || openCats.has(cat) ? '' : ' collapsed'), id: slug(cat), dataset: { cat } },
+    box.replaceChildren(...[...groups].map(([cat, nodes]) => el('section', { className: 'cat' + (q || openCats.has(cat) ? '' : ' collapsed'), id: slug(cat), dataset: { cat }, style: `--hue:${hueFor(cat)}` },
       el('h2', {}, el('button', { className: 'cat-head', ariaExpanded: String(!!(q || openCats.has(cat))), onclick: () => toggleCat(cat) },
         el('span', { className: 'emoji', textContent: emojiFor(cat), style: `--hue:${hueFor(cat)}` }), el('span', { className: 'cat-name', textContent: cat }),
         el('small', { textContent: `${nodes.length}` }), el('span', { className: 'n hidden' }), el('span', { className: 'chev', ariaHidden: 'true', textContent: '›' }))),
@@ -488,7 +496,7 @@
     box.append(el('section', { className: 'cat' }, el('div', { className: 'grid' }, customTile())));
     // Categories: chips on phones, a list in the left panel on big screens
     const cats = [...groups.keys()];
-    $('chips').replaceChildren(...cats.map(cat => el('button', { dataset: { cat }, onclick: () => jumpTo(cat) },
+    $('chips').replaceChildren(...cats.map(cat => el('button', { className: 'cat-chip', dataset: { cat }, style: `--hue:${hueFor(cat)}`, onclick: () => jumpTo(cat) },
       `${emojiFor(cat)} ${cat}`, el('span', { className: 'n hidden' }))));
     $('sideCats').replaceChildren(...cats.map(cat => el('button', { className: 'side-btn', dataset: { cat }, onclick: () => { jumpTo(cat); closeSide(); } },
       emojiFor(cat) + ' ', el('span', { textContent: cat }), el('span', { className: 'n hidden' }))));

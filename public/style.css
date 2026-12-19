@@ -1063,3 +1063,18 @@ header.top .gear-btn { background: var(--t-blue-bg) !important; color: var(--t-b
 /* Staff: item rows and categories */
 .cat { background: linear-gradient(90deg, #fff 70%, #faf9ff); }
 .banner.ok { background: var(--t-green-bg); }
+
+/* ---- Colour-coded categories (each category has its own --hue) ---- */
+.cat[style*="--hue"] { background: linear-gradient(90deg, hsl(var(--hue) 75% 97%), #fff 75%); box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 62%); }
+.cat[style*="--hue"] .cat-head:hover { background: hsl(var(--hue) 70% 95%); }
+.cat-head .emoji { background: hsl(var(--hue, 20) 70% 92%) !important; box-shadow: none !important; }
+.cat[style*="--hue"] .cat-head small { color: hsl(var(--hue) 35% 38%); font-weight: 700; }
+.chips .cat-chip { background: hsl(var(--hue) 70% 94%); color: hsl(var(--hue) 40% 28%); border-color: transparent; }
+.chips .cat-chip.active { background: hsl(var(--hue) 45% 42%); color: #fff; border-color: transparent; }
+.bg-head { background: hsl(var(--hue) 70% 95%) !important; color: hsl(var(--hue) 40% 25%); }
+.bg-count { background: hsl(var(--hue) 45% 48%) !important; }
+.bgroup { box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 62%); }
+.b-chip { background: hsl(var(--hue) 70% 93%) !important; color: hsl(var(--hue) 40% 28%) !important; }
+.bi-qty b { color: hsl(var(--hue) 40% 32%); }
+.cat[style*="--hue"] .cat-head .n { background: hsl(var(--hue) 45% 45%); }
+.chips .cat-chip .n { background: hsl(var(--hue) 45% 45%); }
