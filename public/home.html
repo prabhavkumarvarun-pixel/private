@@ -12,6 +12,7 @@
 <meta name="description" content="Inventory management for restaurants and small businesses: your team records low stock from any phone, orders go out on order day, and the owner tracks suppliers, deliveries and spend.">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
+<script src="/theme.js"></script>
 </head>
 <body class="home">
 
@@ -20,6 +21,7 @@
   <div class="hnav-links">
     <a href="#how" class="hide-sm">How it works</a>
     <a href="#about" class="hide-sm">About</a>
+    <span id="themeSlot" class="theme-nav"></span>
     <a href="/admin" class="nav-admin" title="Admin console: register your business, shopping list, spend, items and settings">🛡️ <span>Admin</span></a>
     <span id="navUser"></span>
   </div>
@@ -166,6 +168,7 @@
 <script src="/fx.js"></script>
 <script src="/idle.js"></script>
 <script>
+document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };

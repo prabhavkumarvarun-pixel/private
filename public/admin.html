@@ -30,6 +30,7 @@
   @media (max-width: 600px) { .st-joined { display: none; } #accountsBox td, #accountsBox th { padding-left: 4px; padding-right: 4px; } }
   button.primary.danger-fill { background: #b42318; box-shadow: none; }
 </style>
+<script src="/theme.js"></script>
 </head>
 <body class="locked">
 <header class="top">
@@ -405,6 +406,10 @@
           <button type="button" class="shrink danger hidden" id="logoRemove">Remove</button>
         </div>
         <div class="brand-demo"><button class="primary shrink" type="button" tabindex="-1">Your buttons look like this</button></div>
+      </div>
+      <div class="card" id="themeCard">
+        <h2 style="margin-top:0">🌗 Light or dark</h2>
+        <p class="muted">Just for this device. Auto follows your phone or computer's setting.</p>
       </div>
       <div class="card">
         <h2 style="margin-top:0">About the app</h2>
@@ -1724,6 +1729,7 @@
     try { await saveBrand({ logo: await squareLogo(f) }); } catch (err) { toast(err.message); }
   });
   $('logoRemove').addEventListener('click', () => saveBrand({ logo: null }));
+  $('themeCard').append(theme.switch());
   async function loadAbout() {
     const { about: a = {} } = await (await fetch('/api/config')).json();
     $('abApp').value = a.app || ''; $('abContact').value = a.contact || '';

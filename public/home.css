@@ -433,14 +433,17 @@ body.locked { background: #eef0fb; }
 body.home { background: #f6f6fa; }
 
 /* Dark mode for the sign-in pages */
-@media (prefers-color-scheme: dark) {
-  .hero, body.locked, body.home { background: radial-gradient(70% 60% at 100% 0%, #262342 0%, transparent 60%), radial-gradient(60% 60% at 0% 100%, #33231c 0%, transparent 60%), #111217 !important; }
-  .hero::after { background-image: radial-gradient(circle at 1px 1px, #2a2d38 1px, transparent 0); }
-  .hero, .hero h1, .hnav:not(.solid) { color: #eceef4; --ink: #eceef4; }
-  .hnav.solid { background: rgba(17, 18, 23, .9); color: #eceef4; }
-  .lead, .picker2 > .muted { color: #a9aebb; }
-  .brand-ico, .hero-stats div, .peek-tile, .auth, .cta, .stats div, .step, .feature, section .card { background: #1a1c23 !important; color: #eceef4; border-color: #2b2e38 !important; }
-  .eyebrow, .hnav-links a.nav-admin { background: #262342 !important; color: #ad9ff5 !important; }
-  .hnav-links a.nav-cta, .cta-btn, .seg-pill { background: #6a5bd6 !important; }
-  .peek-tile small, .hero-stats span { color: #9ba1ae !important; }
-}
+/* dark: html[data-theme="dark"], set by /theme.js (Auto follows the device) */
+  html[data-theme="dark"] .hero, html[data-theme="dark"] body.locked, html[data-theme="dark"] body.home { background: radial-gradient(70% 60% at 100% 0%, #262342 0%, transparent 60%), radial-gradient(60% 60% at 0% 100%, #33231c 0%, transparent 60%), #111217 !important; }
+  html[data-theme="dark"] .hero::after { background-image: radial-gradient(circle at 1px 1px, #2a2d38 1px, transparent 0); }
+  html[data-theme="dark"] .hero, html[data-theme="dark"] .hero h1, html[data-theme="dark"] .hnav:not(.solid) { color: #eceef4; --ink: #eceef4; }
+  html[data-theme="dark"] .hnav.solid { background: rgba(17, 18, 23, .9); color: #eceef4; }
+  html[data-theme="dark"] .lead, html[data-theme="dark"] .picker2 > .muted { color: #a9aebb; }
+  html[data-theme="dark"] .brand-ico, html[data-theme="dark"] .hero-stats div, html[data-theme="dark"] .peek-tile, html[data-theme="dark"] .auth, html[data-theme="dark"] .cta, html[data-theme="dark"] .stats div, html[data-theme="dark"] .step, html[data-theme="dark"] .feature, html[data-theme="dark"] section .card { background: #1a1c23 !important; color: #eceef4; border-color: #2b2e38 !important; }
+  html[data-theme="dark"] .eyebrow, html[data-theme="dark"] .hnav-links a.nav-admin { background: #262342 !important; color: #ad9ff5 !important; }
+  html[data-theme="dark"] .hnav-links a.nav-cta, html[data-theme="dark"] .cta-btn, html[data-theme="dark"] .seg-pill { background: #6a5bd6 !important; }
+  html[data-theme="dark"] .peek-tile small, html[data-theme="dark"] .hero-stats span { color: #9ba1ae !important; }
+
+.theme-nav .theme-switch { background: rgba(255, 255, 255, .7); box-shadow: 0 2px 10px rgba(24, 26, 40, .06); }
+html[data-theme="dark"] .theme-nav .theme-switch { background: #1a1c23; }
+@media (max-width: 420px) { .theme-nav .theme-switch button { padding: 5px 7px; } }

@@ -142,8 +142,13 @@
   dialog .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
   @media (max-width: 600px) { main { padding: 12px; } }
   body:has(#gate:not(.hidden)) .m-dock { display: none; }
-  @media (prefers-color-scheme: dark) { .back a { background: #23262f !important; color: var(--ink) !important; } .mini-ico .mi-ico { background: #23262f !important; } .biz-head, .bizcard { background: #1a1c23 !important; } }
+  /* dark: html[data-theme="dark"], set by /theme.js (Auto follows the device) */
+  html[data-theme="dark"] .back a { background: #23262f !important; color: var(--ink) !important; }
+  html[data-theme="dark"] .mini-ico .mi-ico { background: #23262f !important; }
+  html[data-theme="dark"] .biz-head, html[data-theme="dark"] .bizcard { background: #1a1c23 !important; }
+
 </style>
+<script src="/theme.js"></script>
 </head>
 <body>
 <header class="top">
@@ -153,6 +158,7 @@
       <h1>Supply List platform</h1>
       <p id="headerLine">Every business and staff account</p>
     </div>
+    <span id="themeSlot" class="theme-head"></span>
     <button class="logout-btn hidden" id="signOutBtn" type="button" title="Sign out of the platform">🚪 <span>Sign out</span></button>
   </div>
 </header>
@@ -307,6 +313,7 @@
 <script src="/activity-text.js"></script>
 <script src="/appnav.js"></script>
 <script>
+document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null)); return e; };

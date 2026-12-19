@@ -10,6 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Order for next week</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/theme.js"></script>
 </head>
 <body class="staff" data-view="order">
 <header class="top">
@@ -70,6 +71,7 @@
       <a class="side-btn side-link" href="/admin" title="Owner's shopping list, spend, items and settings">🛡️ <span>Admin portal</span> <small aria-hidden="true">→</small></a>
       <a class="side-logout hidden" id="sideLogout" href="/?signout">🚪 <span>Log out</span></a>
     </nav>
+    <div class="side-sec side-theme" id="themeSlot"><p class="side-sub-h">Light or dark</p></div>
   </aside>
 
   <!-- Middle: items, or your sent lists -->
@@ -168,6 +170,7 @@
 
   // Which board: the only one, or (with several restaurants) from Okta groups, the address or the last choice.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
+  document.getElementById('themeSlot').append(theme.switch());
   { const b = appNav.savedBrand('staff'); if (b?.color) appNav.applyBrand({ color: b.color }); } // colour straight away, before loading
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
