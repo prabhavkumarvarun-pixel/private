@@ -852,13 +852,6 @@
     const first = (me || '').split(/\s+/)[0];
     const hi = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${first ? ', ' + first : ''} 👋`;
     const daysLeft = od ? (od.day - now.getDay() + 7) % 7 : null;
-    // This week, Sunday to Saturday: today on a white tile, order day ringed.
-    const sun = new Date(now); sun.setDate(now.getDate() - now.getDay());
-    const days = [...Array(7)].map((_, i) => {
-      const d = new Date(sun); d.setDate(sun.getDate() + i);
-      return { key: i, top: d.toLocaleDateString(undefined, { weekday: 'short' }), num: d.getDate(), state: i < now.getDay() ? 'past' : 'later',
-        current: !!od && od.day === i, title: od && od.day === i ? `Order day: ${DAYS[i]} at ${fmtTime(od.time)}` : '' };
-    });
     // The big card: what's on the board, and a ring filling up towards order day.
     const heroRing = appNav.ring({ color: '#7c6ee6', p: od ? Math.max(.04, 1 - daysLeft / 7) : Math.min(1, keys.length / 20), size: 'lg', center: '🧺',
       label: od ? `${daysLeft === 0 ? 'Order day is today' : daysLeft + ' days to order day'}` : `${keys.length} items on the board` });
@@ -877,7 +870,6 @@
       appNav.ring({ p, color, center: icon, size: 'sm' }));
     return el('div', { className: 'dash' },
       el('div', { className: 'dash-hi' }, el('b', { textContent: hi }), el('span', { className: 'muted', textContent: od ? ` · Order day ${DAYS[od.day]} ${fmtTime(od.time)}` : ' · Add things as they run low' })),
-      appNav.strip(days, now.getDay()),
       hero,
       el('div', { className: 'minis' },
         mini(mine, 'Added by you', '#e0736a', keys.length ? mine / keys.length : 0, '🙋', 'coral'),
