@@ -84,7 +84,29 @@
     .opt { padding: 12px; gap: 10px; }
     .opt .oi { width: 40px; height: 40px; font-size: 1.2rem; }
     .opt small { display: none; }
+    .biz-tbl { display: none; }
+    .biz-cards.biz-cards { display: grid; gap: 10px; }
   }
+  .biz-cards { display: none; }
+  .bc { background: #fff; border-radius: 22px; padding: 16px; box-shadow: 0 6px 24px rgba(24,26,40,.06); cursor: pointer; }
+  .bc-top { display: flex; gap: 12px; align-items: center; }
+  .bc-av { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-weight: 800; flex: none; }
+  .bc:nth-child(4n+1) .bc-av { background: var(--t-lav-bg, #f0edff); color: var(--t-lav, #7c6ee6); }
+  .bc:nth-child(4n+2) .bc-av { background: var(--t-peach-bg, #fff3e6); color: #c97a2b; }
+  .bc:nth-child(4n+3) .bc-av { background: var(--t-blue-bg, #eaf2ff); color: var(--t-blue, #4a7fd6); }
+  .bc:nth-child(4n+4) .bc-av { background: var(--t-green-bg, #e8f6ec); color: var(--t-green, #2f8a4c); }
+  .bc-name { flex: 1; min-width: 0; }
+  .bc-name b { display: block; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bc-name .code { font-size: .8rem; color: var(--muted); }
+  .bc-go { color: var(--muted); font-size: 1.3rem; }
+  .bc-owner { margin: 10px 0 0; font-size: .88rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bc-owner a { color: inherit; }
+  .bc-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .bc-nums div { background: var(--soft, #f2f3f7); border-radius: 14px; padding: 8px 10px; }
+  .bc-nums b { display: block; font-size: 1.1rem; }
+  .bc-nums span { font-size: .76rem; color: var(--muted); }
+  .bc-foot { margin-top: 10px; font-size: .8rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .bc-empty { text-align: center; color: var(--muted); padding: 24px; }
   .panel-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
   .panel-head h3 { margin: 0; font-size: 1.1rem; }
   .owner-box { display: flex; gap: 14px; align-items: center; }
@@ -198,7 +220,8 @@
         <div class="search-wrap"><input type="search" id="bizSearch" placeholder="Search business, ID, owner or email" aria-label="Search businesses"></div>
         <button id="bizCsv" type="button">⬇ Download CSV</button>
       </div>
-      <div class="card tbl"><table>
+      <div class="biz-cards" id="bizCards"></div>
+      <div class="card tbl biz-tbl"><table>
         <thead><tr><th>Business</th><th>Business ID</th><th>Owner</th><th>Registered</th><th class="n">Staff</th><th class="n">Items</th><th class="n">Lists</th><th>Last active</th><th></th></tr></thead>
         <tbody id="bizBody"></tbody>
       </table></div>
@@ -328,6 +351,19 @@
       el('td', { textContent: ago(b.lastActivityAt || b.owner?.lastLoginAt) }),
       el('td', { className: 'n' }, el('button', { type: 'button', className: 'open-btn', textContent: 'Open →', onclick: () => openBiz(b.code) })),
     )) : [el('tr', {}, el('td', { colSpan: 9, className: 'empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' }))]));
+    const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+    const num = (n, l) => el('div', {}, el('b', { textContent: n ?? 0 }), el('span', { textContent: l }));
+    $('bizCards').replaceChildren(...(list.length ? list.map((b) => el('div', { className: 'bc', role: 'button', tabIndex: 0, title: `Open ${b.name}`,
+        onclick: (e) => { if (!e.target.closest('a')) openBiz(b.code); }, onkeydown: (e) => { if (e.key === 'Enter') openBiz(b.code); } },
+      el('div', { className: 'bc-top' },
+        el('div', { className: 'bc-av', textContent: initials(b.name) }),
+        el('div', { className: 'bc-name' }, el('b', { textContent: b.name }), el('span', { className: 'code', textContent: b.code || '–' }),
+          b.closed ? el('span', { className: 'tag bad', textContent: 'closed' }) : null),
+        el('span', { className: 'bc-go', textContent: '›' })),
+      b.owner ? el('p', { className: 'bc-owner' }, `${b.owner.name} · `, el('a', { href: 'mailto:' + b.owner.email, textContent: b.owner.email })) : null,
+      el('div', { className: 'bc-nums' }, num(b.staff, 'staff'), num(b.items, 'items'), num(b.lists, 'lists')),
+      el('div', { className: 'bc-foot' }, el('span', { textContent: 'Joined ' + fmtDate(b.createdAt) }), el('span', { textContent: (b.lastActivityAt || b.owner?.lastLoginAt) ? 'Active ' + ago(b.lastActivityAt || b.owner?.lastLoginAt) : 'No activity yet' })),
+    )) : [el('div', { className: 'bc bc-empty', textContent: q ? 'No business matches that search.' : 'No businesses have registered yet.' })]));
   }
   function renderStaffBizOptions() {
     const sel = $('staffBiz'), keep = sel.value;
