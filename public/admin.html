@@ -630,7 +630,12 @@
       }
       $('login').classList.add('hidden'); document.body.classList.remove('locked'); $('app').classList.remove('hidden'); $('logoutBtn').classList.remove('hidden'); $('staffAppBtn').classList.remove('hidden'); $('gearBtn')?.classList.remove('hidden');
       $('app').classList.remove('enter'); void $('app').offsetWidth; $('app').classList.add('enter');
-      $('headerLine').replaceChildren(el('span', { className: 'hl-desk' }, 'Admin console'), el('span', { className: 'hl-desk' }, r.owner || business ? ' · ' : ''), `${r.owner ? r.owner.name : ''}${r.owner && business ? ' · ' : ''}${business ? 'Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []), el('span', { className: 'hl-desk' }, ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' })));
+      // Computers: the full line. Phones: just the business ID in a small pill (tap to copy).
+      const idPill = business ? el('button', { type: 'button', className: 'id-pill', title: 'Copy the business ID', textContent: 'ID ' + business.code,
+        onclick: async () => { try { await navigator.clipboard.writeText(business.code); toast('Business ID copied'); } catch { toast(business.code); } } }) : null;
+      $('headerLine').replaceChildren(el('span', { className: 'hl-desk' }, 'Admin console', r.owner || business ? ' · ' : '',
+        `${r.owner ? r.owner.name : ''}${r.owner && business ? ' · ' : ''}${business ? 'Business ID ' : ''}`, ...(business ? [el('b', { textContent: business.code })] : []),
+        ' · ', el('a', { href: '/board', textContent: 'Open the staff app', style: 'color:inherit' })), idPill);
       // On phones the business's name is the title.
       if (business) { bizName = business.name; document.querySelector('header.top h1').textContent = business.name; }
       $('storageWarn').classList.toggle('hidden', !r.storageNotPermanent);
@@ -760,21 +765,21 @@
         if (q.note) who.append(el('i', { textContent: ` “${q.note}”` }));
       });
       tbody.append(el('tr', { className: r.purchased ? 'done' : '' },
-        el('td', { style: 'width:34px' }, cb),
+        el('td', { className: 'ck', style: 'width:34px' }, cb),
         el('td', { className: 'itemname', textContent: r.name }),
         el('td', { className: 'qty' }, fmtQty(r.total), unusualChip(r)),
-        ...(split ? summary.restaurants.map(x => el('td', { style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
+        ...(split ? summary.restaurants.map(x => el('td', { className: 'per-rest', style: 'white-space:nowrap' }, r.byRestaurant[x.id] ? badge(x.id, fmtQty(r.byRestaurant[x.id])) : el('span', { className: 'muted', textContent: '–' }))) : []),
         el('td', { className: 'price-cell' }, moneyInput(r.price, `Price of one ${r.name}`, async (price) => {
           await api('/api/admin/price', { method: 'POST', body: JSON.stringify({ restaurant: view, week: summary.week, key: r.key, price }) });
           toast(price == null ? 'Price removed' : `${pre(r)}${fmtMoney(price)} each`); await loadSummary();
         }), el('small', { className: 'muted', textContent: 'each' })),
-        el('td', { className: 'qty', textContent: fmtMoney(r.cost) }),
-        el('td', {}, who)));
+        el('td', { className: 'qty cost', textContent: fmtMoney(r.cost) }),
+        el('td', { className: 'asked' }, who)));
     }
     const head = ['✓', 'Item', split ? 'Total' : 'Quantity', ...(split ? summary.restaurants.map(x => x.name) : []), 'Price', 'Cost', 'Asked by'];
     const foot = el('tfoot', {}, el('tr', {}, el('td', { colSpan: cols - 2, style: 'text-align:right;font-weight:700', textContent: 'Estimated total' }),
       el('td', { className: 'qty', textContent: fmtMoney(summary.estimated) }), el('td', { className: 'muted', textContent: summary.unpriced ? `${summary.unpriced} item${summary.unpriced === 1 ? '' : 's'} without a price yet` : '' })));
-    box.replaceChildren(el('div', { className: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...head.map(h => {
+    box.replaceChildren(el('div', { className: 'table-scroll' }, el('table', { className: 'shop-tbl' }, el('thead', {}, el('tr', {}, ...head.map(h => {
       const x = summary.restaurants.find(rr => rr.name === h && split);
       return el('th', {}, x ? badge(x.id) : h);
     }))), tbody, foot)));
@@ -1046,11 +1051,11 @@
       const sup = el('select', { ariaLabel: 'Supplier of ' + it.name }, el('option', { value: '', textContent: '–' }), ...suppliers.map(x => el('option', { value: x.id, textContent: x.name })));
       sup.value = it.supplierId && supName(it.supplierId) ? it.supplierId : '';
       sup.addEventListener('change', () => save({ supplierId: sup.value || null }, () => { sup.value = it.supplierId || ''; }).then(loadSuppliers));
-      tbody.append(el('tr', { className: 'cat-item', style: `--hue:${catHue(it.category)}` }, el('td', {}, field('name')), el('td', {}, field('category')), el('td', { style: 'width:100px' }, price), el('td', { style: 'min-width:120px' }, sup), ...ticks, el('td', { style: 'width:90px' }, rm)));
+      tbody.append(el('tr', { className: 'cat-item', style: `--hue:${catHue(it.category)}` }, el('td', { className: 'i-name' }, field('name')), el('td', { className: 'i-cat' }, field('category')), el('td', { className: 'i-price', style: 'width:100px' }, price), el('td', { className: 'i-sup', style: 'min-width:120px' }, sup), ...ticks, el('td', { className: 'i-rm', style: 'width:90px' }, rm)));
     }
     const counts = restaurants.map(r => `${pre(r)}${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: single() ? `${items.length} item${items.length === 1 ? '' : 's'}. Changes save automatically.` : `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }), el('th', { textContent: 'Supplier' }),
+      el('table', { className: 'items-tbl' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }), el('th', { textContent: 'Supplier' }),
         ...(single() ? [] : restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' }))), el('th'))), tbody));
   }
 

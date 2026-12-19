@@ -1090,3 +1090,52 @@ tr.cat.sup.cat-col .sup-head > span:first-child { text-transform: none; letter-s
 tr.cat.sup .cat-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 8px; background: #fff; font-size: .9rem; vertical-align: middle; }
 tr.cat.sup.cat-col .sup-head .muted { color: hsl(var(--hue) 30% 40%) !important; }
 tr.cat.sup.sup-none td { background: #f4f4f6 !important; box-shadow: inset 4px 0 0 #c9cad1; }
+
+/* ---- Admin lists as cards on phones ---- */
+@media (max-width: 699px) {
+  table.shop-tbl, table.items-tbl { display: block; width: 100%; min-width: 0 !important; border: 0; }
+  table.shop-tbl thead, table.items-tbl thead { display: none; }
+  table.shop-tbl tbody, table.items-tbl tbody, table.shop-tbl tfoot { display: block; }
+  table.shop-tbl tr.cat, table.items-tbl tr.cat { display: block; margin: 14px 0 8px; }
+  table.shop-tbl tr.cat td, table.items-tbl tr.cat td { display: block; border-radius: 14px; padding: 9px 12px; }
+
+  /* Shopping list: tick | name, quantity | who asked | price, cost */
+  table.shop-tbl tbody tr:not(.cat) { display: grid; grid-template-columns: 34px 1fr auto; grid-template-areas: "ck name qty" "ck asked asked" "ck price cost";
+    gap: 4px 10px; align-items: center; margin: 0 0 8px; padding: 12px 14px; background: #fff; border-radius: 18px; box-shadow: 0 4px 16px rgba(24, 26, 40, .06); }
+  table.shop-tbl tbody tr:not(.cat) td { display: block; padding: 0; border: 0; background: none; width: auto !important; }
+  table.shop-tbl td.ck { grid-area: ck; align-self: start; padding-top: 2px; }
+  table.shop-tbl td.itemname { grid-area: name; font-weight: 700; font-size: 1rem; }
+  table.shop-tbl td.qty:not(.cost) { grid-area: qty; font-size: 1.05rem; font-weight: 800; text-align: right; }
+  table.shop-tbl td.asked { grid-area: asked; font-size: .8rem; color: var(--muted); }
+  table.shop-tbl td.asked .who { margin: 0; }
+  table.shop-tbl td.price-cell { grid-area: price; display: flex !important; align-items: center; gap: 4px; }
+  table.shop-tbl td.price-cell input { width: 96px; padding: 6px 10px; }
+  table.shop-tbl td.cost { grid-area: cost; text-align: right; font-weight: 700; color: var(--muted); }
+  table.shop-tbl td.per-rest { display: none !important; }
+  table.shop-tbl tr.done { opacity: .6; }
+  table.shop-tbl tfoot tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 12px 4px 0; }
+  table.shop-tbl tfoot td { display: block; padding: 0; border: 0; text-align: left !important; }
+  table.shop-tbl tfoot td:last-child { flex-basis: 100%; font-size: .8rem; }
+  #listBox .table-scroll { overflow: visible; }
+
+  /* Manage items: name | category, price | supplier, remove */
+  table.items-tbl tbody tr:not(.cat) { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "name name" "cat price" "sup rm";
+    gap: 8px; margin: 0 0 8px; padding: 12px; background: #fff; border-radius: 18px; box-shadow: 0 4px 16px rgba(24, 26, 40, .06); }
+  table.items-tbl tbody tr:not(.cat) td { display: block; padding: 0; border: 0; width: auto !important; min-width: 0 !important; box-shadow: none !important; }
+  table.items-tbl td.i-name { grid-area: name; } table.items-tbl td.i-name input { font-weight: 700; }
+  table.items-tbl td.i-cat { grid-area: cat; } table.items-tbl td.i-price { grid-area: price; }
+  table.items-tbl td.i-sup { grid-area: sup; } table.items-tbl td.i-rm { grid-area: rm; text-align: right; }
+  table.items-tbl td input, table.items-tbl td select { width: 100%; }
+  table.items-tbl tr.cat-item { box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 70%), 0 4px 16px rgba(24, 26, 40, .06) !important; }
+}
+
+/* Admin header: the business ID pill (phones only) */
+.id-pill { display: none; }
+@media (max-width: 699px) {
+  #headerLine .hl-desk { display: none; }
+  .id-pill { display: inline-block; margin: 2px 0 0; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--t-blue-bg, #eaf2ff) !important; color: #2f4f9a !important;
+    font: 700 .72rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; box-shadow: none !important; cursor: pointer; }
+  .card:has(> #listBox), .card:has(> #itemsBox) { background: transparent !important; box-shadow: none !important; border: 0 !important; }
+  .card:has(> #itemsBox) { padding: 0; }
+  .card:has(> #listBox) { padding: 0; }
+}
