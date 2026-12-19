@@ -1330,8 +1330,7 @@
   const goTab = (t) => document.querySelector(`#mainTabs [data-tab="${t}"]`)?.click();
   const groupOf = (t) => M_GROUPS.find((g) => g.tabs.some(([id]) => id === t)) || M_GROUPS[0];
   const lastIn = {};
-  const mNav = appNav.bottomNav(M_GROUPS.filter((g) => !g.hidden).map((g) => ({ id: g.id, icon: g.icon, label: g.label, onClick: () => goTab(lastIn[g.id] || g.tabs[0][0]) })), 'Admin sections',
-    { label: 'Add items to the inventory', onClick: () => goTab('inventory') });
+  const mNav = appNav.bottomNav(M_GROUPS.filter((g) => !g.hidden).map((g) => ({ id: g.id, icon: g.icon, label: g.label, onClick: () => goTab(lastIn[g.id] || g.tabs[0][0]) })), 'Admin sections');
   // Settings: a round button in the header.
   const gear = el('button', { type: 'button', className: 'logout-btn gear-btn hidden', id: 'gearBtn', title: 'Settings', 'aria-label': 'Settings' });
   gear.innerHTML = appNav.icon('gear');
