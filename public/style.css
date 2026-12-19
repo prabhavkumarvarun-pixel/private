@@ -695,6 +695,8 @@ body:has(.adm) main { max-width: 1240px; }
 .st-chip.short { background: #fff1d6; color: #8a5a00; }
 .st-chip.missing { background: #fde2e0; color: #b3261e; }
 .sl-items td.st { text-align: right; width: 1%; padding-left: 8px; }
+.sl-group { margin-bottom: 8px; }
+.sl-group .sl-items { border-radius: 0; }
 .sl-prog, .sent-prog { font-size: .8rem; font-weight: 700; }
 .sl-head .sl-prog { grid-column: 1 / -1; margin-top: -4px; }
 .sl-items small.st-note { color: #b3261e; font-weight: 600; }

@@ -973,6 +973,13 @@
     document.body.append(t); setTimeout(() => t.remove(), 8000);
   }
 
+  /** A sent list's items by category, in the same order as the catalog. */
+  function sentGroups(items) {
+    const order = new Map(); catalog.forEach((it, i) => { if (!order.has(it.category)) order.set(it.category, i); });
+    const groups = new Map();
+    for (const it of items) { const c = it.category || catalog.find(x => x.id === it.itemId)?.category || 'Other'; (groups.get(c) || groups.set(c, []).get(c)).push(it); }
+    return [...groups].sort((a, b) => (order.get(a[0]) ?? 1e9) - (order.get(b[0]) ?? 1e9));
+  }
   /** Sent lists: one row per list, newest first; tap a row to open it. */
   function renderHistory() {
     const box = $('history');
@@ -997,11 +1004,13 @@
       if (open) {
         row.append(el('div', { className: 'sl-body' },
           l.editedBy ? el('p', { className: 'muted', style: 'margin:0 0 8px;font-size:.85rem', textContent: `✏️ Changed by ${l.editedBy}, ${fmtWhen(l.updatedAt)}` }) : null,
-          el('table', { className: 'sl-items' }, el('tbody', {}, ...l.items.map(it => el('tr', {},
-            el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null,
-              l.status?.[statusKey(it)]?.s === 'missing' ? el('small', { className: 'st-note', textContent: '↪ Added to the next order' }) : null),
-            el('td', { className: 'q', textContent: fmtQty(it.qty) }),
-            el('td', { className: 'st' }, statusChip(l, it)))))),
+          ...sentGroups(l.items).map(([c, its]) => el('section', { className: 'bgroup sl-group', style: `--hue:${hueFor(c)}` },
+            el('div', { className: 'bg-head' }, el('span', { className: 'bg-emoji', textContent: emojiFor(c) }), el('span', { className: 'bg-name', textContent: c }), el('span', { className: 'bg-count', textContent: its.length })),
+            el('table', { className: 'sl-items' }, el('tbody', {}, ...its.map(it => el('tr', {},
+              el('td', {}, it.name, it.note ? el('small', { textContent: it.note }) : null,
+                l.status?.[statusKey(it)]?.s === 'missing' ? el('small', { className: 'st-note', textContent: '↪ Added to the next order' }) : null),
+              el('td', { className: 'q', textContent: fmtQty(it.qty) + (it.unit ? ' ' + it.unit : '') }),
+              el('td', { className: 'st' }, statusChip(l, it)))))))),
           l.note ? el('p', { className: 'muted', textContent: '📝 ' + l.note }) : null,
           el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:10px' },
             editable ? el('button', { className: 'primary shrink', textContent: '✏️ Edit / add more', onclick: () => startEdit(l) }) : el('span', { className: 'muted shrink', textContent: lockText }),
