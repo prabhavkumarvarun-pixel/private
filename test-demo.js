@@ -37,7 +37,12 @@ const owners = require('./owners');
     assert.ok(items.length >= 15 && items.some((i) => i.name === 'Basmati rice'), 'it starts with sample items');
     // What can be tried:
     assert.ok((await call('/api/admin/items', { method: 'POST', cookie: oc, body: { name: 'Ghee', category: 'Dairy' } })).status < 300);
-    assert.ok((await call('/api/admin/suppliers', { method: 'POST', cookie: oc, body: { name: 'Demo Farms' } })).status < 300);
+    const sup = (await call('/api/admin/suppliers', { method: 'POST', cookie: oc, body: { name: 'Demo Farms' } })).body.supplier;
+    assert.ok(sup?.id, 'supplier added');
+    // With only one business on the server, the supplier still belongs to it: listed, and items can use it.
+    assert.ok((await call('/api/admin/suppliers', { cookie: oc })).body.suppliers.some((x) => x.id === sup.id), 'supplier is listed');
+    r = await call('/api/admin/items/' + items[0].id, { method: 'PUT', cookie: oc, body: { supplierId: sup.id } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.strictEqual((await call('/api/admin/accounts', { cookie: oc })).status, 200, 'staff accounts can be seen');
     // What is locked:
     for (const [p, method, body] of [

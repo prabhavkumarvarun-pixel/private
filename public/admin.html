@@ -800,8 +800,10 @@
     const wa = sup && n ? el('button', { className: 'shrink sup-wa', textContent: sup.whatsapp ? `💬 Send to ${sup.name}` : '💬 WhatsApp', title: sup.whatsapp ? '' : 'Add their WhatsApp number under Suppliers to send it straight to them',
       onclick: () => window.open(`https://wa.me/${sup.whatsapp || ''}?text=` + encodeURIComponent(supplierText(sid)), '_blank', 'noopener') }) : null;
     const copy = n ? el('button', { className: 'shrink', textContent: '📋 Copy', onclick: async () => { try { await navigator.clipboard.writeText(supplierText(sid)); toast('Copied'); } catch { toast('Could not copy'); } } }) : null;
-    return el('tr', { className: 'cat sup' }, el('td', { colSpan: cols }, el('div', { className: 'sup-head' },
-      el('span', { textContent: sup ? '🚚 ' + sup.name : '❔ No supplier yet' }), el('span', { className: 'muted', style: 'font-weight:400', textContent: `${n} to buy` }),
+    // Each supplier has its own colour (in the order they were added); "no supplier" stays grey.
+    const i = suppliers.indexOf(sup);
+    return el('tr', { className: 'cat sup' + (sup ? ' cat-col' : ' sup-none'), style: sup ? `--hue:${appNav.hueAt(i + 3)}` : '' }, el('td', { colSpan: cols }, el('div', { className: 'sup-head' },
+      el('span', {}, el('span', { className: 'cat-ic', textContent: sup ? '🚚' : '❔' }), sup ? sup.name : 'No supplier yet'), el('span', { className: 'muted', style: 'font-weight:400', textContent: `${n} to buy` }),
       el('span', { style: 'flex:1' }), copy, wa)));
   }
   /** "⚠️ usually 2" when a restaurant asked for far more than usual. */

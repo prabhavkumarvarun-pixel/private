@@ -146,5 +146,8 @@
     return CAT_HUES[h % CAT_HUES.length];
   }
 
-  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji };
+  /** The n-th colour of the same set (used for suppliers). */
+  const hueAt = (n) => CAT_HUES[((n % CAT_HUES.length) + CAT_HUES.length) % CAT_HUES.length];
+
+  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji, hueAt };
 })();

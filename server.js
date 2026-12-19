@@ -1493,7 +1493,7 @@ async function api(req, res, url) {
       if (website === null) return fail(res, 400, 'That website address does not look right, e.g. www.example.com');
       if (!name) return fail(res, 400, 'Supplier name is required');
       if (ours.some((x) => sameName(x.name, name))) return fail(res, 409, 'That supplier is already on the list');
-      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website, ...(!coversAll && { businessIds: [...scope] }) };
+      const sup = { id: newId(), name, whatsapp: cleanPhone(body.whatsapp), note: cleanStr(body.note, 200), website, ...((owner || !coversAll) && { businessIds: [...scope] }) };
       db.suppliers.push(sup);
       for (const r of scope) logActivity(r, actor, 'supplier', { what: 'added', name });
       save();
@@ -1630,7 +1630,7 @@ async function api(req, res, url) {
       if (supName) {
         let sup = ours().find((x) => sameName(x.name, supName));
         if (!sup) {
-          sup = { id: newId(), name: supName, whatsapp: '', note: '', website: '', ...(!coversAll && { businessIds: [...scope] }) };
+          sup = { id: newId(), name: supName, whatsapp: '', note: '', website: '', ...((owner || !coversAll) && { businessIds: [...scope] }) };
           db.suppliers.push(sup); suppliersAdded++;
         }
         supplierId = sup.id;

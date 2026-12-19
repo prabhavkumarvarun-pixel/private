@@ -1086,3 +1086,7 @@ tr.cat-item td:first-child { box-shadow: inset 4px 0 0 hsl(var(--hue) 55% 72%); 
 .cat-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 8px; background: hsl(var(--hue) 70% 92%); font-size: .85rem; vertical-align: middle; }
 .rep-bar.cat-bar { background: hsl(var(--hue) 60% 94%); }
 .rep-bar.cat-bar i { background: linear-gradient(90deg, hsl(var(--hue) 55% 55%), hsl(var(--hue) 60% 70%)); }
+tr.cat.sup.cat-col .sup-head > span:first-child { text-transform: none; letter-spacing: 0; font-size: .95rem; }
+tr.cat.sup .cat-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 8px; background: #fff; font-size: .9rem; vertical-align: middle; }
+tr.cat.sup.cat-col .sup-head .muted { color: hsl(var(--hue) 30% 40%) !important; }
+tr.cat.sup.sup-none td { background: #f4f4f6 !important; box-shadow: inset 4px 0 0 #c9cad1; }
