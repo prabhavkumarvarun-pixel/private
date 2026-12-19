@@ -1178,3 +1178,106 @@ tr.cat.sup.sup-none td { background: #f4f4f6 !important; box-shadow: inset 4px 0
 @media (prefers-reduced-motion: reduce) { .es-ico, .empty .big { animation: none; } }
 .empty .empty-t { display: block; color: var(--ink); font-size: 1.05rem; margin: 4px 0 2px; }
 .empty p { max-width: 340px; margin: 4px auto 8px; line-height: 1.45; }
+
+/* ---- Business brand: accent colour and logo ---- */
+.brand-logo { width: 1.15em; height: 1.15em; border-radius: .3em; object-fit: cover; vertical-align: -.16em; margin-right: .3em; box-shadow: 0 2px 8px rgba(0, 0, 0, .12); background: #fff; }
+html[data-brand] body:not(.home) { background-image: radial-gradient(90% 50% at 100% 0%, color-mix(in srgb, var(--brand-accent) 14%, transparent), transparent 70%); background-attachment: fixed; }
+html[data-brand] button.primary, html[data-brand] a.primary { box-shadow: 0 6px 18px color-mix(in srgb, var(--brand-accent) 35%, transparent) !important; }
+html[data-brand] .m-nav-btn.on { background: color-mix(in srgb, var(--brand-accent) 12%, #fff) !important; color: var(--brand-accent) !important; }
+html[data-brand] .view-tabs button.active, html[data-brand] .m-tabs button.on { color: var(--brand-accent) !important; }
+/* Brand settings in the admin console */
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 4px; }
+.swatch { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 3px solid #fff !important; box-shadow: 0 0 0 1px var(--line), 0 4px 12px rgba(0, 0, 0, .1) !important; cursor: pointer; transition: transform .15s; }
+.swatch:hover { transform: scale(1.08); }
+.swatch.on { box-shadow: 0 0 0 3px var(--ink), 0 4px 12px rgba(0, 0, 0, .15) !important; }
+.logo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.logo-prev { width: 56px; height: 56px; border-radius: 16px; background: var(--soft) center/cover no-repeat; display: grid; place-items: center; font-size: 1.4rem; color: var(--muted); }
+.brand-demo { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+label.btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 999px; background: var(--soft); font-weight: 600; font-size: .92rem; }
+label.btn:hover { background: #e8e9f0; }
+
+/* =====================================================================
+   Dark mode: follows the phone or computer's own setting.
+   ===================================================================== */
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark;
+    --ink: #eceef4; --muted: #9ba1ae; --line: #2b2e38; --soft: #23262f; --card: #1a1c23; --bg: #111217; --brand-soft: #262938;
+    --accent: #6a5bd6; --accent-soft: #262938;
+    --t-blue-bg: #1c2740; --t-green-bg: #18301f; --t-peach-bg: #33261a; --t-coral-bg: #3a1f1d; --t-lav-bg: #262342; --t-teal-bg: #15302d;
+    --t-blue: #8fb0f2; --t-green: #7fd19a; --t-peach: #f0b67c; --t-coral: #f29a92; --t-lav: #ad9ff5; --t-teal: #6fd3c4; }
+  html, body { background: #111217 !important; color: var(--ink); }
+  body:not(.home) { background-image: radial-gradient(90% 50% at 100% 0%, rgba(106, 91, 214, .16), transparent 70%), radial-gradient(70% 50% at 0% 100%, rgba(224, 115, 106, .08), transparent 70%) !important; background-attachment: fixed !important; }
+  html[data-brand] body:not(.home) { background-image: radial-gradient(90% 50% at 100% 0%, color-mix(in srgb, var(--brand-accent) 22%, transparent), transparent 70%) !important; }
+
+  /* surfaces */
+  .card, .dcard, .mini, .cat, .tile, .bc, .sheet, .side, .side-head, .side-sec, .adm-nav, .adm-head, .opt, .bgroup, .bitem, .dl-row, .line, .sl, .sl-items, .stat,
+  dialog, .toast, .cbox, .u-chip, .wc-alert, .strip-day.sel, .strip-refresh, .tile.custom, .sheet .foot, .banner.order-day, .pick button.on, .b-mode button.on,
+  table.shop-tbl tbody tr:not(.cat), table.items-tbl tbody tr:not(.cat), .empty-state, .logo-prev { background: var(--card) !important; color: var(--ink); border-color: var(--line) !important; }
+  .card, .dcard, .mini, .bc, .tile, .cat { box-shadow: 0 6px 24px rgba(0, 0, 0, .35) !important; }
+  .dcard { background: linear-gradient(135deg, #1d1f27 40%, #262342) !important; }
+  .mini.t-coral { background: linear-gradient(180deg, #1a1c23 45%, #3a1f1d) !important; }
+  .mini.t-peach { background: linear-gradient(180deg, #1a1c23 45%, #33261a) !important; }
+  .mini.t-blue { background: linear-gradient(180deg, #1a1c23 45%, #1c2740) !important; }
+  .mini.mini-ico.t-green, .minis-4 .mini.t-green { background: linear-gradient(180deg, #1a1c23 45%, #18301f) !important; }
+  .ring-trk { stroke: rgba(255, 255, 255, .08) !important; }
+
+  /* text */
+  h1, h2, h3, b, strong, label, .hero-n, .mini-n, .itemname, .t-name, .cat-name, .bc-name b { color: var(--ink); }
+  .muted, small, .hero-lbl, .mini-lbl, .sub, .hint { color: var(--muted) !important; }
+  a { color: #b4a9ff; }
+
+  /* controls */
+  input, select, textarea, input:focus, select:focus, textarea:focus { background: #23262f !important; color: var(--ink) !important; border-color: #2f3340 !important; }
+  input::placeholder, textarea::placeholder { color: #6c7280; }
+  button, button.chip, .logout-btn, .logout-btn:hover:not(:disabled), label.btn { background: #23262f; color: var(--ink); border-color: #2f3340; }
+  button.primary, a.primary, .primary.big { color: #fff !important; }
+  .view-tabs, .m-tabs, .tabs, .seg { background: #1a1c23 !important; }
+  .view-tabs button[data-view].active, .m-tabs button.on, .tabs button.on, .tabs button.active { background: #2a2d38 !important; }
+  .m-nav { background: rgba(26, 28, 35, .82) !important; border-color: rgba(255, 255, 255, .06) !important; box-shadow: 0 10px 30px rgba(0, 0, 0, .5) !important; }
+  .m-nav-btn { color: #9ba1ae; }
+  .soft-chip { filter: saturate(.9); }
+  header.top .admin-btn, #staffAppBtn { background: var(--t-lav-bg) !important; color: var(--t-lav) !important; }
+  header.top #logoutBtn { background: var(--t-coral-bg) !important; color: var(--t-coral) !important; }
+  header.top .gear-btn, .week-pick, .id-pill { background: var(--t-blue-bg) !important; color: var(--t-blue) !important; }
+
+  /* category and supplier colours, deep versions */
+  .cat[style*="--hue"] { background: linear-gradient(90deg, hsl(var(--hue) 35% 17%), #1a1c23 75%) !important; }
+  .cat[style*="--hue"] .tile:not(.custom) { background: hsl(var(--hue) 25% 15%) !important; border-color: hsl(var(--hue) 25% 22%) !important; }
+  .cat[style*="--hue"] .tile.on { background: hsl(var(--hue) 35% 22%) !important; }
+  .cat[style*="--hue"] .tile .add { background: hsl(var(--hue) 35% 24%) !important; color: hsl(var(--hue) 60% 80%) !important; }
+  .cat-head .emoji, .cat-dot { background: hsl(var(--hue, 230) 30% 24%) !important; }
+  .cat[style*="--hue"] .cat-head small { color: hsl(var(--hue) 50% 72%); }
+  .bg-head, .mini-cat, tr.cat.cat-col td { background: hsl(var(--hue) 30% 18%) !important; color: hsl(var(--hue) 55% 80%) !important; }
+  .chips .cat-chip, .b-chip { background: hsl(var(--hue) 30% 20%) !important; color: hsl(var(--hue) 55% 80%) !important; }
+  .mini-cat > span, tr.cat .cat-ic { background: #23262f !important; }
+  tr.cat td, tr.cat.sup.sup-none td { background: #1f2129 !important; color: var(--muted) !important; }
+  .rep-bar.cat-bar { background: hsl(var(--hue) 25% 18%); }
+
+  /* tables */
+  th { color: var(--muted); } td, th { border-color: var(--line) !important; }
+  tr.done td { opacity: .6; }
+
+  /* status and warnings */
+  .sent-note { background: #18301f !important; color: #8fdcaa !important; }
+  .saved-when, .warn, #demoWarn, .demo-warn { background: #33291a !important; color: #f0cd8a !important; }
+
+  /* loading placeholders and empty screens */
+  .skel { background: linear-gradient(90deg, #1f2129 0%, #2a2d37 40%, #1f2129 80%); background-size: 300% 100%; }
+  .es-ico, .empty .big { background: radial-gradient(circle at 30% 25%, #2d2f3a, #262342 70%); box-shadow: 0 10px 26px -12px rgba(0, 0, 0, .6); }
+  .cat:not(.collapsed) h2 { background: transparent !important; }
+  .banner, .demo-hint, .wc-alert { background: #33291a !important; color: #f0cd8a !important; }
+  .banner b, .demo-hint b { color: #f6dca5; }
+  .pick, .b-mode { background: #23262f !important; }
+  .pick button { color: var(--muted); }
+  .pick button.on, .b-mode button.on { background: #3a3d4a !important; color: var(--ink) !important; }
+  #waBtn { background: #18301f !important; color: #7fd19a !important; }
+  .actions #waBtn { background: #1f9d55 !important; color: #fff !important; }
+  .swatch { border-color: #1a1c23 !important; }
+  button.danger, .danger-btn, #clearBtn { background: var(--t-coral-bg) !important; color: var(--t-coral) !important; border-color: transparent !important; }
+  body.staff .side, body .adm-nav { background: rgba(26, 28, 35, .85) !important; }
+  header.top .monogram, .brand-logo { background: #23262f !important; }
+  .side-btn.active, .adm-nav button.active, .adm-nav button.on { background: #262342 !important; }
+  html[data-brand] .m-nav-btn.on { background: color-mix(in srgb, var(--brand-accent) 28%, #1a1c23) !important; color: color-mix(in srgb, var(--brand-accent) 45%, #fff) !important; }
+  html[data-brand] .view-tabs button.active, html[data-brand] .m-tabs button.on { color: color-mix(in srgb, var(--brand-accent) 45%, #fff) !important; }
+  .swatch.on { box-shadow: 0 0 0 3px #eceef4 !important; }
+}

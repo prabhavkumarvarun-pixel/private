@@ -54,6 +54,11 @@ const STORAGE_NOT_PERMANENT = !store.enabled && !!process.env.RAILWAY_ENVIRONMEN
 const DATA_FILE = path.join(DATA_DIR, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 200 * 1024;
+// Accent colours an owner can pick for their business (all dark enough for white text).
+const BRAND_COLORS = [
+  { hex: '#16171a', name: 'Charcoal' }, { hex: '#4f46e5', name: 'Indigo' }, { hex: '#7c3aed', name: 'Violet' }, { hex: '#1d4ed8', name: 'Blue' },
+  { hex: '#0f766e', name: 'Teal' }, { hex: '#15803d', name: 'Green' }, { hex: '#c2410c', name: 'Orange' }, { hex: '#be123c', name: 'Rose' }, { hex: '#7c4a2d', name: 'Brown' },
+];
 const ALL = 'all'; // the owner's "both restaurants" view
 // Changes whenever the app is updated; open pages reload themselves when it does.
 const VERSION = crypto.createHash('sha256').update(['index.html', 'style.css'].map((f) => { try { return fs.readFileSync(path.join(__dirname, 'public', f)); } catch { return ''; } }).join('')).digest('hex').slice(0, 12);
@@ -193,7 +198,7 @@ function migrate() {
     db.restaurants = [];
     changed = true;
   }
-  db.archivedRestaurants ||= []; db.businesses ||= []; db.owners ||= []; db.aboutBy ||= {};
+  db.archivedRestaurants ||= []; db.businesses ||= []; db.owners ||= []; db.aboutBy ||= {}; db.brandBy ||= {};
   // Version 2: staff join a business with its ID; the admin/admin test account is turned on per business (syncTestAccount).
   if (!KEEP_V1_ITEMS && !db.testAccountRetired) {
     for (const u of db.users || []) if (u.test) { u.disabled = true; u.tokenVersion = (u.tokenVersion || 0) + 1; }
@@ -1020,7 +1025,7 @@ async function api(req, res, url) {
     const allowed = allowedRestaurants(user);
     const open = !user && !(auth.staffNeedsLogin() || accounts.REQUIRED);
     const list = db.restaurants.filter((r) => (allowed ? allowed.includes(r.id) : open || (user && !user.account && !user.owner)));
-    return send(res, 200, { restaurants: list.map(({ id, name }) => ({ id, name })) });
+    return send(res, 200, { restaurants: list.map(({ id, name }) => ({ id, name, ...(db.brandBy[id] && { brand: db.brandBy[id] }) })) });
   }
   if (m === 'GET' && p === '/api/me') {
     return send(res, 200, {
@@ -1237,7 +1242,7 @@ async function api(req, res, url) {
   // Who made a change in the admin console, for the activity log: the owner's own name.
   const actor = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'Owner');
   // The demo business (admin/admin, a public password): staff accounts and settings are locked.
-  if (owner?.demo && m !== 'GET' && (p.startsWith('/api/admin/accounts') || /^\/api\/admin\/(whatsapp|order-days|about|reminders)(\/|$)/.test(p))) {
+  if (owner?.demo && m !== 'GET' && (p.startsWith('/api/admin/accounts') || /^\/api\/admin\/(whatsapp|order-days|about|reminders|brand)(\/|$)/.test(p))) {
     return fail(res, 403, 'Staff accounts and settings are locked in the demo account');
   }
   // Nothing outside the owner's business can be read or changed, whatever the request names.
@@ -1343,6 +1348,28 @@ async function api(req, res, url) {
     if (err) return fail(res, err.status, err.error);
     if (was !== on) staffNote(u, on ? 'suspended' : 'reactivated');
     return send(res, 200, { ok: true });
+  }
+  // Brand: an accent colour (from a fixed set, so white text always reads) and an optional small logo.
+  if (p === '/api/admin/brand') {
+    if (!view || view === ALL) return fail(res, 400, 'Pick a business first');
+    if (m === 'GET') return send(res, 200, { brand: db.brandBy[view] || {}, colors: BRAND_COLORS });
+    if (m === 'PUT') {
+      const next = { ...(db.brandBy[view] || {}) };
+      if ('color' in body) {
+        if (!body.color) delete next.color;
+        else if (BRAND_COLORS.some((c) => c.hex === body.color)) next.color = body.color;
+        else return fail(res, 400, 'Pick one of the colours shown');
+      }
+      if ('logo' in body) {
+        if (!body.logo) delete next.logo;
+        else if (typeof body.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(body.logo) && body.logo.length <= 90 * 1024) next.logo = body.logo;
+        else return fail(res, 400, 'The logo must be a small PNG, JPG or WebP picture');
+      }
+      if (Object.keys(next).length) db.brandBy[view] = next; else delete db.brandBy[view];
+      logActivity(view, actor, 'settings', { what: 'brand' });
+      save();
+      return send(res, 200, { brand: next });
+    }
   }
   if (m === 'GET' && p === '/api/admin/about') return send(res, 200, { about: (view !== ALL && db.aboutBy[view]) || db.about });
   if (m === 'PUT' && p === '/api/admin/about') {

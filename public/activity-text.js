@@ -35,6 +35,7 @@ function activityText(e) {
     }[e.what] || `changed the supplier ${e.name}`];
     case 'settings': return ['⚙️', {
       about: 'changed the About page',
+      brand: 'changed the brand colour or logo',
       whatsapp: e.value ? `set the WhatsApp number to ${e.value}` : 'removed the WhatsApp number',
       'order-day': e.value ? `set the order day to ${e.value}` : 'turned off the order day',
       reminders: e.value ? `set order reminders to ${e.value} hour${e.value === 1 ? '' : 's'} before` : 'turned off order reminders',

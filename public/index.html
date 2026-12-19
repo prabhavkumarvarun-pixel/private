@@ -168,6 +168,7 @@
 
   // Which board: the only one, or (with several restaurants) from Okta groups, the address or the last choice.
   const PATH_RID = location.pathname.replace(/\//g, '').toLowerCase();
+  { const b = appNav.savedBrand('staff'); if (b?.color) appNav.applyBrand({ color: b.color }); } // colour straight away, before loading
   const PICK = new URLSearchParams(location.search).has('pick');
   const START_HASH = location.hash; // e.g. #sent opens "My sent lists"
   let RID = '', RNAME = '', WEEK_KEY = '';
@@ -1148,6 +1149,7 @@
       $('title').textContent = rest.name || 'Supply List';
       document.title = 'Order for next week';
     }
+    appNav.applyBrand(rest.brand, 'staff'); // the business's colour and logo
     if (me.user) {
       // Signed in (account or Okta): the name comes from the account and can't be changed here.
       $('employee').value = me.user.name;

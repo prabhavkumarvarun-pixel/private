@@ -149,5 +149,19 @@
   /** The n-th colour of the same set (used for suppliers). */
   const hueAt = (n) => CAT_HUES[((n % CAT_HUES.length) + CAT_HUES.length) % CAT_HUES.length];
 
-  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji, hueAt };
+  /** A business's brand: its accent colour on buttons and highlights, and its logo next to the name.
+   *  Remembered on this device so the next visit shows it straight away. */
+  function applyBrand(brand, key) {
+    const b = brand || {}, root = document.documentElement;
+    if (b.color) { root.style.setProperty('--accent', b.color); root.style.setProperty('--brand-accent', b.color); root.dataset.brand = '1'; }
+    else { root.style.removeProperty('--accent'); root.style.removeProperty('--brand-accent'); delete root.dataset.brand; }
+    document.querySelectorAll('.brand-logo').forEach((n) => n.remove());
+    const h1 = document.querySelector('header.top h1');
+    if (b.logo && h1) { const img = document.createElement('img'); img.className = 'brand-logo'; img.src = b.logo; img.alt = ''; h1.prepend(img); }
+    if (key) try { localStorage.setItem('brand:' + key, JSON.stringify(b)); } catch {}
+  }
+  /** The brand remembered on this device (to show before the page has loaded). */
+  const savedBrand = (key) => { try { return JSON.parse(localStorage.getItem('brand:' + key) || 'null'); } catch { return null; } };
+
+  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji, hueAt, applyBrand, savedBrand };
 })();

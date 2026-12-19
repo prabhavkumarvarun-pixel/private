@@ -54,6 +54,7 @@ const owners = require('./owners');
       ['/api/admin/order-days', 'PUT', { [biz.id]: { day: 1, time: '20:00', tz: 'UTC' } }],
       ['/api/admin/reminders', 'PUT', { [biz.id]: 3 }],
       ['/api/admin/about', 'PUT', { app: 'Hacked' }],
+      ['/api/admin/brand', 'PUT', { color: '#be123c' }],
     ]) {
       r = await call(p, { method, body, cookie: oc });
       assert.strictEqual(r.status, 403, p);
@@ -70,6 +71,22 @@ const owners = require('./owners');
     assert.strictEqual(r.status, 200);
     assert.strictEqual((await call('/api/admin/whatsapp', { method: 'PUT', cookie: r.cookie, body: { [r.body.business.id]: '+1 555 123 4567' } })).status, 200);
     assert.ok(!(await call('/api/admin/items', { cookie: r.cookie })).body.items.some((i) => i.name === 'Ghee'));
+
+    // ---- brand: a colour from the list and a small logo, which the staff app gets ----
+    const sc = r.cookie, cafe = r.body.business;
+    let b = await call('/api/admin/brand', { cookie: sc });
+    assert.strictEqual(b.status, 200); assert.ok(b.body.colors.length >= 6);
+    assert.strictEqual((await call('/api/admin/brand', { method: 'PUT', cookie: sc, body: { color: '#ff00ff' } })).status, 400, 'only the listed colours');
+    assert.strictEqual((await call('/api/admin/brand', { method: 'PUT', cookie: sc, body: { logo: 'data:text/html;base64,PHNjcmlwdD4=' } })).status, 400, 'only pictures');
+    const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    b = await call('/api/admin/brand', { method: 'PUT', cookie: sc, body: { color: '#be123c', logo } });
+    assert.deepStrictEqual(b.body.brand, { color: '#be123c', logo });
+    r = await call('/api/account/register', { method: 'POST', body: { businessId: cafe.code, name: 'Kim Park', username: 'kimp', password: 'saffron-tea-4' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual((await call('/api/restaurants', { cookie: r.cookie })).body.restaurants[0].brand, { color: '#be123c', logo });
+    b = await call('/api/admin/brand', { method: 'PUT', cookie: sc, body: { color: null, logo: null } });
+    assert.deepStrictEqual(b.body.brand, {});
+    assert.strictEqual((await call('/api/restaurants', { cookie: r.cookie })).body.restaurants[0].brand, undefined, 'back to the default look');
 
     // ---- made once; off when the variable is removed ----
     assert.strictEqual(owners.setDemo(true, { createPlace: () => { throw new Error('made twice'); } }).id, biz.id);

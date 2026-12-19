@@ -180,7 +180,7 @@
         <button data-tab="suppliers" class="adm-subtab"><span class="adm-favi" aria-hidden="true">✎</span><b>Manage suppliers</b></button>
       </div>
       <button data-tab="share"><span aria-hidden="true">📅</span>Order day &amp; staff invite</button>
-      <button data-tab="about"><span aria-hidden="true">ℹ️</span>About</button>
+      <button data-tab="about"><span aria-hidden="true">🎨</span>Brand &amp; About</button>
       </div>
       <a class="adm-link" href="/"><span aria-hidden="true">🧺</span>Switch to the staff app</a>
     </nav>
@@ -393,6 +393,19 @@
 
     <!-- About -->
     <section id="tab-about" class="hidden">
+      <div class="card" id="brandCard">
+        <h2 style="margin-top:0">🎨 Brand</h2>
+        <p class="muted">Your colour and logo. They show on buttons and next to your business name, here and in the staff app.</p>
+        <b>Colour</b>
+        <div class="swatches" id="brandSwatches" role="radiogroup" aria-label="Brand colour"></div>
+        <b style="display:block;margin-top:12px">Logo <span class="muted" style="font-weight:400">(optional, a square picture works best)</span></b>
+        <div class="logo-row">
+          <div class="logo-prev" id="logoPrev" aria-hidden="true">🏷️</div>
+          <label class="btn shrink" style="cursor:pointer;margin:0">⬆ Upload a picture<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+          <button type="button" class="shrink danger hidden" id="logoRemove">Remove</button>
+        </div>
+        <div class="brand-demo"><button class="primary shrink" type="button" tabindex="-1">Your buttons look like this</button></div>
+      </div>
       <div class="card">
         <h2 style="margin-top:0">About the app</h2>
         <p class="muted">Staff see this under ℹ️ About on their page.</p>
@@ -645,6 +658,7 @@
       renderViewBtns(); renderShare(); renderNewFor(); renderOrderDays();
       await loadSuppliers(); await loadWeeks(); await loadItems();
       // How many staff could send a list (for the ring on "lists from staff").
+      loadBrand().catch(() => {});
       api('/api/admin/accounts').then(r => { staffCount = (r.accounts || []).filter(a => !a.suspended && !a.test).length; if (summary) renderList(); }).catch(() => {});
       const last = localStorage.getItem('owner-tab');
       if (last && last !== 'list') document.querySelector(`#mainTabs [data-tab="${last}"]`)?.click();
@@ -665,6 +679,7 @@
     const h1 = single() ? 'Weekly shopping list' : 'Weekly shopping list · ' + viewName();
     // On phones the business's name is the title.
     document.querySelector('header.top h1').replaceChildren(el('span', { className: 'hl-desk', textContent: h1 }), el('span', { className: 'hl-phone', textContent: bizName || h1 }));
+    if (brandNow) appNav.applyBrand(brandNow);
   }
 
   async function loadWeeks() {
@@ -1353,7 +1368,7 @@
     { id: 'money', icon: 'chart', label: 'Money', tabs: [['spend', 'Weekly spend'], ['report', 'Monthly report']] },
     { id: 'stock', icon: 'box', label: 'Inventory', tabs: [['items', 'Items'], ['inventory', 'Add inventory'], ['suppliers', 'Suppliers']] },
     { id: 'activity', icon: 'clock', label: 'Activity', tabs: [['activity', 'Activity']] },
-    { id: 'settings', icon: 'gear', label: 'Settings', tabs: [['share', 'Order day & invite'], ['about', 'About']], hidden: true },
+    { id: 'settings', icon: 'gear', label: 'Settings', tabs: [['share', 'Order day & invite'], ['about', 'Brand & About']], hidden: true },
   ];
   const goTab = (t) => document.querySelector(`#mainTabs [data-tab="${t}"]`)?.click();
   const groupOf = (t) => M_GROUPS.find((g) => g.tabs.some(([id]) => id === t)) || M_GROUPS[0];
@@ -1661,6 +1676,49 @@
           el('td', { style: 'white-space:nowrap;text-align:right' },
             el('button', { type: 'button', className: 'shrink', textContent: 'Manage', ariaLabel: `Manage ${a.name}`, onclick: () => manageStaff(a) }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link and your business ID with staff so they can register, or add one yourself.' }));
   }
+  // ---- Brand: colour and logo ----
+  let brandNow = null, brandColors = [];
+  async function loadBrand() {
+    if (!single()) return;
+    const r = await api('/api/admin/brand');
+    brandNow = r.brand || {}; brandColors = r.colors || [];
+    appNav.applyBrand(brandNow); renderBrand();
+  }
+  function renderBrand() {
+    const cur = brandNow?.color || brandColors[0]?.hex;
+    $('brandSwatches').replaceChildren(...brandColors.map((c) => el('button', { type: 'button', className: 'swatch' + (c.hex === cur ? ' on' : ''), role: 'radio', ariaChecked: String(c.hex === cur),
+      title: c.name, ariaLabel: c.name, style: `background:${c.hex}`, onclick: () => saveBrand({ color: c.hex === brandColors[0].hex ? null : c.hex }) })));
+    $('logoPrev').style.backgroundImage = brandNow?.logo ? `url("${brandNow.logo}")` : '';
+    $('logoPrev').textContent = brandNow?.logo ? '' : '🏷️';
+    $('logoRemove').classList.toggle('hidden', !brandNow?.logo);
+  }
+  async function saveBrand(change) {
+    try { const r = await api('/api/admin/brand', { method: 'PUT', body: JSON.stringify(change) }); brandNow = r.brand; appNav.applyBrand(brandNow); renderBrand(); toast('Saved'); }
+    catch (e) { toast(e.message); }
+  }
+  /** Shrink a picture to a 128 × 128 square (cropped to the middle) so it loads fast everywhere. */
+  function squareLogo(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+        const side = Math.min(img.width, img.height);
+        c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, n, n);
+        URL.revokeObjectURL(url);
+        let out = c.toDataURL('image/webp', .85);
+        if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
+        resolve(out);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file is not a picture')); };
+      img.src = url;
+    });
+  }
+  $('logoFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try { await saveBrand({ logo: await squareLogo(f) }); } catch (err) { toast(err.message); }
+  });
+  $('logoRemove').addEventListener('click', () => saveBrand({ logo: null }));
   async function loadAbout() {
     const { about: a = {} } = await (await fetch('/api/config')).json();
     $('abApp').value = a.app || ''; $('abContact').value = a.contact || '';

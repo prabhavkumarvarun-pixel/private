@@ -32,6 +32,12 @@ Each business only sees its own staff, lists, items, suppliers, spend, report, a
 
 `ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.
 
+## Look: brand colour, logo and dark mode
+
+- **Brand.** In the admin console, *Settings → Brand & About*, the owner picks an accent colour (from a fixed set, all dark enough for white text) and can upload a logo. The logo is cropped to a 128 × 128 square in the browser before it is saved. Both show in the admin console and the staff app (buttons, the active tab, the logo next to the business name). Stored per business in `brandBy`; the demo business can't change it.
+- **Dark mode** follows the phone or computer's own setting (`prefers-color-scheme`), on every page.
+- **Category colours** come from one shared list in `public/appnav.js` (`catHue`, `catEmoji`), so a category has the same colour in the staff app, the admin console and the reports.
+
 ## Email verification (archived)
 
 Verifying owners' and staff emails before their account is made is saved on the branch `feature/email-verification`. It needs a domain of your own verified in Resend, so it is not in the app for now.
