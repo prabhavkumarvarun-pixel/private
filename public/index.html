@@ -79,7 +79,7 @@
     <div class="view-tabs" id="viewTabs">
       <button class="menu-btn shrink" data-menu aria-label="Open menu">☰</button>
       <button data-view="order" class="active">📝 Add items</button>
-      <button data-view="saved">🧺 Saved &amp; sent <span class="n saved-n hidden"></span></button>
+      <button data-view="saved">🛒 Cart <span class="n saved-n hidden"></span></button>
     </div>
     <div id="status"></div>
 
@@ -546,7 +546,7 @@
     const n = Object.keys(cart).length;
     $('cartN').textContent = n;
     $('count').textContent = editing ? `Editing sent list · ${n} item${n === 1 ? '' : 's'}` : n ? `${n} item${n > 1 ? 's' : ''} saved` : 'Tap + to add';
-    $('reviewBtn').textContent = editing ? 'Review & save →' : 'Saved list →';
+    $('reviewBtn').textContent = editing ? 'Review & save →' : 'Cart →';
     document.querySelectorAll('.saved-n').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n || !!editing); });
     mNav?.setBadge('saved', editing ? 0 : n);
     if (RID) { renderStatus(); renderUsual(); }
@@ -596,13 +596,13 @@
       $('submitBtn').textContent = 'Save changes to this list';
     } else {
       const phoneView = !wide.matches;
-      $('sheetTitle').textContent = (phoneView ? 'Saved list' : '🧺 Board') + n;
+      $('sheetTitle').textContent = (phoneView ? 'Cart' : '🧺 Board') + n;
       $('sheetWeek').replaceChildren(
         !phoneView && view === 'saved' ? el('button', { className: 'chip board-back', textContent: '← Add items', onclick: () => showView('order') }) : '',
         phoneView ? el('div', { className: 'saved-how' }, `Everyone adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone shares this board',
         el('div', { className: 'saved-when' }, '⏰ ' + scheduleText()),
         board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
-      $('submitBtn').textContent = phoneView ? 'Send the saved list now' : 'Send board to the owner';
+      $('submitBtn').textContent = phoneView ? 'Send the cart now' : 'Send board to the owner';
     }
     const body = $('sheetBody');
     if (!keys.length) {
@@ -1278,7 +1278,7 @@
     // Phones: the things done most often, in a bar at the bottom.
     mNav = appNav.bottomNav([
       { id: 'order', icon: 'home', label: 'Board', onClick: () => showView('order') },
-      { id: 'saved', icon: 'cart', label: 'Saved & sent', onClick: () => showView('saved') },
+      { id: 'saved', icon: 'cart', label: 'Cart', onClick: () => showView('saved') },
       { id: 'more', icon: 'menu', label: 'More', onClick: openSide },
     ], 'Staff app', { label: 'Add items', onClick: () => $('searchSideBtn').click() });
     mNav.setActive(document.body.dataset.view || 'order');
