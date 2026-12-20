@@ -320,11 +320,10 @@
 
       <div class="card hidden" id="invManual">
         <h3 class="inv-h3">Add items manually</h3>
-        <p class="muted small" style="margin-top:0">Only the item name is needed. Empty rows are ignored.</p>
+        <p class="muted small" style="margin-top:0">Type an item. A new row appears for the next one as soon as you start typing. Only the name is needed.</p>
         <div class="inv-table"><table class="inv-rows"><thead><tr><th>Item name</th><th>Category</th><th>Price</th><th>Supplier</th><th></th></tr></thead><tbody id="invRows"></tbody></table></div>
         <datalist id="supList"></datalist>
         <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap">
-          <button type="button" class="shrink" id="invMore">+ 5 more rows</button>
           <span></span>
           <button type="button" class="primary shrink" id="invSave">Save items</button>
         </div>
@@ -337,21 +336,7 @@
     </section>
 
     <section id="tab-items" class="hidden">
-      <div class="card">
-        <p class="small" style="margin:0 0 10px">📥 Have a list, or many items to add? <a href="#" id="itemsToInv">Upload a file or add several at once</a></p>
-        <label>Add an item staff can pick</label>
-        <div class="row" style="flex-wrap:wrap">
-          <input id="newName" placeholder="Item name" style="min-width:160px">
-          <input id="newCat" placeholder="Category" list="catList" style="min-width:140px">
-        </div>
-        <div class="row" style="margin-top:8px;flex-wrap:wrap">
-          <span id="newForRow" class="shrink row" style="gap:8px"><span class="shrink muted">For:</span>
-          <span id="newFor" class="shrink row" style="gap:14px"></span></span>
-          <span></span>
-          <button class="primary shrink" id="addItemBtn">Add</button>
-        </div>
-        <datalist id="catList"></datalist>
-      </div>
+      <datalist id="catList"></datalist>
       <div class="card">
         <div class="row" style="margin-bottom:8px;flex-wrap:wrap">
           <input id="itemSearch" type="search" placeholder="Search items…" style="min-width:160px">
@@ -1047,9 +1032,7 @@
 
   // ---- Items (one shared list; tick which restaurants use each item) ----
   function renderNewFor() {
-    $('newForRow').classList.toggle('hidden', single()); $('itemFilter').classList.toggle('hidden', single());
-    $('newFor').replaceChildren(...restaurants.map(r => el('label', { className: 'row shrink', style: 'gap:6px;margin:0;color:var(--ink)' },
-      el('input', { type: 'checkbox', className: 'check newFor', value: r.id, checked: true, style: 'width:auto' }), r.name)));
+    $('itemFilter').classList.toggle('hidden', single());
     $('itemFilter').replaceChildren(el('option', { value: '', textContent: 'All items' }),
       ...restaurants.map(r => el('option', { value: r.id, textContent: `${r.name} uses` })),
       ...restaurants.map(r => el('option', { value: 'only:' + r.id, textContent: `${r.name} only` })));
@@ -1300,6 +1283,29 @@
     box.replaceChildren(...out);
   }
 
+  // ---- Invite: business name, ID and a sign-up link with the ID filled in ----
+  function inviteBlock() {
+    if (!business) return null;
+    const link = `${location.origin}/?join=${business.code}`;
+    const msg = `Join ${business.name} on Supply List so you can add what we need to the order board.\nBusiness ID: ${business.code}\nCreate your account here: ${link}`;
+    const share = async () => {
+      if (navigator.share) { try { await navigator.share({ title: `Join ${business.name}`, text: msg }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      await navigator.clipboard.writeText(msg); toast('Invite copied. Paste it to your staff');
+    };
+    return el('div', { className: 'invite-card' },
+      el('div', { className: 'ic-head' }, el('span', { className: 'ic-ico', textContent: '✉️', ariaHidden: 'true' }),
+        el('div', {}, el('b', { textContent: 'Invite your staff' }),
+          el('p', { className: 'muted', textContent: `They open the link, create an account and join ${business.name} straight away. The business ID is filled in for them.` }))),
+      el('dl', { className: 'ic-facts' },
+        el('dt', { textContent: 'Business' }), el('dd', { textContent: business.name }),
+        el('dt', { textContent: 'Business ID' }), el('dd', {}, el('code', { textContent: business.code }))),
+      el('div', { className: 'ic-link' }, el('input', { readOnly: true, value: link, ariaLabel: 'Invite link', onfocus: (e) => e.target.select() })),
+      el('div', { className: 'ic-btns' },
+        el('button', { type: 'button', className: 'primary', textContent: '📤 Share invite', onclick: share }),
+        el('button', { type: 'button', textContent: '💬 WhatsApp', onclick: () => window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener') }),
+        el('button', { type: 'button', textContent: '🔗 Copy link', onclick: async () => { await navigator.clipboard.writeText(link); toast('Link copied'); } })));
+  }
+
   // ---- Staff links ----
   function renderShare() {
     const linkRow = (label, url, msg) => {
@@ -1310,15 +1316,8 @@
     };
     const ssoGroups = me.sso;
     if (business) {
-      const join = `${location.origin}/?join=${business.code}`;
-      $('shareBox').replaceChildren(
-        el('h3', { textContent: '👥 Invite your staff', style: 'margin:0 0 4px' }),
-        el('p', { className: 'muted', textContent: 'Staff create their account with your business ID, so they join your business and see only your board.' }),
-        el('label', { textContent: 'Your business ID' }),
-        el('div', { className: 'biz-id', style: 'margin-bottom:12px' }, el('code', { textContent: business.code }),
-          el('button', { className: 'shrink', textContent: 'Copy', onclick: async () => { await navigator.clipboard.writeText(business.code); toast('Business ID copied'); } })),
-        linkRow('Sign-up link with the ID filled in', join, `Join ${business.name} on our supply list (business ID ${business.code}):`),
-        el('p', { className: 'muted', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
+      $('shareBox').replaceChildren(inviteBlock(),
+        el('p', { className: 'muted', style: 'margin:12px 0 0', textContent: 'Tip: staff can use "Add to Home Screen" in their browser so it opens like an app.' }));
       return;
     }
     $('shareBox').replaceChildren(
@@ -1418,7 +1417,7 @@
     $('invManual').classList.toggle('hidden', mode !== 'manual');
     $('invDone').classList.add('hidden');
     if (mode === 'manual') {
-      if (!$('invRows').children.length) addInvRows(5);
+      if (!$('invRows').children.length) addInvRows(1);
       $('supList').replaceChildren(...suppliers.map(x => el('option', { value: x.name })));
       setTimeout(() => $('invRows').querySelector('input')?.focus({ preventScroll: true }), 60);
     }
@@ -1427,7 +1426,6 @@
   $('invPickUpload').addEventListener('click', () => invMode('upload'));
   $('invPickManual').addEventListener('click', () => invMode('manual'));
   $('invEmptyBtn').addEventListener('click', () => openInventory(null));
-  $('itemsToInv').addEventListener('click', (e) => { e.preventDefault(); openInventory(null); });
   $('invAgain').addEventListener('click', () => { $('invDone').classList.add('hidden'); window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); });
   $('invSeeItems').addEventListener('click', () => document.querySelector('#mainTabs [data-tab="items"]').click());
   $('invTemplate').addEventListener('click', (e) => {
@@ -1526,7 +1524,7 @@
       const rm = el('button', { type: 'button', className: 'm-rm', textContent: '✕', ariaLabel: 'Remove this row', title: 'Remove this row' });
       const tr = el('tr', {}, el('td', {}, inp('m-name', 'e.g. Onions', 80, 'Item name')), el('td', {}, inp('m-cat', 'e.g. Vegetables', 60, 'Category', 'catList')),
         el('td', {}, price), el('td', {}, inp('m-sup', 'Optional', 80, 'Supplier', 'supList')), el('td', {}, rm));
-      rm.addEventListener('click', () => { tr.remove(); if (!$('invRows').children.length) addInvRows(1); });
+      rm.addEventListener('click', () => { tr.remove(); if (!$('invRows').children.length || $('invRows').lastElementChild.querySelector('.m-name').value.trim()) addInvRows(1); syncInvRows(); });
       $('invRows').append(tr);
     }
   }
@@ -1538,7 +1536,18 @@
     if (!tr.nextElementSibling) addInvRows(1);
     tr.nextElementSibling.querySelector('.m-name').focus();
   });
-  $('invMore').addEventListener('click', () => { addInvRows(5); });
+  // A fresh empty row appears below as soon as the last row gets a name.
+  $('invRows').addEventListener('input', (e) => {
+    if (!e.target.classList.contains('m-name')) return;
+    const tr = e.target.closest('tr');
+    if (!tr.nextElementSibling && e.target.value.trim()) addInvRows(1);
+    syncInvRows();
+  });
+  // Only rows with a name can be removed; the empty one at the end is the "add another" row.
+  function syncInvRows() {
+    const rows = [...$('invRows').children];
+    rows.forEach((tr, i) => tr.classList.toggle('m-blank', i === rows.length - 1 && !tr.querySelector('.m-name').value.trim() && rows.length > 1));
+  }
   $('invSave').addEventListener('click', () => submitting($('invSave'), async () => {
     const rows = [...$('invRows').children].map(tr => ({
       name: tr.querySelector('.m-name').value.trim(), category: tr.querySelector('.m-cat').value.trim(),
@@ -1675,7 +1684,8 @@
       el('div', { className: 'st-head' },
         el('h2', { textContent: `Staff accounts (${active}${active !== accounts.length ? ` + ${accounts.length - active} suspended` : ''})` }),
         canAdd ? el('button', { type: 'button', className: 'primary', textContent: '＋ Add staff account', onclick: addStaff }) : null),
-      el('p', { className: 'muted', textContent: 'Staff create their own account on the home page with your business ID, or you can add one for them. Manage someone to reset their password, suspend them for a while, or remove them when they leave.' }),
+      inviteBlock(),
+      el('p', { className: 'muted', textContent: 'Staff can create their own account with the invite above, or you can add one for them. Manage someone to reset their password, suspend them for a while, or remove them when they leave.' }),
       accounts.length ? el('div', { className: 'table-scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ...['Name', 'Username', 'Joined', 'Last sign-in', ''].map((t, i) => el('th', { textContent: t, className: i === 2 ? 'st-joined' : '' })))),
         el('tbody', {}, ...accounts.map(a => el('tr', { className: a.suspended ? 'st-off' : '' },
@@ -1684,7 +1694,7 @@
           el('td', { textContent: '@' + a.username }),
           el('td', { className: 'st-joined', textContent: when(a.createdAt) }), el('td', { textContent: a.lastLoginAt ? when(a.lastLoginAt) : 'not yet' }),
           el('td', { style: 'white-space:nowrap;text-align:right' },
-            el('button', { type: 'button', className: 'shrink', textContent: 'Manage', ariaLabel: `Manage ${a.name}`, onclick: () => manageStaff(a) }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Share the home page link and your business ID with staff so they can register, or add one yourself.' }));
+            el('button', { type: 'button', className: 'shrink', textContent: 'Manage', ariaLabel: `Manage ${a.name}`, onclick: () => manageStaff(a) }))))))) : el('p', { className: 'muted', textContent: 'No accounts yet. Send the invite above so staff can register, or add one yourself.' }));
   }
   // ---- Brand: colour and logo ----
   let brandNow = null, brandColors = [];
@@ -1753,14 +1763,6 @@
       ok: 'Yes, bring them back' });
     if (!ok) return;
     try { const r = await api('/api/admin/items/restore-archive', { method: 'POST', body: JSON.stringify({ archive: 'v1-uploaded-list' }) }); await loadItems(); toast(`Brought back ${r.restored} item${r.restored === 1 ? '' : 's'}`); }
-    catch (e) { toast(e.message); }
-  });
-  $('addItemBtn').addEventListener('click', async () => {
-    const body = { name: $('newName').value, category: $('newCat').value,
-      restaurants: [...document.querySelectorAll('.newFor:checked')].map(c => c.value) };
-    if (!body.name.trim()) return $('newName').focus();
-    if (!body.restaurants.length) return toast('Tick at least one restaurant');
-    try { await api('/api/admin/items', { method: 'POST', body: JSON.stringify(body) }); $('newName').value = ''; await loadItems(); toast('Added'); }
     catch (e) { toast(e.message); }
   });
   // Keep the list fresh while the page is open.

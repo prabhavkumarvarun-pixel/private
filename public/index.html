@@ -1031,6 +1031,30 @@
     $('weekLabel').textContent = weekText();
     bump($('weekPick'));
   }
+  // Pick a week: a list from this week to the last week staff can plan for.
+  function openWeeks() {
+    if (!config) return;
+    const plus7 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
+    const long = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    const short = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const weeks = [];
+    for (let w = config.firstWeek; w <= config.lastWeek && weeks.length < 30; w = plus7(w)) weeks.push(w);
+    const close = () => { back.remove(); document.removeEventListener('keydown', onKey); $('weekPick').focus({ preventScroll: true }); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const opts = weeks.map((w) => el('button', { type: 'button', className: 'wk-opt' + (w === week ? ' on' : ''), ariaCurrent: w === week ? 'true' : null,
+      onclick: () => { close(); setWeek(w); } },
+      el('b', { textContent: w === config.firstWeek ? 'This week' : w === config.nextWeek ? 'Next week' : 'Week of ' + short(w) }),
+      el('small', { textContent: long(w) + (w === week ? ' · showing now' : '') })));
+    const back = el('div', { className: 'cbox-back', onclick: (e) => { if (e.target === back) close(); } },
+      el('div', { className: 'cbox wk-box', role: 'dialog', ariaModal: 'true', ariaLabel: 'Which week is this list for?' },
+        el('h3', { textContent: 'Which week is this list for?' }),
+        el('p', { className: 'muted', textContent: 'Each week has its own board. Pick a week to see or add to its list.' }),
+        el('div', { className: 'wk-list' }, ...opts),
+        el('div', { className: 'cbox-btns' }, el('button', { type: 'button', textContent: 'Cancel', onclick: close }))));
+    document.body.append(back); document.addEventListener('keydown', onKey);
+    const cur = back.querySelector('.wk-opt.on') || opts[0];
+    cur?.scrollIntoView({ block: 'nearest' }); cur?.focus({ preventScroll: true });
+  }
   function setWeek(w) {
     w = mondayOf(w);
     if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
@@ -1168,9 +1192,10 @@
     week = picked && picked > config.nextWeek && picked <= config.lastWeek ? picked : config.nextWeek;
     $('weekLabel').textContent = weekText();
     Object.assign($('weekInput'), { min: config.firstWeek, max: config.lastWeek, value: week });
-    $('weekInput').classList.remove('hidden'); $('weekCaret').classList.remove('hidden');
-    $('weekInput').addEventListener('change', () => $('weekInput').value && setWeek($('weekInput').value));
-    $('weekInput').addEventListener('click', () => { try { $('weekInput').showPicker(); } catch {} });
+    $('weekCaret').classList.remove('hidden');
+    Object.assign($('weekPick'), { tabIndex: 0, role: 'button' });
+    $('weekPick').addEventListener('click', (e) => { e.preventDefault(); openWeeks(); });
+    $('weekPick').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openWeeks(); } });
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
     catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
 
@@ -1266,7 +1291,7 @@
       showSaved(); goTo($('submitBtn'));
     });
     $('editLastBtn').addEventListener('click', () => { const l = lastEditable(); closeSide(); if (l) startEdit(l); else toast('No sent order can be changed now'); });
-    $('weekSideBtn').addEventListener('click', () => { closeSide(); showView('order'); try { $('weekInput').showPicker(); } catch { $('weekInput').focus(); } });
+    $('weekSideBtn').addEventListener('click', () => { closeSide(); showView('order'); openWeeks(); });
     // Phones: the things done most often, in a bar at the bottom.
     mNav = appNav.bottomNav([
       { id: 'order', icon: 'home', label: 'Board', onClick: () => showView('order') },
