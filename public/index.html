@@ -401,6 +401,7 @@
 
   /** Change one item's quantity and update just the bits of the page that show it. */
   function setQty(key, qty, base) {
+    if (isPast() && !editing) return pastMsg();
     if (!myName()) return askName();
     qty = Math.max(0, Math.round(qty * 100) / 100);
     const wasNew = !cart[key] && qty > 0;
@@ -787,6 +788,11 @@
   function renderStatus() {
     const kids = [];
     const od = board.orderDay;
+    if (!editing && isPast()) kids.push(el('div', { className: 'banner past-week' }, el('b', { textContent: '🗂 A past week, view only.' }),
+      ' This is what was on the board for the week of ' + fmtWeek(week) + '. ',
+      el('div', { className: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:8px' },
+        el('button', { type: 'button', className: 'primary shrink', textContent: '📋 See what was sent', onclick: () => showView('history') }),
+        el('button', { type: 'button', className: 'shrink', textContent: 'Back to next week', onclick: () => setWeek(config.nextWeek) }))));
     if (!editing) kids.push(weekCard(od));
     if (editing) {
       $('status').replaceChildren(el('div', { className: 'banner sent-banner warn' },
@@ -1031,8 +1037,12 @@
   }
 
   // ---------- which week the list is for ----------
+  const PAST_WEEKS = 5; // past weeks staff can look back at (view only)
+  const addWeeks = (w, n) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7 * n); return d.toISOString().slice(0, 10); };
+  const isPast = () => !!config && week < config.firstWeek;
+  const pastMsg = () => toast('That week has passed, so its board is view only. Pick next week to add items.');
   function weekText() {
-    const rel = week === config.nextWeek ? 'next week' : week === config.firstWeek ? 'this week' : '';
+    const rel = week === config.nextWeek ? 'next week' : week === config.firstWeek ? 'this week' : week === addWeeks(config.firstWeek, -1) ? 'last week' : isPast() ? 'view only' : '';
     if (matchMedia('(max-width: 699px)').matches)
       return 'Week of ' + new Date(week + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + (rel ? ' · ' + rel : '');
     return 'Week of ' + fmtWeek(week) + (rel ? ` (${rel})` : '');
@@ -1046,21 +1056,20 @@
   // Pick a week: a list from this week to the last week staff can plan for.
   function openWeeks() {
     if (!config) return;
-    const plus7 = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); };
     const long = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
     const short = (w) => new Date(w + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    const weeks = [];
-    for (let w = config.firstWeek; w <= config.lastWeek && weeks.length < 30; w = plus7(w)) weeks.push(w);
+    // Next week (where items are added), this week, then the last few weeks to look back at.
+    const weeks = [...new Set([config.nextWeek, config.firstWeek, ...Array.from({ length: PAST_WEEKS }, (_, i) => addWeeks(config.firstWeek, -(i + 1)))])];
     const close = () => { back.remove(); document.removeEventListener('keydown', onKey); $('weekPick').focus({ preventScroll: true }); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const opts = weeks.map((w) => el('button', { type: 'button', className: 'wk-opt' + (w === week ? ' on' : ''), ariaCurrent: w === week ? 'true' : null,
       onclick: () => { close(); setWeek(w); } },
-      el('b', { textContent: w === config.firstWeek ? 'This week' : w === config.nextWeek ? 'Next week' : 'Week of ' + short(w) }),
-      el('small', { textContent: long(w) + (w === week ? ' · showing now' : '') })));
+      el('b', { textContent: w === config.firstWeek ? 'This week' : w === config.nextWeek ? 'Next week' : w === addWeeks(config.firstWeek, -1) ? 'Last week' : 'Week of ' + short(w) }),
+      el('small', { textContent: long(w) + (w < config.firstWeek ? ' · view only' : '') + (w === week ? ' · showing now' : '') })));
     const back = el('div', { className: 'cbox-back', onclick: (e) => { if (e.target === back) close(); } },
       el('div', { className: 'cbox wk-box', role: 'dialog', ariaModal: 'true', ariaLabel: 'Which week is this list for?' },
         el('h3', { textContent: 'Which week is this list for?' }),
-        el('p', { className: 'muted', textContent: 'Each week has its own board. Pick a week to see or add to its list.' }),
+        el('p', { className: 'muted', textContent: 'Each week has its own board. Add items to next week; look back at what was on the last few weeks.' }),
         el('div', { className: 'wk-list' }, ...opts),
         el('div', { className: 'cbox-btns' }, el('button', { type: 'button', textContent: 'Cancel', onclick: close }))));
     document.body.append(back); document.addEventListener('keydown', onKey);
@@ -1069,7 +1078,7 @@
   }
   function setWeek(w) {
     w = mondayOf(w);
-    if (w < config.firstWeek || w > config.lastWeek) { toast('Pick a week between this week and 12 weeks ahead'); $('weekInput').value = week; return; }
+    if (w < addWeeks(config.firstWeek, -PAST_WEEKS) || w > config.lastWeek) { toast('Pick a week from the list'); $('weekInput').value = week; return; }
     if (w === week) return;
     if (offline && (pending.size || noteDirty)) { toast('Changes from this phone are waiting to be sent. Change the week when you are back online.'); $('weekInput').value = week; return; }
     if (editing) endEdit();
@@ -1119,6 +1128,7 @@
     const employee = myName();
     if (!employee) return askName();
     if (editing) return saveEdit();
+    if (isPast()) return pastMsg();
     const n = Object.keys(cart).length;
     if (!n && !$('note').value.trim()) return toast('The board is empty');
     const odd = unusualIn();
@@ -1250,7 +1260,7 @@
     $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { buildCatalog(); renderUsual(); }, 120); });
     $('employee').addEventListener('change', () => { savePrefs(); loadMyLists(); });
     $('code').addEventListener('change', () => { savePrefs(); refreshBoard(true); loadMyLists(); });
-    $('note').addEventListener('input', () => { if (!myName()) { $('note').value = board.note || ''; return askName(); } queueSave(); });
+    $('note').addEventListener('input', () => { if (isPast()) { $('note').value = board.note || ''; return pastMsg(); } if (!myName()) { $('note').value = board.note || ''; return askName(); } queueSave(); });
     $('submitBtn').addEventListener('click', submit);
     $('reviewBtn').addEventListener('click', openSheet);
     $('cartIco').parentElement.addEventListener('click', openSheet);
@@ -1271,6 +1281,7 @@
     $('clearBtn').addEventListener('click', async () => {
       closeSide();
       if (editing) return toast('Save or cancel the list you are editing first');
+      if (isPast()) return pastMsg();
       if (!Object.keys(cart).length) return toast('The board is already empty');
       if (!myName()) return askName();
       if (!confirm('Clear the whole board? This removes it for everyone.')) return;
