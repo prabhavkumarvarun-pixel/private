@@ -45,6 +45,7 @@ const { createServer } = require('./server');
     assert.strictEqual((await call('/api/admin/check')).body.owner, true, 'the console asks the owner to sign in');
     assert.strictEqual((await fetch(base + '/api/admin/check', { headers: { 'X-Admin-Pin': '1234' } })).status, 401, 'no PIN');
     assert.ok(!('adminPinLength' in (await call('/api/me')).body));
+    assert.strictEqual((await call('/api/me')).body.adminIdleMinutes, 120, 'owners stay signed in for 2 hours without use by default');
     assert.deepStrictEqual((await call('/api/restaurants')).body.restaurants, [], 'no business names for strangers');
 
     // ---- registering a commercial business ----

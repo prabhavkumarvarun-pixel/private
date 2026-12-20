@@ -474,7 +474,12 @@
   const viewName = () => isAll() ? 'Both restaurants' : rName(view);
   const labelCell = (id) => single() ? [] : [el('b', {}, badge(id))];
 
-  function toast(msg) { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = el('div', { className: 'toast', textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+  function toast(msg, action) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = el('div', { className: 'toast', role: 'status' }, msg);
+    if (action) t.append(el('button', { type: 'button', className: 'toast-undo', textContent: action.label, onclick: () => { t.remove(); action.run(); } }));
+    document.body.append(t); setTimeout(() => t.remove(), action ? 8000 : 2600);
+  }
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.background && { 'X-Background': '1' }) };
     const r = await fetch(path, { ...opts, headers });
@@ -1067,7 +1072,13 @@
       const rm = el('button', { className: 'danger', textContent: 'Remove' });
       rm.addEventListener('click', async () => {
         if (!confirm(single() ? `Remove "${it.name}"?` : `Remove "${it.name}" for every restaurant?`)) return;
-        try { await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems(); toast('Removed'); } catch (e) { toast(e.message); }
+        try {
+          await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems();
+          // Removing only hides the item, so it can be brought back straight away.
+          toast(`Removed ${it.name}`, { label: 'Undo', run: async () => {
+            try { await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify({ active: true }) }); await loadItems(); toast(`${it.name} is back`); } catch (e) { toast(e.message); }
+          } });
+        } catch (e) { toast(e.message); }
       });
       const price = moneyInput(it.price, 'Price of one ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
       const sup = el('select', { ariaLabel: 'Supplier of ' + it.name }, el('option', { value: '', textContent: '–' }), ...suppliers.map(x => el('option', { value: x.id, textContent: x.name })));
@@ -1565,6 +1576,9 @@
       await afterImport(r);
     } catch (e) { toast(e.message); }
   }));
+  // Typed-in items or a checked file that are not saved yet: ask before the page is closed.
+  const invUnsaved = () => !!invData || [...$('invRows').querySelectorAll('.m-name')].some(x => x.value.trim());
+  window.addEventListener('beforeunload', (e) => { if (invUnsaved()) { e.preventDefault(); e.returnValue = ''; } });
   async function afterImport(r) {
     await loadSuppliers(); await loadItems();
     const s = (k) => k === 1 ? '' : 's';

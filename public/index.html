@@ -284,6 +284,7 @@
     pending.clear(); noteDirty = false;
     saving++; rev++;
     let b = null;
+    inflight = { keys, note: hadNote };
     try { b = await api('/api/board', { method: 'POST', body: JSON.stringify(body) }); }
     catch (e) {
       // Keep what was added here (also on the phone itself) and try again: nothing disappears because of a bad connection.
@@ -292,9 +293,20 @@
       if (!(e instanceof TypeError)) toast('Not saved yet (' + e.message.replace(/\.$/, '') + '). Trying again…');
       clearTimeout(syncTimer); syncTimer = setTimeout(flush, offline ? 15000 : 5000);
     }
-    finally { saving--; }
+    finally { saving--; inflight = null; }
     if (b) { setSaveState.failed = false; persistPending(); await checkCatalog(b.catalogVersion); applyBoard(b); if (!pending.size && !noteDirty) setSaveState('ok', '✓ Saved just now'); }
     else setSaveState('bad', offline ? '📴 Saved on this phone' : 'Not saved yet · retrying');
+  }
+  /** Leaving the app (back button, closing it, switching away): a normal save can be cut off
+   *  as the page goes, so whatever isn't confirmed yet is handed to the browser to deliver. */
+  let inflight = null;
+  function saveOnLeave() {
+    const keys = new Set([...pending, ...(inflight?.keys || [])]), note = noteDirty || inflight?.note;
+    if (!keys.size && !note) return;
+    const body = { restaurant: RID, week, employee: myName(), code: $('code').value.trim(), lines: [...keys].map(lineFor) };
+    if (note) body.note = $('note').value;
+    try { navigator.sendBeacon?.('/api/board', new Blob([JSON.stringify(body)], { type: 'application/json' })); } catch {}
+    // The copy on this phone stays until the server confirms, so nothing is lost if this doesn't arrive.
   }
   let rev = 0; // goes up with every change saved from here, so older answers from the server are ignored
   async function refreshBoard(replace = false) {
@@ -1231,8 +1243,8 @@
       if (view === 'saved' && !editing) loadMyLists();
     };
     setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 15000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else flush(); });
-    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else { flush(); saveOnLeave(); } });
+    window.addEventListener('pagehide', saveOnLeave);
 
     let searchTimer;
     $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { buildCatalog(); renderUsual(); }, 120); });

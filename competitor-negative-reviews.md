@@ -89,3 +89,16 @@ Mostly positive: 4.4★ from 87 App Store ratings. Few complaints were found; on
 - Lightspeed: [Capterra](https://www.capterra.com/p/211849/Lightspeed-Resturant/reviews/), [Software Advice](https://www.softwareadvice.com/retail/lightspeed-restaurant-profile/reviews/)
 - Toast: [Capterra](https://www.capterra.com/p/136301/Toast-POS/reviews/?page=21)
 - OrderMaestro: [App Store](https://apps.apple.com/us/app/ordermaestro/id1419928103) (2.6★ from 25 ratings)
+
+## Checked in Supply List (Dec 20, 2026)
+| Problem from the reviews | Can it happen in Supply List? | What was done |
+|---|---|---|
+| Work lost when leaving or pressing back | Yes, in one case: an item tapped less than half a second before leaving stayed on that phone until the app was opened again | Fixed. Unsaved changes are now handed to the browser to deliver as the app closes. Tested: tap then leave at once, and the item reaches the board. |
+| Work lost with no signal (walk-ins, basements) | No | Tested: items added with the server unreachable are kept on the phone and sent when the app is next opened online. |
+| Two phones overwriting each other | No | Tested: two phones adding at the same time; both items arrive. |
+| Items disappearing | Removing an item hides it (it is never erased), but there was no quick way back | Fixed. Removing an item now shows **Undo** for 8 seconds. |
+| Typed work lost when leaving a form | Yes: half-typed "Add manually" rows or a checked file were lost without a warning | Fixed. The browser now asks before leaving with unsaved items. |
+| "Requires frequent logins" | The admin console signed owners out after 30 minutes without use | Changed to 2 hours (still adjustable with `ADMIN_IDLE_MINUTES`). Staff stay signed in for 8 hours without use. |
+| Slow with large inventories | No | Tested with 1,500 items: the staff board loads in about 0.1 s and search answers in about 0.2 s; the admin Items tab takes about 1.4 s on a phone. |
+| Duplicate orders from double taps | No | The send button locks while sending and the board is emptied once sent, so a second tap can't send it again. |
+| Integrations breaking, price rises, cancelling, slow support | Not yet: no integrations or billing exist | Keep in mind when they are added: one-click cancel, clear pricing, a help contact in the app. |

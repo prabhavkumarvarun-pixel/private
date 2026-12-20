@@ -46,7 +46,7 @@ const editUntil = (sub) => new Date(Date.parse(sub.submittedAt) + SENT_EDIT_MINU
 const canStillEdit = (sub) => Date.now() < Date.parse(editUntil(sub)) && sub.week >= thisWeekStart();
 const tooLateMsg = (what) => `This list was sent more than ${SENT_EDIT_MINUTES === 60 ? 'an hour' : SENT_EDIT_MINUTES + ' minutes'} ago, so it can't be ${what} any more. Ask the owner if something needs fixing.`;
 // The admin console signs the owner out after this long without use (default 30 minutes).
-const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 30; })();
+const ADMIN_IDLE_MINUTES = (() => { const n = Number(process.env.ADMIN_IDLE_MINUTES); return Number.isFinite(n) && n > 0 ? n : 120; })();
 const STAFF_CODE = String(process.env.STAFF_CODE || '');
 const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 // On Railway without a volume, data.json is wiped every time the app restarts or updates.

@@ -28,7 +28,7 @@ Admin console → **Add inventory** (also offered right after registering, and i
 
 Imports show in **Activity**. Staff see the new items straight away.
 
-Each business only sees its own staff, lists, items, suppliers, spend, report, activity and settings. Owner passwords are stored only as a salted scrypt hash. The owner session expires after 30 minutes without use (`ADMIN_IDLE_MINUTES`). Wrong sign-ins and registrations are rate-limited. The `admin`/`admin` test account is retired.
+Each business only sees its own staff, lists, items, suppliers, spend, report, activity and settings. Owner passwords are stored only as a salted scrypt hash. The owner session expires after 2 hours without use (`ADMIN_IDLE_MINUTES`). Wrong sign-ins and registrations are rate-limited. The `admin`/`admin` test account is retired.
 
 `ADMIN_PIN` is no longer used and can be deleted from the host's settings. To give your business the archived version 1.0 item list, set `V1_BUSINESS_ID` to your business ID; **Manage items → Bring back** then works for that business.
 
@@ -145,7 +145,7 @@ The home page (`/`) welcomes staff, shows how the app works, and has **Sign in**
 - **Order-day reminder** (admin portal → Order day & links). Choose how many hours before the order goes out to remind staff (needs an order day). Within that time the staff app shows a countdown on the week card. Staff who tap **🔔 Remind me** also get a phone notification once per order (on iPhone, only after adding the app to the Home Screen; the app explains how). **Send a test** sends one now.
 - **Changing a sent list.** Staff can edit or delete a list for 1 hour after it was sent (`SENT_EDIT_MINUTES`); the list shows how many minutes are left, then Edit and Delete disappear and the server refuses changes. The owner can still change things in the admin portal.
 - **Session timeout.** Staff are signed out after 8 hours without using the app (`SESSION_IDLE_MINUTES`) and must sign in again after 7 days even if they use it daily (`SESSION_MAX_DAYS`). A minute before, the page shows "Still there?" with an *I'm still here* button. Saving items or tapping around keeps the session alive; the board's automatic refresh does not, so a phone left open on the board still times out. Anything on the board is saved first.
-- **Admin console timeout.** The owner is signed out after 30 minutes without use (`ADMIN_IDLE_MINUTES`), with the same one-minute warning.
+- **Admin console timeout.** The owner is signed out after 2 hours without use (`ADMIN_IDLE_MINUTES`), with the same one-minute warning.
 - There is a test account with username `admin` and password `admin`: see *The admin/admin test account* above.
 - `REQUIRE_LOGIN=off` lets staff use the board without an account (name typed in), as before.
 - `SESSION_SECRET` signs sign-in cookies; without it a random key is created and kept in `data.json`.
@@ -189,7 +189,7 @@ Then open http://localhost:3000 (staff) and http://localhost:3000/admin (owner).
 | `V1_BUSINESS_ID` | Business ID allowed to bring back the version 1.0 item list | none |
 | `TEST_ACCOUNT_BUSINESS_ID` | Business the admin/admin test account belongs to (off when not set); `demo` for the Demo Kitchen business, in the staff app and the admin console | none |
 | `SENT_EDIT_MINUTES` | How long after sending staff can still edit or delete a list | `60` |
-| `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `30` |
+| `ADMIN_IDLE_MINUTES` | Sign the owner out after this many minutes without use | `120` |
 | `SESSION_IDLE_MINUTES` | Sign staff out after this many minutes without use | `480` (8 h) |
 | `SESSION_MAX_DAYS` | Sign staff in again after this many days regardless | `7` |
 | `STAFF_CODE` | Optional code staff must enter to send a list                  | none     |
