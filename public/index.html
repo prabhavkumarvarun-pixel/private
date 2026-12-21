@@ -704,6 +704,8 @@
   const placeWho = () => (wide.matches ? $('sideWho') : $('mainWho')).append($('whoCard'));
 
   /** Switch between "New list" and "My sent lists". Each switch is a step the browser's Back button can undo. */
+  // Phone app Back button: from Cart or More, go back to the Board first (native.js).
+  window.appBack = () => { if (view === 'order') return false; showView('order'); return true; };
   function showView(v, { push = true } = {}) {
     // Sent lists live under the saved list now: "history" opens the saved page at the sent lists.
     const toSent = v === 'history';

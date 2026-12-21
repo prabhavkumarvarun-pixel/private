@@ -110,6 +110,45 @@
       if (url && url.startsWith('/') && !url.startsWith('//') && location.pathname !== url) location.href = url;
     });
     document.documentElement.classList.add('in-app', 'in-app-' + platform);
+    const A = plugin('App');
+    if (A && A.addListener) A.addListener('backButton', backButton);
+  }
+
+  // The phone's Back button, the way phone apps behave (Android):
+  // 1. close whatever is open on top (a dialog, photo, menu or sheet);
+  // 2. go back to the page's first tab (Board, Shopping list, Businesses);
+  // 3. from Admin or Platform opened from the board, return to the board;
+  // 4. otherwise leave the app running in the background. It never goes back
+  //    to the sign-in page or to the "Open the board" page.
+  const shown = (e) => !!e && e.getClientRects().length > 0;
+  function closeTopLayer() {
+    const dlg = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dlg) { dlg.close(); return true; }
+    const layer = [...document.querySelectorAll('[role="dialog"][aria-modal="true"], .cbox-back, .rc-view')].filter(shown).pop()
+      || document.querySelector('#side.open, #sheet.open, body.adm-on');
+    if (!layer) return false;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return true;
+  }
+  function firstTab() {
+    if (typeof window.appBack === 'function' && window.appBack()) return true;
+    const tabs = [...document.querySelectorAll('button[data-tab]')].filter((b) => !b.classList.contains('adm-subtab'));
+    const on = tabs.find((b) => b.classList.contains('active'));
+    if (tabs.length && on && on !== tabs[0]) { tabs[0].click(); return true; }
+    return false;
+  }
+  function cameFromBoard() {
+    try {
+      const r = new URL(document.referrer);
+      return r.origin === location.origin && /^\/[^/]+$/.test(r.pathname) && !/^\/(admin|platform|signed-out)/.test(r.pathname);
+    } catch { return false; }
+  }
+  function backButton() {
+    if (closeTopLayer() || firstTab()) return;
+    const secondary = /^\/(admin|platform)(\/|$)/.test(location.pathname);
+    if (secondary && history.length > 1 && cameFromBoard()) { history.back(); return; }
+    const A = plugin('App');
+    if (A && A.minimizeApp) A.minimizeApp(); else if (A && A.exitApp) A.exitApp();
   }
 
   window.native = { isApp, platform, share, photo, pushToken, pushOff, shrink };
