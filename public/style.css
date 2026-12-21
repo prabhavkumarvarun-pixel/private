@@ -1330,3 +1330,15 @@ html[data-theme="dark"] .theme-switch button.on { background: #3a3d4a !important
 
 /* ---- Add manually: the empty row at the end is the "add another" row ---- */
 #invRows tr.m-blank .m-rm { visibility: hidden; }
+
+/* ---- Receipt photos (admin Delivery check) ---- */
+.rc-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.rc-head p { margin: 4px 0 0; font-size: .9rem; }
+.rc-head > button { width: auto; }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 12px; }
+.rc-thumb { padding: 0; border: 0; border-radius: 14px; overflow: hidden; aspect-ratio: 3 / 4; background: var(--soft, #f2f3f7); cursor: zoom-in; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.rc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rc-view { position: fixed; inset: 0; z-index: 95; background: rgba(10, 10, 14, .92); display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+.rc-view img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.rc-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: #fff; padding-top: 10px; font-size: .9rem; }
+.rc-bar button { width: auto; }

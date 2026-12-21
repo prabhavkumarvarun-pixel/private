@@ -21,6 +21,8 @@ function activityText(e) {
     case 'delivery': return [e.status === 'ok' ? '✅' : e.status === 'missing' ? '❌' : e.status === 'short' ? '⚠️' : '↩️',
       e.status === 'ok' ? `${e.item} arrived` : e.status === 'missing' ? `${e.item} missing from the delivery, added to the next order` : e.status === 'short' ? `${e.item} short: ${fmtQty(e.got)} of ${fmtQty(e.ordered)} came` : `cleared the delivery mark on ${e.item}`];
     case 'items-restored': return ['📦', `brought back ${e.n} item${e.n === 1 ? '' : 's'} from the archived version 1.0 list`];
+    case 'receipt-added': return ['📸', `added a receipt photo${wk}`];
+    case 'receipt-removed': return ['🗑', `removed a receipt photo${wk}`];
     case 'items-imported': return ['📥', `added ${e.added} item${e.added === 1 ? '' : 's'}${e.updated ? ` and updated ${e.updated}` : ''} to the inventory ${e.how === 'manual' ? 'by hand' : 'from a file'}`];
     case 'item-added': return ['🆕', `added “${e.item}” to the item list`];
     case 'item-changed': return ['✏️', `changed “${e.item}” in the item list${e.changes ? ` (${e.changes})` : ''}`];

@@ -55,6 +55,7 @@ const owners = require('./owners');
       ['/api/admin/reminders', 'PUT', { [biz.id]: 3 }],
       ['/api/admin/about', 'PUT', { app: 'Hacked' }],
       ['/api/admin/brand', 'PUT', { color: '#be123c' }],
+      ['/api/admin/receipts', 'POST', { week: '2026-12-21', image: 'data:image/jpeg;base64,AAAA', thumb: 'data:image/jpeg;base64,AAAA' }],
     ]) {
       r = await call(p, { method, body, cookie: oc });
       assert.strictEqual(r.status, 403, p);

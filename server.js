@@ -26,6 +26,8 @@ const importer = require('./importer');
 const store = require('./store');
 const backups = require('./backups');
 const platform = require('./platform');
+const nativePush = require('./native-push');
+const receipts = require('./receipts');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -176,7 +178,7 @@ function save() {
 function migrate() {
   let changed = false;
   db.items ||= []; db.submissions ||= []; db.purchased ||= {};
-  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.activity ||= []; db.reminders ||= {}; db.reminded ||= {}; db.pushSubs ||= []; db.about ||= { ...DEFAULT_ABOUT };
+  db.boards ||= {}; db.orderDays ||= {}; db.autoSent ||= {}; db.whatsapp ||= {}; db.deleted ||= []; db.prices ||= {}; db.spend ||= {}; db.suppliers ||= []; db.deliveries ||= {}; db.activity ||= []; db.reminders ||= {}; db.reminded ||= {}; db.pushSubs ||= []; db.receipts ||= []; db.about ||= { ...DEFAULT_ABOUT };
   for (const a of db.activity) a.id ||= newId(); // entries from before each had its own id
   // The founder section was removed from the app: drop its stored details too.
   for (const k of ['founder', 'founderTitle', 'founderIcon', 'founderBio', 'founderTags']) if (k in db.about) { delete db.about[k]; changed = true; }
@@ -747,6 +749,8 @@ function vapid() {
  * asks /api/push/message what to show.
  */
 async function pushTo(sub) {
+  // The phone app: Google or Apple delivers it, with the message itself.
+  if (sub.platform) return nativePush.send(sub, reminderMessage(sub.rid));
   const { publicKey, privateKey } = vapid();
   const aud = new URL(sub.endpoint).origin;
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -1042,7 +1046,7 @@ async function api(req, res, url) {
   }
 
   // An uploaded inventory file is larger than other requests: only for a signed-in owner or admin.
-  const bigBody = p.startsWith('/api/admin/items/import') && (owner || user) ? (p.endsWith('/preview') ? 7 * 1024 * 1024 : 2 * 1024 * 1024) : MAX_BODY;
+  const bigBody = p.startsWith('/api/admin/items/import') && (owner || user) ? (p.endsWith('/preview') ? 7 * 1024 * 1024 : 2 * 1024 * 1024) : p === '/api/admin/receipts' && (owner || user) ? 2.2 * 1024 * 1024 : MAX_BODY;
   let body = m === 'GET' || m === 'HEAD' ? {} : await readBody(req, bigBody);
   if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
   const rParam = String(url.searchParams.get('r') || body.restaurant || '').toLowerCase();
@@ -1093,7 +1097,8 @@ async function api(req, res, url) {
     return send(res, 200, sub ? reminderMessage(sub.rid) : { title: 'Supply list', body: 'Order day is coming up. Add anything that is running low.', url: '/' });
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') {
-    db.pushSubs = db.pushSubs.filter((x) => x.endpoint !== body.endpoint);
+    const endpoint = typeof body.endpoint === 'string' && body.endpoint, token = typeof body.token === 'string' && body.token;
+    db.pushSubs = db.pushSubs.filter((x) => !(endpoint && x.endpoint === endpoint) && !(token && x.token === token));
     save();
     return send(res, 200, { ok: true });
   }
@@ -1120,6 +1125,16 @@ async function api(req, res, url) {
       if (db.pushSubs.length > 500) db.pushSubs = db.pushSubs.slice(-500);
       save();
       return send(res, 200, { ok: true, reminderHours: db.reminders[rid] || null });
+    }
+    // The phone app: its Google (Android) or Apple (iPhone) notification token.
+    if (m === 'POST' && p === '/api/push/native') {
+      const platform = body.platform, token = body.token;
+      if (!nativePush.validToken(platform, token)) return fail(res, 400, 'This phone could not turn on notifications');
+      db.pushSubs = db.pushSubs.filter((x) => x.token !== token);
+      db.pushSubs.push({ platform, token, rid, who: user ? user.name : cleanStr(body.employee, 60), at: new Date().toISOString() });
+      if (db.pushSubs.length > 500) db.pushSubs = db.pushSubs.slice(-500);
+      save();
+      return send(res, 200, { ok: true, reminderHours: db.reminders[rid] || null, ready: nativePush.ready()[platform] });
     }
     if (m === 'GET' && p === '/api/suppliers') {
       // Where staff can sign in to order: just names and websites.
@@ -1246,7 +1261,7 @@ async function api(req, res, url) {
   // Who made a change in the admin console, for the activity log: the owner's own name.
   const actor = owner ? `${owner.firstName} ${owner.lastName}` : (user?.name || 'Owner');
   // The demo business (admin/admin, a public password): staff accounts and settings are locked.
-  if (owner?.demo && m !== 'GET' && (p.startsWith('/api/admin/accounts') || /^\/api\/admin\/(whatsapp|order-days|about|reminders|brand)(\/|$)/.test(p))) {
+  if (owner?.demo && m !== 'GET' && (p.startsWith('/api/admin/accounts') || /^\/api\/admin\/(whatsapp|order-days|about|reminders|brand|receipts)(\/|$)/.test(p))) {
     return fail(res, 403, 'Staff accounts and settings are locked in the demo account');
   }
   // Nothing outside the owner's business can be read or changed, whatever the request names.
@@ -1563,6 +1578,52 @@ async function api(req, res, url) {
     }
   }
   // Delivery check: what arrived. Missing and short amounts go on the next order's board.
+  // Receipt photos for a week (taken with the phone's camera in the app, or picked from files).
+  if (p === '/api/admin/receipts' || p.startsWith('/api/admin/receipts/')) {
+    const pick = (r) => { const id = findRestaurant(r)?.id || (scope.length === 1 ? scope[0] : null); return id && inScope(id) ? id : null; };
+    const out = (x) => ({ id: x.id, rid: x.rid, week: x.week, by: x.by, at: x.at, thumb: x.thumb, size: x.size });
+    if (m === 'GET' && p === '/api/admin/receipts') {
+      const rid = pick(url.searchParams.get('r')), week = url.searchParams.get('week');
+      if (!rid) return fail(res, 400, 'Pick one restaurant');
+      if (!isWeek(week) || weekStartOf(week) !== week) return fail(res, 400, 'Invalid week');
+      return send(res, 200, { receipts: db.receipts.filter((x) => x.rid === rid && x.week === week).map(out) });
+    }
+    if (m === 'POST' && p === '/api/admin/receipts') {
+      const rid = pick(body.restaurant), week = body.week;
+      if (!rid) return fail(res, 400, 'Pick one restaurant');
+      if (!isWeek(week) || weekStartOf(week) !== week) return fail(res, 400, 'Invalid week');
+      const img = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image || ''));
+      const thumb = String(body.thumb || '');
+      if (!img) return fail(res, 400, 'That is not a photo (JPEG, PNG or WebP)');
+      const data = Buffer.from(img[2], 'base64');
+      if (data.length > 1.5 * 1024 * 1024) return fail(res, 400, 'That photo is too large (up to 1.5 MB)');
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > 40 * 1024) return fail(res, 400, 'Invalid preview');
+      if (db.receipts.filter((x) => x.rid === rid && x.week === week).length >= 20) return fail(res, 400, 'Up to 20 receipt photos a week');
+      const r = { id: newId(), rid, week, by: actor, at: new Date().toISOString(), thumb, size: data.length };
+      await receipts.put(r.id, rid, img[1], data);
+      db.receipts.push(r);
+      logActivity(rid, actor, 'receipt-added', { week });
+      save();
+      return send(res, 200, { receipt: out(r) });
+    }
+    const mm2 = /^\/api\/admin\/receipts\/([a-f0-9]+)(\/photo)?$/.exec(p);
+    const r = mm2 && db.receipts.find((x) => x.id === mm2[1] && inScope(x.rid));
+    if (!r) return fail(res, 404, 'That photo no longer exists');
+    if (m === 'GET' && mm2[2]) {
+      const ph = await receipts.get(r.id);
+      if (!ph) return fail(res, 404, 'That photo no longer exists');
+      res.writeHead(200, { 'Content-Type': ph.mime, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(ph.data);
+    }
+    if (m === 'DELETE' && !mm2[2]) {
+      db.receipts = db.receipts.filter((x) => x !== r);
+      await receipts.del(r.id);
+      logActivity(r.rid, actor, 'receipt-removed', { week: r.week });
+      save();
+      return send(res, 200, { ok: true });
+    }
+    return fail(res, 404, 'Not found');
+  }
   if (m === 'POST' && p === '/api/admin/delivery') {
     const rid = findRestaurant(body.restaurant)?.id;
     const { week, key, status } = body;
@@ -1784,6 +1845,7 @@ function createServer() {
 
 load();
 backups.init({ dir: DATA_DIR, store });
+receipts.init({ dir: DATA_DIR, store });
 platform.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://') });
 accounts.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), legacy: KEEP_V1_ITEMS });
 owners.init({ db: () => db, save: () => save(), isSecure: auth.APP_URL.startsWith('https://'), idle: ADMIN_IDLE_MINUTES, max: accounts.MAX_DAYS });

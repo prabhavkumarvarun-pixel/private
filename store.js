@@ -45,6 +45,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS activity_at ON activity (at DESC)',
   'CREATE INDEX IF NOT EXISTS activity_business ON activity (business_id, at DESC)',
   `CREATE TABLE IF NOT EXISTS app_data (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS receipt_photos (id text PRIMARY KEY, business_id text, mime text NOT NULL, data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS backups (id serial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), reason text NOT NULL, size integer NOT NULL, data bytea NOT NULL)`,
 ];
 

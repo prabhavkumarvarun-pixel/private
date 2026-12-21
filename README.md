@@ -38,6 +38,24 @@ Each business only sees its own staff, lists, items, suppliers, spend, report, a
 - **Light or dark.** `public/theme.js` (loaded in each page's `<head>`, so there is no flash) sets `html[data-theme]`. *Auto* follows the phone or computer; *Light* or *Dark* can be picked in the staff app's More menu, on the admin console's *Brand & About* page, and with the small icon on the sign-in and platform pages. The choice is kept on that device. The dark styles are the `html[data-theme="dark"]` rules in `style.css`, `home.css` and `platform.html`.
 - **Category colours** come from one shared list in `public/appnav.js` (`catHue`, `catEmoji`), so a category has the same colour in the staff app, the admin console and the reports.
 
+## Phone app: share sheet, camera and notifications
+
+The Android and iPhone app is in its own repo, `supply-list-mobile`. It opens this site, and `public/native.js` lets the pages use the phone's own features when they run inside it. In a browser the same buttons fall back to what the browser can do.
+
+- **Share:** the invite card and the shopping list (**📤 Share**) open the phone's share sheet. Where there is none, the text is copied instead.
+- **Receipt photos:** **Delivery check** has a **📸 Receipts** card for each week. In the app, **📷 Take a photo** opens the camera or the photo library; in a browser, **📷 Add a photo** opens the file picker (or the camera on a phone).
+  - Photos are shrunk on the phone (up to about 1800 px) and kept apart from the rest of the data: in the `receipt_photos` table with PostgreSQL, or in `DATA_DIR/receipts` otherwise. Backups don't include them.
+  - Up to 20 photos per week per business. Only the business's owner can see them. They're locked in the demo account.
+- **Notifications:** **🔔 Remind me** in the app registers the phone with Google (Android) or Apple (iPhone), and order-day reminders arrive as real notifications. Each platform starts working once its Railway variables are set:
+
+| Variable | What it is |
+|---|---|
+| `FCM_SERVICE_ACCOUNT` | Android. In Firebase: Project settings → Service accounts → Generate new private key. Paste the whole JSON file's text. |
+| `APNS_KEY` | iPhone. In Apple Developer: Keys → + → Apple Push Notifications service. Paste the `.p8` file's text. |
+| `APNS_KEY_ID`, `APNS_TEAM_ID` | The key's ID, and your team ID (both shown in Apple Developer). |
+| `APNS_BUNDLE_ID` | The app ID, e.g. `app.supplylist.mobile`. |
+| `APNS_SANDBOX` | `1` while testing with apps run from Xcode; leave out for TestFlight and the App Store. |
+
 ## Email verification (archived)
 
 Verifying owners' and staff emails before their account is made is saved on the branch `feature/email-verification`. It needs a domain of your own verified in Resend, so it is not in the app for now.

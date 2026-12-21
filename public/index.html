@@ -147,6 +147,7 @@
 
 <script src="/idle.js"></script>
 <script src="/appnav.js"></script>
+<script src="/native.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -838,6 +839,14 @@
   }
   const b64ToBytes = (b64) => { const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); };
   async function enableReminders() {
+    // In the phone app: a real notification from Google or Apple.
+    if (native.isApp) {
+      const token = await native.pushToken();
+      const r = await api('/api/push/native', { method: 'POST', body: JSON.stringify({ restaurant: RID, platform: native.platform, token, employee: myName() }) });
+      localStorage.setItem('push-on:' + RID, '1');
+      toast(r.ready ? `🔔 You'll get a reminder ${board.reminderHours} hours before the order goes out` : '🔔 Reminder on. Notifications start once the app is fully set up.');
+      return renderStatus();
+    }
     const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
     const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
@@ -855,6 +864,13 @@
     renderStatus();
   }
   async function disableReminders() {
+    if (native.isApp) {
+      const token = await native.pushOff();
+      if (token) await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ token }) }).catch(() => {});
+      localStorage.removeItem('push-on:' + RID);
+      toast('Reminder turned off on this phone');
+      return renderStatus();
+    }
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
     const sub = reg && await reg.pushManager.getSubscription();
     if (sub) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); }

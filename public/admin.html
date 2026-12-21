@@ -226,6 +226,7 @@
       </div>
       <div class="actions">
         <button id="printBtn">🖨 Print</button>
+        <button id="shareBtn">📤 Share</button>
         <button id="copyBtn">📋 Copy as text</button>
         <button id="waBtn">💬 Send on WhatsApp</button>
         <button id="csvBtn">⬇ Download Excel/CSV</button>
@@ -413,6 +414,7 @@
 <script src="/idle.js"></script>
 <script src="/activity-text.js"></script>
 <script src="/appnav.js"></script>
+<script src="/native.js"></script>
 <dialog id="mgDlg" class="mg">
   <form method="dialog" id="mgForm" novalidate>
     <h2 id="mgTitle"></h2>
@@ -870,7 +872,7 @@
           for (const r of mine) if (!d[r.key]) { try { const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: x.id, week: summary.week, key: r.key, status: 'ok' }) }); summary.delivery[x.id] = res.delivery; } catch (err) { toast(err.message); break; } }
           renderDelivery(); toast('Marked as arrived');
         } }) : null);
-      if (!mine.length) return el('div', { className: 'card' }, emptyState('📦', 'Nothing to check yet', 'Once a list is sent for this week, tick off what arrived here. Anything missing goes onto the next order.'));
+      if (!mine.length) return [el('div', { className: 'card' }, emptyState('📦', 'Nothing to check yet', 'Once a list is sent for this week, tick off what arrived here. Anything missing goes onto the next order.')), receiptsCard(x.id, summary.week)];
       let lastCat = null;
       const list = el('div', { className: 'dl-list' }, ...mine.flatMap(r => {
         const st = d[r.key];
@@ -880,9 +882,49 @@
             el('small', { className: 'muted', textContent: st?.status === 'short' ? `Ordered ${fmtQty(r.byRestaurant[x.id])} · ${fmtQty(st.got)} came` : `Ordered ${fmtQty(r.byRestaurant[x.id])}` })),
           el('div', { className: 'pick' }, ...['ok', 'short', 'missing'].map(k => el('button', { className: (st?.status === k ? 'on ' : '') + k, textContent: D_LABEL[k], ariaPressed: String(st?.status === k), onclick: () => markDelivery(x.id, r, k) }))))];
       }));
-      return el('div', { className: 'card' }, head, list);
-    });
+      return [el('div', { className: 'card' }, head, list), receiptsCard(x.id, summary.week)];
+    }).flat();
     $('deliveryBox').replaceChildren(el('p', { className: 'muted', style: 'margin:4px 2px 10px', textContent: `Week of ${fmtWeek(summary.week)} (change the week at the top).` }), ...boxes);
+  }
+
+  // ---- Receipt photos: taken with the phone's camera in the app, or picked from files ----
+  const receiptCache = {};
+  function receiptsCard(rid, week) {
+    const k = rid + ':' + week, list = receiptCache[k];
+    if (list === undefined) {
+      receiptCache[k] = null;
+      api(`/api/admin/receipts?r=${encodeURIComponent(rid)}&week=${week}`).then(r => { receiptCache[k] = r.receipts; if (tab === 'delivery') renderDelivery(); })
+        .catch(() => { delete receiptCache[k]; });
+    }
+    const add = el('button', { type: 'button', className: 'primary shrink', textContent: native.isApp ? '📷 Take a photo' : '📷 Add a photo', onclick: async () => {
+      try {
+        const ph = await native.photo(); if (!ph) return;
+        add.disabled = true; add.textContent = 'Uploading…';
+        const r = await api('/api/admin/receipts', { method: 'POST', body: JSON.stringify({ restaurant: rid, week, image: ph.image, thumb: ph.thumb }) });
+        (receiptCache[k] ||= []).push(r.receipt); toast('Receipt photo saved');
+      } catch (e) { toast(e.message); }
+      renderDelivery();
+    } });
+    const thumbs = (list || []).map(x => el('button', { type: 'button', className: 'rc-thumb', title: `Added by ${x.by}`, ariaLabel: `Receipt photo added by ${x.by}`, onclick: () => openReceipt(x, k) },
+      el('img', { src: x.thumb, alt: '' })));
+    return el('div', { className: 'card rc-card' },
+      el('div', { className: 'rc-head' }, el('div', {}, el('b', { textContent: '📸 Receipts' }), badge(rid) ? ' ' : null, badge(rid),
+        el('p', { className: 'muted', textContent: list === null ? 'Loading…' : list?.length ? `${list.length} photo${list.length === 1 ? '' : 's'} for this week. Tap one to see it full size.` : "Keep a photo of each supplier's delivery receipt or invoice with this week." })), add),
+      thumbs.length ? el('div', { className: 'rc-grid' }, ...thumbs) : null);
+  }
+  function openReceipt(x, k) {
+    const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const del = el('button', { type: 'button', className: 'danger-btn', textContent: '🗑 Delete photo', onclick: async () => {
+      if (!confirm('Delete this receipt photo?')) return;
+      try { await api('/api/admin/receipts/' + x.id, { method: 'DELETE' }); receiptCache[k] = (receiptCache[k] || []).filter(y => y.id !== x.id); close(); renderDelivery(); toast('Photo deleted'); }
+      catch (e) { toast(e.message); }
+    } });
+    const back = el('div', { className: 'rc-view', role: 'dialog', ariaModal: 'true', ariaLabel: 'Receipt photo', onclick: (e) => { if (e.target === back) close(); } },
+      el('img', { src: `/api/admin/receipts/${x.id}/photo`, alt: 'Receipt photo' }),
+      el('div', { className: 'rc-bar' }, el('span', { textContent: `${x.by} · ${new Date(x.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }),
+        el('span', { style: 'flex:1' }), del, el('button', { type: 'button', textContent: 'Close', onclick: close })));
+    document.body.append(back); document.addEventListener('keydown', onKey);
   }
 
   // ---- Suppliers ----
@@ -1299,10 +1341,7 @@
     if (!business) return null;
     const link = `${location.origin}/?join=${business.code}`;
     const msg = `Join ${business.name} on Supply List so you can add what we need to the order board.\nBusiness ID: ${business.code}\nCreate your account here: ${link}`;
-    const share = async () => {
-      if (navigator.share) { try { await navigator.share({ title: `Join ${business.name}`, text: msg }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      await navigator.clipboard.writeText(msg); toast('Invite copied. Paste it to your staff');
-    };
+    const share = async () => { if (await native.share({ title: `Join ${business.name}`, text: msg }) === 'copied') toast('Invite copied. Paste it to your staff'); };
     return el('div', { className: 'invite-card' },
       el('div', { className: 'ic-head' }, el('span', { className: 'ic-ico', textContent: '✉️', ariaHidden: 'true' }),
         el('div', {}, el('b', { textContent: 'Invite your staff' }),
@@ -1765,6 +1804,7 @@
     } catch (e) { toast(e.message); }
   });
   $('printBtn').addEventListener('click', () => window.print());
+  $('shareBtn').addEventListener('click', async () => { if (await native.share({ title: 'Shopping list', text: listText() }) === 'copied') toast('Copied — paste it anywhere'); });
   $('copyBtn').addEventListener('click', async () => { await navigator.clipboard.writeText(listText()); toast('Copied — paste it anywhere'); });
   $('waBtn').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(listText()), '_blank', 'noopener'));
   $('csvBtn').addEventListener('click', () => {

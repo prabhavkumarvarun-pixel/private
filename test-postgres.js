@@ -115,6 +115,15 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.strictEqual(b.status, 200, JSON.stringify(b.body));
     r = await call(s.base, '/api/admin/items', { cookie: b.cookie });
     assert.ok(JSON.stringify(r.body).includes('Basmati rice'), 'items moved too');
+    // Receipt photos go in their own table, not in app_data.
+    const wk = (await call(s.base, `/api/config?r=${cafe.id}`, { cookie: b.cookie })).body.nextWeek;
+    const pic = Buffer.alloc(3000, 9);
+    r = await call(s.base, '/api/admin/receipts', { method: 'POST', cookie: b.cookie, body: { restaurant: cafe.id, week: wk, image: 'data:image/jpeg;base64,' + pic.toString('base64'), thumb: 'data:image/jpeg;base64,AAAA' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    const pr = (await sql.query('SELECT business_id, mime, data FROM receipt_photos WHERE id = $1', [r.body.receipt.id])).rows[0];
+    assert.deepStrictEqual([pr.business_id, pr.mime, Buffer.compare(pr.data, pic)], [cafe.id, 'image/jpeg', 0]);
+    const back = await fetch(`${s.base}/api/admin/receipts/${r.body.receipt.id}/photo`, { headers: { cookie: b.cookie } });
+    assert.strictEqual(Buffer.compare(Buffer.from(await back.arrayBuffer()), pic), 0, 'the photo comes back from the database');
     assert.strictEqual((await call(s.base, '/api/platform/overview', { cookie: (await login(s.base, 'boss@example.com')).cookie })).status, 401, 'an owner sign-in never opens it');
     r = await call(s.base, '/api/platform/overview', { cookie: await platformSignIn(s) });
     assert.deepStrictEqual([r.body.storage.mode, r.body.storage.ok, r.body.totals.businesses, r.body.totals.staff], ['PostgreSQL database', true, 2, 1]);
