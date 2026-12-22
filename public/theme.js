@@ -2,7 +2,9 @@
    The choice is kept on this device. Loaded in <head> so the page never flashes the wrong colours. */
 (function () {
   // Inside the phone app (Capacitor), mark the page before it draws, so app-only styles apply at once.
-  try { if (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) document.documentElement.classList.add('in-app'); } catch {}
+  // The app adds "SupplyListApp" to its browser name (capacitor.config.json appendUserAgent),
+  // so this works even before, or without, Capacitor's own script on the page.
+  try { if (/SupplyListApp/.test(navigator.userAgent) || (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) document.documentElement.classList.add('in-app'); } catch {}
   const KEY = 'theme';
   const media = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
   const choice = () => { try { const c = localStorage.getItem(KEY); return c === 'light' || c === 'dark' ? c : 'auto'; } catch { return 'auto'; } };

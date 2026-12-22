@@ -1342,3 +1342,9 @@ html[data-theme="dark"] .theme-switch button.on { background: #3a3d4a !important
 .rc-view img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 .rc-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: #fff; padding-top: 10px; font-size: .9rem; }
 .rc-bar button { width: auto; }
+
+/* Phone app: feel like an app, not a web page. No rubber-band pull at the page edges,
+   no grey flash when tapping, and no selecting labels by accident (typing still works). */
+html.in-app { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+html.in-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.in-app :is(input, textarea, select, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; }

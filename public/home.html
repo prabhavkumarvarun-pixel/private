@@ -317,7 +317,7 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     const one = data.restaurants.length === 1; // the new model: one board, no restaurant names
     // In the phone app, go straight to the board: no "Open the board" step, and the
     // Back button can't return to this page or to sign-in (replace, not a new page).
-    if (one && window.native?.isApp) { localStorage.setItem('supply-restaurant', data.restaurants[0].id); location.replace('/' + data.restaurants[0].id); return; }
+    if (one && document.documentElement.classList.contains('in-app')) { localStorage.setItem('supply-restaurant', data.restaurants[0].id); location.replace('/' + data.restaurants[0].id); return; }
     if (!one) $('pickQ').textContent = 'Which restaurant are you ordering for?';
     const last = localStorage.getItem('supply-restaurant');
     $('rcards').replaceChildren(...data.restaurants.map((r, i) => {
@@ -330,7 +330,7 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
           r.lastSentAt ? el('span', { className: 'rc-line muted', textContent: `Last list ${ago(r.lastSentAt)}${r.lastSentBy ? ' by ' + r.lastSentBy : ''}` }) : null),
         el('span', { className: 'rc-go', 'aria-hidden': 'true', textContent: '→' }),
         r.id === last ? el('span', { className: 'rc-tag', textContent: 'Last used' }) : null);
-      a.addEventListener('click', (e) => { e.preventDefault(); localStorage.setItem('supply-restaurant', r.id); a.classList.add('going'); setTimeout(() => { if (window.native?.isApp) location.replace('/' + r.id); else location.href = '/' + r.id; }, reduce ? 0 : 220); });
+      a.addEventListener('click', (e) => { e.preventDefault(); localStorage.setItem('supply-restaurant', r.id); a.classList.add('going'); setTimeout(() => { if (document.documentElement.classList.contains('in-app')) location.replace('/' + r.id); else location.href = '/' + r.id; }, reduce ? 0 : 220); });
       // a little tilt towards the pointer
       a.addEventListener('pointermove', (e) => { if (reduce || e.pointerType !== 'mouse') return; const b = a.getBoundingClientRect(); a.style.setProperty('--rx', ((e.clientY - b.top) / b.height - .5) * -6 + 'deg'); a.style.setProperty('--ry', ((e.clientX - b.left) / b.width - .5) * 8 + 'deg'); });
       a.addEventListener('pointerleave', () => { a.style.removeProperty('--rx'); a.style.removeProperty('--ry'); });
