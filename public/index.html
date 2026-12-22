@@ -115,7 +115,7 @@
     <div class="foot">
       <label for="note">Note for the owner (optional, everyone sees it)</label>
       <textarea id="note" placeholder="e.g. Fridge in the back is almost empty"></textarea>
-      <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send board to the owner</button>
+      <button class="primary" id="submitBtn" style="width:100%;margin-top:10px;padding:13px;border-radius:999px">Send</button>
     </div>
   </section>
 </div>
@@ -618,12 +618,11 @@
         phoneView ? el('div', { className: 'saved-how' }, `Everyone adds to this one list, any day. It stays saved until it's sent.`) : '📅 Order for the week of ' + fmtWeek(week) + ' · everyone shares this board',
         el('div', { className: 'saved-when' }, '⏰ ' + scheduleText()),
         board.sentAt ? el('div', { className: 'sent-note', textContent: `✓ Last sent by ${board.sentBy}, ${fmtWhen(board.sentAt)}. Anything here now is new since then.` }) : '');
-      $('submitBtn').textContent = phoneView ? 'Send the cart now' : 'Send board to the owner';
+      $('submitBtn').textContent = 'Send';
     }
     const body = $('sheetBody');
     if (!keys.length) {
-      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: editing ? '📝' : '🛒' }), el('b', { className: 'empty-t', textContent: editing ? 'This list is empty' : 'Your cart is empty' }), el('p', { textContent: editing ? 'Tap items to add them.' : wide.matches ? 'When something is running low, tap it to add it here.' : 'When something is running low, add it from the Board. It stays here until order day.' }),
-        !editing ? el('button', { className: 'primary', textContent: '📝 Add items', style: 'border-radius:999px;padding:10px 18px', onclick: () => showView('order') }) : null));
+      body.replaceChildren(el('div', { className: 'empty' }, el('div', { className: 'big', textContent: editing ? '📝' : '🛒' }), el('b', { className: 'empty-t', textContent: editing ? 'This list is empty' : 'Your cart is empty' }), el('p', { textContent: editing ? 'Tap items to add them.' : wide.matches ? 'When something is running low, tap it to add it here.' : 'When something is running low, add it from the Board. It stays here until order day.' })));
       return;
     }
     const focusKey = document.activeElement?.dataset?.key;
