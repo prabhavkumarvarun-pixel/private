@@ -373,6 +373,13 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
       : el('a', { href: '#', className: 'nav-cta', textContent: 'Sign in', onclick: (e) => { e.preventDefault(); showTab('login'); $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); } }));
   }
 
+  // Phone app: the sign-in screen stays put. Only if it is taller than the screen (very large
+  // text) is scrolling allowed, so the buttons can still be reached.
+  if (document.documentElement.classList.contains('in-app')) {
+    const fit = () => { const h = document.querySelector('.hero-in'); document.body.classList.toggle('app-tall', !!h && h.scrollHeight > innerHeight - 40); };
+    addEventListener('resize', fit); new ResizeObserver(fit).observe(document.querySelector('.hero-in')); fit();
+  }
+
   // ---------- animations ----------
   // Headline types itself; activity bubbles; icons follow the mouse
   FX.typewriter($('rot'), ['order what you need.', 'from any phone.', 'with your whole team.', 'on time, every week.']);

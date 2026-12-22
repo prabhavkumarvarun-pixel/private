@@ -469,3 +469,11 @@ html.in-app .home .auth-form { gap: 10px; }
 html.in-app .home .auth-form input { padding-top: 10px; padding-bottom: 10px; }
 html.in-app .home .hnav .brand { color: var(--ink); }
 html.in-app[data-theme="dark"] .home .hnav .brand { color: #fff; }
+/* Phone app: the sign-in screen is fixed in place. No scroll box, so dragging does not
+   move or stretch the card. (If the text is so large that the form doesn't fit, .app-tall
+   lets it scroll again so nothing is out of reach.) */
+html.in-app:has(body.home), html.in-app body.home { overflow: hidden; overscroll-behavior: none; }
+html.in-app .home .auth-wrap, html.in-app .home .picker2 { overflow: visible; max-height: none; }
+html.in-app .home .hero { touch-action: none; overscroll-behavior: none; }
+html.in-app body.home.app-tall { overflow-y: auto; height: auto; }
+html.in-app body.home.app-tall .hero { height: auto; min-height: 100svh; touch-action: auto; }
