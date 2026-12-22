@@ -1348,3 +1348,6 @@ html[data-theme="dark"] .theme-switch button.on { background: #3a3d4a !important
 html.in-app { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 html.in-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 html.in-app :is(input, textarea, select, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; }
+/* Phone app: no scroll bars on the page or inside lists and panels (scrolling still works). */
+html.in-app, html.in-app * { scrollbar-width: none; }
+html.in-app ::-webkit-scrollbar { display: none; width: 0; height: 0; }
