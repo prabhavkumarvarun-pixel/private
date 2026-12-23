@@ -5,6 +5,42 @@
   // The app adds "SupplyListApp" to its browser name (capacitor.config.json appendUserAgent),
   // so this works even before, or without, Capacitor's own script on the page.
   try { if (/SupplyListApp/.test(navigator.userAgent) || (window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) document.documentElement.classList.add('in-app'); } catch {}
+  // Phone app: a welcome screen (logo + "Good morning, Asha 👋") drawn by CSS from the very
+  // first frame, on the start page and the board. It covers sign-in → board as one smooth step
+  // and fades away when the board is ready (appSplash.done()), instead of showing pages load.
+  const root = document.documentElement;
+  const hello = () => {
+    let first = ''; try { first = (localStorage.getItem('supply-first-name') || '').trim(); } catch {}
+    const h = new Date().getHours();
+    return first ? `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${first} 👋` : 'Supply List';
+  };
+  let splashTimer = null;
+  // Shown for at least MIN ms (counted across the page change from sign-in to the board),
+  // so it reads as a welcome, not a flicker.
+  const MIN = 800;
+  const since = () => { try { const t = +sessionStorage.getItem('splash-at'); return t && Date.now() - t < 8000 ? t : 0; } catch { return 0; } };
+  let shownAt = since() || Date.now();
+  const splash = window.appSplash = {
+    show(name) {
+      if (!root.classList.contains('in-app')) return;
+      if (name) { shownAt = Date.now(); try { sessionStorage.setItem('splash-at', String(shownAt)); } catch {} }
+      if (name) { try { localStorage.setItem('supply-first-name', String(name).trim().split(/\s+/)[0]); } catch {} }
+      root.dataset.hello = hello();
+      root.classList.remove('app-ready'); root.classList.add('app-loading');
+      clearTimeout(splashTimer); splashTimer = setTimeout(() => splash.done(), 10000); // never stuck
+    },
+    done() {
+      clearTimeout(splashTimer);
+      if (!root.classList.contains('app-loading') || root.classList.contains('app-ready')) return;
+      const wait = Math.max(0, MIN - (Date.now() - shownAt));
+      splashTimer = setTimeout(() => {
+        try { sessionStorage.removeItem('splash-at'); } catch {}
+        root.classList.add('app-ready');
+        setTimeout(() => root.classList.remove('app-loading', 'app-ready'), 550);
+      }, wait);
+    },
+  };
+  if (root.classList.contains('in-app') && !/^\/(admin|platform|signed-out|auth)(\/|$|\.)/.test(location.pathname)) splash.show();
   const KEY = 'theme';
   const media = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
   const choice = () => { try { const c = localStorage.getItem(KEY); return c === 'light' || c === 'dark' ? c : 'auto'; } catch { return 'auto'; } };

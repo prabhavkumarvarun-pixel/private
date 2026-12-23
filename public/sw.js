@@ -3,7 +3,7 @@
 //    basements). Always asks the network first, so nothing is ever out of date when online.
 // 2. Shows the order-day reminder. The push carries no message; this asks the server what
 //    to say, so the text is always current (time left, items on the list).
-const CACHE = 'supply-offline-v5';
+const CACHE = 'supply-offline-v6';
 const SHELL = ['/style.css', '/idle.js', '/appnav.js', '/theme.js', '/native.js', '/icon.svg', '/manifest.webmanifest'];
 // Only the staff app's own reads are kept. Never the admin portal, sign-in or anything that changes data.
 const KEEP_API = /^\/api\/(config|me|restaurants|catalog|board|my-lists|suppliers|home)$/;

@@ -1351,3 +1351,15 @@ html.in-app :is(input, textarea, select, [contenteditable="true"]) { -webkit-use
 /* Phone app: no scroll bars on the page or inside lists and panels (scrolling still works). */
 html.in-app, html.in-app * { scrollbar-width: none; }
 html.in-app ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Phone app welcome screen (see theme.js appSplash): covers pages while they load, so sign in →
+   board is one smooth step. Drawn with CSS on <html>, so it is there from the first frame. */
+html.app-loading::before, html.app-loading::after { position: fixed; z-index: 2147483000; pointer-events: auto; transition: opacity .4s ease, transform .4s ease; }
+html.app-loading::before { content: ""; inset: 0; background: url(/icon.svg) no-repeat center calc(50% - 62px) / 76px auto, radial-gradient(80% 45% at 50% 42%, color-mix(in srgb, #6d5dd3 12%, transparent), transparent 70%), var(--bg); }
+html.app-loading::after { content: attr(data-hello); left: 16px; right: 16px; top: calc(50% + 6px); transform: translateY(-50%); text-align: center; font: 700 1.35rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); letter-spacing: -.01em; animation: app-hello .5s ease both; }
+html.app-loading body { overflow: hidden; }
+html.app-loading.app-ready::before, html.app-loading.app-ready::after { opacity: 0; }
+html.app-loading.app-ready::after { transition-duration: .18s; }       /* the words go first */
+html.app-loading.app-ready::before { transition-delay: .12s; }         /* then the screen fades to the board */
+html.app-loading.app-ready::after { transform: translateY(-50%) scale(.96); }
+@keyframes app-hello { from { opacity: 0; transform: translateY(-46%); } to { opacity: 1; transform: translateY(-50%); } }

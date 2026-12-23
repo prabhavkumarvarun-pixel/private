@@ -328,7 +328,7 @@
     if (first) return;
     try {
       const oldName = new Map(catalog.map(i => [i.id, i.name.toLowerCase()]));
-      catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
+      catalog = (await catalogReq).items;
       const names = new Map(catalog.map(i => [i.name.toLowerCase(), i.id]));
       // Lines still using an old id move to the item's current id.
       for (const k of Object.keys(cart)) {
@@ -1165,6 +1165,7 @@
 
   // ---------- restaurant picker ----------
   function showPicker(restaurants, message) {
+    window.appSplash?.done();
     document.body.classList.add('picking');
     $('order').classList.add('hidden');
     $('title').textContent = message ? 'No access yet' : 'Which restaurant are you at?';
@@ -1179,8 +1180,8 @@
 
   async function init() {
     placeWho(); wide.addEventListener('change', () => { placeWho(); closeSheet(); closeSide(); placeSheet(); renderCart(); });
-    const { restaurants } = await api('/api/restaurants');
-    const me = await api('/api/me');
+    const [{ restaurants }, me] = await Promise.all([api('/api/restaurants'), api('/api/me')]);
+    if (me.user?.name) try { localStorage.setItem('supply-first-name', me.user.name.trim().split(/\s+/)[0]); } catch {}
     // Session timeout: sign out after a while without using the app (accounts only; Okta has its own).
     if (me.user?.account && me.sessionIdleMinutes) {
       IdleTimer({
@@ -1224,6 +1225,7 @@
     } else if (me.sso) {
       $('whoCard').append(el('p', { className: 'muted', style: 'margin:8px 0 0' }, el('a', { href: loginUrl(), textContent: 'Sign in with Okta' })));
     }
+    const catalogReq = api('/api/catalog?r=' + encodeURIComponent(RID)); // in parallel with the settings
     config = await api('/api/config?r=' + encodeURIComponent(RID));
     catalogVer = config.catalogVersion || null;
     // Next week's board, unless they picked another week that hasn't passed yet.
@@ -1236,7 +1238,7 @@
     $('weekPick').addEventListener('click', (e) => { e.preventDefault(); openWeeks(); });
     $('weekPick').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openWeeks(); } });
     if (config.needsStaffCode) $('codeWrap').classList.remove('hidden');
-    catalog = (await api('/api/catalog?r=' + encodeURIComponent(RID))).items;
+    catalog = (await catalogReq).items;
 
     // Suppliers: links to sign in and order (set by the owner in the admin portal)
     api('/api/suppliers?r=' + encodeURIComponent(RID)).then(({ suppliers }) => {
@@ -1254,6 +1256,7 @@
     resetAll();
     const restored = restorePending(); // changes made offline last time
     await refreshBoard(true);
+    window.appSplash?.done(); // phone app: the board is ready, fade the welcome screen away
     await loadMyLists();
     if (restored) { setSaveState('busy', 'Sending changes saved on this phone…'); flush(); }
     renderOffline();
@@ -1341,7 +1344,7 @@
     mNav.setActive(document.body.dataset.view || 'order');
     mNav.setBadge('saved', Object.keys(cart).length);
   }
-  init().catch(e => { $('weekLabel').textContent = 'Could not load: ' + e.message; });
+  init().catch(e => { window.appSplash?.done(); $('weekLabel').textContent = 'Could not load: ' + e.message; });
 })();
 </script>
 </body>

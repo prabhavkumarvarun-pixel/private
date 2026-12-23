@@ -258,6 +258,12 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     btn.disabled = true; btn.classList.add('loading');
     try {
       const { user } = await api(path, { method: 'POST', body: JSON.stringify(body) });
+      if (window.appSplash && document.documentElement.classList.contains('in-app')) {
+        // Phone app: straight to the welcome screen, which stays until the board is ready.
+        appSplash.show(user.name);
+        if (next) { location.replace(next); return; }
+        return signedIn({ ...user, account: true });
+      }
       $('authCard').classList.add('done');
       if (next) { location.replace(next); return; }
       setTimeout(() => signedIn({ ...user, account: true }), reduce ? 0 : 350);
@@ -311,13 +317,15 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     $('heroCopy').classList.add('compact');
     renderNav();
     let data;
-    try { data = await api('/api/home'); } catch (e) { if (e.status === 401) return signedOut(); $('rcards').replaceChildren(el('p', { className: 'err', textContent: e.message })); return; }
+    try { data = await api('/api/home'); } catch (e) { window.appSplash?.done(); if (e.status === 401) return signedOut(); $('rcards').replaceChildren(el('p', { className: 'err', textContent: e.message })); return; }
+    if (!data.restaurants.length) window.appSplash?.done();
     if (!data.restaurants.length && data.linked === false && me.user?.account) return showJoin();
     if (!data.restaurants.length) { $('rcards').replaceChildren(el('div', { className: 'banner', textContent: "Your account hasn't been given access yet. Ask the owner." })); return; }
     const one = data.restaurants.length === 1; // the new model: one board, no restaurant names
     // In the phone app, go straight to the board: no "Open the board" step, and the
     // Back button can't return to this page or to sign-in (replace, not a new page).
-    if (one && document.documentElement.classList.contains('in-app')) { localStorage.setItem('supply-restaurant', data.restaurants[0].id); location.replace('/' + data.restaurants[0].id); return; }
+    if (one && document.documentElement.classList.contains('in-app')) { appSplash?.show(user.name); localStorage.setItem('supply-restaurant', data.restaurants[0].id); location.replace('/' + data.restaurants[0].id); return; }
+    window.appSplash?.done(); // several places or nothing to open yet: show this page
     if (!one) $('pickQ').textContent = 'Which restaurant are you ordering for?';
     const last = localStorage.getItem('supply-restaurant');
     $('rcards').replaceChildren(...data.restaurants.map((r, i) => {
@@ -455,12 +463,14 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     $('aboutApp').replaceChildren(...String(a.app || '').split(/\n+/).filter(Boolean).map(p => el('p', { textContent: p })));
     $('rCodeWrap').classList.toggle('hidden', !me.needsStaffCode);
     $('oktaBox').classList.toggle('hidden', !me.sso);
+    if (params.has('signout') || (params.has('timeout') && !me.user)) window.appSplash?.done();
     if (params.has('signout')) { await signOut(); return; }
     if (params.has('timeout') && !me.user) { history.replaceState(null, '', next ? '/?next=' + encodeURIComponent(next) : '/'); timedOutNote(); return; }
     if (me.user) {
       if (next) { location.replace(next); return; }
       signedIn(me.user);
     } else {
+      window.appSplash?.done();
       if (params.get('join')) { $('rBiz').value = fmtBiz(params.get('join')); $('rBiz').dispatchEvent(new Event('input')); showTab('register'); }
       else if (params.has('register')) showTab('register');
       if (next) toast('Please sign in first');
