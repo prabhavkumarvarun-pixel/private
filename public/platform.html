@@ -264,6 +264,7 @@
     <section id="tab-speed" class="hidden">
       <div class="card">
         <h2 style="margin:0 0 4px">⚡ Speed</h2>
+        <p class="muted" style="margin:0 0 8px" id="spdCopies"></p>
         <p class="muted" style="margin:0 0 12px">How long the app takes to answer. <b>p50</b>: a typical request. <b>p95</b>: 1 in 20 is slower than this, what the slowest users feel. <b>p99</b>: 1 in 100. Counted since the app last started.</p>
         <div class="pick" role="group" aria-label="Period" style="margin-bottom:12px"><button type="button" class="on" data-span="hour">Last hour</button><button type="button" data-span="day">Last 24 hours</button></div>
         <div id="spdTop"></div>
@@ -287,6 +288,12 @@
         <thead><tr><th>Made</th><th>Kind</th><th class="n">Size</th><th></th></tr></thead>
         <tbody id="bkBody"></tbody>
       </table></div>
+      <div class="card">
+        <h2 style="margin:0 0 4px">⚙️ Background jobs</h2>
+        <p class="muted" style="margin:0 0 10px">Slow work (reminders to phones, backups) is done in the background, so nobody waits for it. A job that fails is tried again by itself; one that still fails can be tried again here.</p>
+        <div id="jobCounts" class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px"></div>
+        <div id="jobList"></div>
+      </div>
     </section>
    </div>
 
@@ -527,12 +534,32 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
   async function loadBackups() {
     try { const r = await api('/api/platform/backups'); renderBackups(r.backups, r.keep, r.where); }
     catch (e) { toast(e.message); }
+    loadJobs();
+  }
+  // ---- background jobs ----
+  const JOB_STATUS = { queued: '⏳ Waiting', running: '⚙️ Working', done: '✅ Done', failed: '⚠️ Failed' };
+  async function loadJobs() {
+    let r;
+    try { r = await api('/api/platform/jobs'); } catch (e) { return $('jobList').replaceChildren(el('p', { className: 'muted', textContent: e.message })); }
+    $('jobCounts').replaceChildren(...['queued', 'running', 'failed', 'done'].map((k) => el('div', { className: 'stat' }, el('b', { textContent: String(r.counts[k] || 0), style: k === 'failed' && r.counts[k] ? 'color:#c0392b' : '' }), el('span', { textContent: JOB_STATUS[k] }))));
+    const list = r.jobs.slice(0, 20);
+    $('jobList').replaceChildren(...(list.length ? list.map((j) => el('div', { className: 'row', style: 'justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);flex-wrap:wrap' },
+      el('span', {}, el('b', { textContent: j.label }), el('span', { className: 'muted', textContent: ` · ${JOB_STATUS[j.status] || j.status} · ${fmtTime(j.finishedAt || j.startedAt || j.createdAt)}${j.attempts > 1 ? ` · ${j.attempts} tries` : ''}` }),
+        j.error && j.status !== 'done' ? el('div', { className: 'muted', style: 'font-size:.85rem;color:#c0392b', textContent: j.error }) : null),
+      j.status === 'failed' ? Object.assign(el('button', { type: 'button', className: 'btn', textContent: '↻ Try again', style: 'padding:6px 10px;font-size:.88rem' }), {
+        onclick: async (ev) => { ev.target.disabled = true; try { await api(`/api/platform/jobs/${j.id}/retry`, { method: 'POST', body: '{}' }); toast('Trying again'); setTimeout(loadJobs, 1500); } catch (e) { toast(e.message); ev.target.disabled = false; } } }) : null))
+      : [emptyState('⚙️', 'No background jobs yet', 'Reminders to phones and backups show here while they run.')]));
   }
   $('bkNow').addEventListener('click', async () => {
-    $('bkNow').disabled = true;
-    try { const r = await api('/api/platform/backups', { method: 'POST', body: '{}' }); renderBackups(r.backups); toast('Backup made'); }
-    catch (e) { toast(e.message); }
-    finally { $('bkNow').disabled = false; }
+    // Made in the background (a job): the button says so, and the list updates when it's done.
+    const btn = $('bkNow');
+    btn.disabled = true; btn.textContent = 'Backing up…';
+    try {
+      const { job } = await api('/api/platform/backups', { method: 'POST', body: '{}' });
+      await followJob(job);
+      await loadBackups(); toast('Backup made');
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; btn.textContent = 'Back up now'; }
   });
   function askRestore(b) {
     restoring = b;
@@ -780,6 +807,13 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     $('spdBody').replaceChildren(el('tr', {}, el('td', { colSpan: 6 }, skeletonRows(4, 'line'))));
     try { speed = await api('/api/platform/latency'); } catch (e) { return toast(e.message); }
     renderSpeed();
+    // The copies of the server answering requests (Railway shares requests between them).
+    try {
+      const { copies, me } = await api('/api/platform/copies');
+      const since = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };
+      $('spdCopies').replaceChildren(`${copies.length} cop${copies.length === 1 ? 'y' : 'ies'} of the server running (timings below are all of them together): `,
+        ...copies.map((c, i) => el('span', { title: c.id, textContent: `${i ? ' · ' : ''}#${i + 1}${c.leader ? ' (runs the scheduled work)' : ''}${c.id === me ? ' (this one)' : ''}, up ${since(c.startedAt)}, ${c.memoryMB} MB` })));
+    } catch { $('spdCopies').textContent = ''; }
   }
   function renderSpeed() {
     const w = speed[speedSpan], o = w.overall;

@@ -28,6 +28,8 @@ const accounts = require('./accounts');
 const owners = require('./owners');
 const importer = require('./importer');
 const store = require('./store');
+const cluster = require('./cluster');
+const jobs = require('./jobs');
 const backups = require('./backups');
 const platform = require('./platform');
 const nativePush = require('./native-push');
@@ -344,6 +346,12 @@ function clientIp(req) {
   return xff.length ? xff[xff.length - 1] : req.socket.remoteAddress || '';
 }
 function readBody(req, max = MAX_BODY) {
+  if (req.rawBody) { // read already, before taking the write lock (see readAhead)
+    const b = req.rawBody;
+    if (b.length > max) return Promise.reject(Object.assign(new Error(max > MAX_BODY ? 'That file is too large (up to 5 MB)' : 'Request too large'), { status: 413 }));
+    if (!b.length) return Promise.resolve({});
+    try { return Promise.resolve(JSON.parse(b.toString('utf8'))); } catch { return Promise.reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
+  }
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', (c) => {
@@ -801,17 +809,23 @@ async function pushTo(sub) {
   const r = await fetch(sub.endpoint, { method: 'POST', headers: { TTL: '21600', Urgency: 'high', Authorization: `vapid t=${unsigned}.${sig}, k=${publicKey}`, 'Content-Length': '0' }, signal: AbortSignal.timeout(10000) });
   return r.status;
 }
-/** Notify every phone signed up for a restaurant. Phones that unsubscribed are forgotten. */
+/**
+ * Notify every phone signed up for a restaurant (a job in the queue: see the 'remind' job).
+ * Phones that unsubscribed are forgotten.
+ */
+const subKey = (x) => `${x.rid}|${x.endpoint || ''}|${x.token || ''}`;
 async function remindRestaurant(rid) {
   const subs = db.pushSubs.filter((x) => x.rid === rid);
   let sent = 0, failed = 0;
+  const gone = new Set();
+  // Sending takes a moment per phone: done without the write lock, so changes aren't held up.
   await Promise.all(subs.map(async (x) => {
     try {
       const st = await pushTo(x);
-      if (st === 404 || st === 410) { db.pushSubs = db.pushSubs.filter((y) => y !== x); failed++; } else if (st < 300) sent++; else failed++;
+      if (st === 404 || st === 410) { gone.add(subKey(x)); failed++; } else if (st < 300) sent++; else failed++;
     } catch { failed++; }
   }));
-  save();
+  if (gone.size) await store.exclusive(() => { db.pushSubs = db.pushSubs.filter((y) => !gone.has(subKey(y))); save(); });
   return { sent, failed, phones: subs.length };
 }
 /** Every minute: remind staff once per order, when it is within the owner's chosen hours. */
@@ -824,7 +838,8 @@ async function checkReminders(now = new Date()) {
     if (db.reminded[r.id] === key) continue;
     db.reminded[r.id] = key;
     save();
-    if (db.pushSubs.some((x) => x.rid === r.id)) await remindRestaurant(r.id);
+    // The phones are sent to in the background (once, by whichever copy of the app is free).
+    if (db.pushSubs.some((x) => x.rid === r.id)) await jobs.enqueue('remind', { rid: r.id }, { businessId: r.id, dedupe: `remind:${r.id}:${key}` });
   }
 }
 /** What a reminder says, worked out when the phone asks. */
@@ -996,7 +1011,10 @@ async function platformApi(req, res, m, p, body) {
   if (m === 'GET' && p === '/api/platform/overview') return send(res, 200, platformOverview());
   // Speed: p50/p95/p99 per route and the slowest recent requests, with the business's name.
   if (m === 'GET' && p === '/api/platform/latency') {
-    const r = metrics.report();
+    // Every copy's timings together (each copy shares its own every 30 seconds).
+    const others = store.enabled ? (await copies()).filter((c) => c.id !== cluster.ID && c.metrics).map((c) => c.metrics) : [];
+    const r = others.length ? metrics.combine([metrics.snapshot(), ...others]) : metrics.report();
+    r.copies = 1 + others.length;
     const nameOf = (id) => { const b = id && db.businesses.find((x) => x.id === id); return b ? { name: b.name, code: b.code } : null; };
     return send(res, 200, { ...r, slowest: r.slowest.map((x) => ({ ...x, business: nameOf(x.business) })), tracing: tracing.ENABLED });
   }
@@ -1026,9 +1044,18 @@ async function platformApi(req, res, m, p, body) {
   if (m === 'POST' && sm) { const [status, out] = await platformStaff(sm[1], body); return send(res, status, out); }
   if (m === 'GET' && p === '/api/platform/backups') return send(res, 200, { backups: await backups.list(), keep: backups.KEEP, where: store.enabled ? 'database' : 'file' });
   if (m === 'POST' && p === '/api/platform/backups') {
-    if (store.enabled) await store.flush();
-    return send(res, 200, { backup: await backups.create(db, 'manual'), backups: await backups.list() });
+    // Made in the background: the page follows the job and shows the backup when it's there.
+    return send(res, 202, { job: await jobs.enqueue('backup', { reason: 'manual' }, { maxAttempts: 2 }) });
   }
+  // The job queue: what's waiting, running, done and failed (and trying a failed one again).
+  if (m === 'GET' && p === '/api/platform/jobs') return send(res, 200, await jobs.list({ limit: 50 }), { 'Cache-Control': 'no-store' });
+  const jr = /^\/api\/platform\/jobs\/(\d{1,18})\/retry$/.exec(p);
+  if (m === 'POST' && jr) {
+    const j = await jobs.retry(jr[1]);
+    return j ? send(res, 200, { job: j }) : fail(res, 404, 'That job is not waiting to be tried again');
+  }
+  // Copies of the app running now (and which one runs the scheduled work).
+  if (m === 'GET' && p === '/api/platform/copies') return send(res, 200, { copies: await copies(), me: cluster.ID }, { 'Cache-Control': 'no-store' });
   const dl = /^\/api\/platform\/backups\/([\w.-]+)\/download$/.exec(p);
   if (m === 'GET' && dl) {
     const buf = await backups.file(dl[1]);
@@ -1074,6 +1101,14 @@ async function api(req, res, url) {
     log.warn('Error in the page', { page: String(b.page || '').slice(0, 120), message: String(b.message || '').slice(0, 300), source: String(b.source || '').slice(0, 200),
       ...(Number(b.line) && { line: Number(b.line) }), stack: String(b.stack || '').slice(0, 1500), ua: String(req.headers['user-agent'] || '').slice(0, 160) });
     return send(res, 204, '');
+  }
+  // A job the page started (a test reminder, a backup): how it is going.
+  const jm = /^\/api\/jobs\/(\d{1,18})$/.exec(p);
+  if (m === 'GET' && jm) {
+    const j = await jobs.get(jm[1]);
+    const mine = j && j.businessId && (owner?.businessId === j.businessId || user?.businessId === j.businessId || (auth.usesOktaForAdmin() && auth.isAdminUser(user)));
+    if (!j || !(mine || platform.session(req)?.admin)) return fail(res, 404, 'No such job');
+    return send(res, 200, { job: j }, { 'Cache-Control': 'no-store' });
   }
   // Logs and timings say which business a request was for (an id, not a name or an email).
   const business = owner?.businessId || user?.businessId || user?.restaurants?.[0] || null;
@@ -1610,7 +1645,8 @@ async function api(req, res, url) {
     const rid = findRestaurant(body.restaurant)?.id;
     if (!rid) return fail(res, 400, 'Pick one restaurant');
     if (!db.pushSubs.some((x) => x.rid === rid)) return fail(res, 400, `No phones have turned on reminders for ${restaurantName(rid)} yet`);
-    return send(res, 200, await remindRestaurant(rid));
+    // In the background: the page follows the job (GET /api/jobs/:id) to say how it went.
+    return send(res, 202, { job: await jobs.enqueue('remind', { rid }, { businessId: rid, maxAttempts: 1 }) });
   }
   // Suppliers: who each item is bought from.
   if (p === '/api/admin/suppliers') {
@@ -1975,7 +2011,47 @@ async function health(res) {
   if (store.enabled) {
     try { await store.query('SELECT 1'); } catch { problems.push('database unreachable'); }
   } else if (!storageWritable()) problems.push('cannot save data');
-  return send(res, problems.length ? 503 : 200, { ok: !problems.length, ...(problems.length && { problems }) }, { 'Cache-Control': 'no-store' });
+  return send(res, problems.length ? 503 : 200, { ok: !problems.length, ...(problems.length && { problems }) }, { 'Cache-Control': 'no-store', 'X-Copy': cluster.ID });
+}
+/**
+ * A request that changes data is read in full before it waits for the write lock, so a slow
+ * phone sending a photo never holds up everyone else's changes.
+ */
+const READ_AHEAD_MAX = 8 * 1024 * 1024;
+function readAhead(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > READ_AHEAD_MAX) { reject(Object.assign(new Error('That file is too large (up to 5 MB)'), { status: 413 })); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+/**
+ * Hold a response back until the change it answers is written to the database. Then the page
+ * hears "done" only once it really is, and the X-Data-Rev it gets names that change.
+ * Returns release(send = true); release(false) just stops holding (the watchdog answers instead).
+ */
+function holdResponse(res) {
+  const calls = [];
+  let ended = false, released = false;
+  res.writeHead = function (...a) { if (!ended) calls.push(['writeHead', a]); return this; };
+  res.write = function (...a) { if (!ended) calls.push(['write', a]); return true; };
+  res.end = function (...a) { if (!ended) { ended = true; calls.push(['end', a]); } return this; };
+  const release = (play = true) => {
+    if (released) return;
+    released = true;
+    delete res.writeHead; delete res.write; delete res.end; // the usual ones again
+    delete res.held;
+    if (!play) return;
+    if (!res.headersSent && !res.writableEnded) try { res.setHeader('X-Data-Rev', String(store.rev())); } catch {}
+    for (const [fn, a] of calls) res[fn](...a);
+  };
+  res.held = release;
+  return release;
 }
 /** A request slower than this is written to the log. */
 const SLOW_MS = Number(process.env.SLOW_REQUEST_MS) || 1000;
@@ -1983,6 +2059,7 @@ const SLOW_MS = Number(process.env.SLOW_REQUEST_MS) || 1000;
 const ANSWER_WITHIN_MS = Number(process.env.REQUEST_TIMEOUT_MS) || 30000;
 function createServer() {
   started = true; // made only once the data is loaded (and the database is ready)
+  jobs.start(); // (does nothing if already started)
   const server = http.createServer((req, res) => {
     // Every request gets an id (Railway's own when it sends one), returned as X-Request-Id and
     // written on every log line made while answering it, so one request can be followed.
@@ -2009,6 +2086,7 @@ function createServer() {
     // Never hang: if nothing has been answered in time, say so (503, try again) instead of spinning.
     const limit = /\/receipts|\/import|\/backups/.test(url.pathname) ? ANSWER_WITHIN_MS * 3 : ANSWER_WITHIN_MS;
     const watchdog = setTimeout(() => {
+      if (res.held) res.held(false); // waiting for the write lock too long: answer now
       if (res.headersSent) return;
       console.error(`Request took over ${limit / 1000} s: ${req.method} ${url.pathname}`);
       fail(res, 503, 'The server is taking too long. Please try again.');
@@ -2019,8 +2097,23 @@ function createServer() {
       // Too many requests from one address (a bot, a runaway script): ask it to slow down.
       const wait = ratelimit.take(ratelimit.kindOf(req.method, url.pathname), clientIp(req));
       if (wait) return send(res, 429, { error: `Too many requests. Please wait ${wait} second${wait === 1 ? '' : 's'} and try again.` }, { 'Retry-After': String(wait) });
-      if (url.pathname.startsWith('/api/')) await api(req, res, url);
-      else if (url.pathname.startsWith('/auth/') && req.method === 'GET') await auth.handle(req, res, url);
+      const reads = req.method === 'GET' || req.method === 'HEAD';
+      if (url.pathname.startsWith('/api/') && (reads || url.pathname === '/api/client-error' || !store.enabled)) {
+        // Reading. A page that has just made a change (maybe on another copy of the app) says
+        // which (X-Min-Rev): fetch it first if this copy doesn't have it yet.
+        if (store.enabled) {
+          const min = Number(req.headers['x-min-rev']) || 0;
+          if (min > store.rev()) await store.catchUp();
+          res.setHeader('X-Data-Rev', String(store.rev()));
+        }
+        await api(req, res, url);
+      } else if (url.pathname.startsWith('/api/')) {
+        // A change: read it all, then make it with the write lock (one change at a time across
+        // every copy, each made to up-to-date data), and answer once it is saved.
+        req.rawBody = await readAhead(req);
+        const release = holdResponse(res);
+        try { await store.exclusive(() => api(req, res, url)); } finally { release(); }
+      } else if (url.pathname.startsWith('/auth/') && req.method === 'GET') await store.exclusive(() => auth.handle(req, res, url));
       else if (req.method === 'GET' || req.method === 'HEAD') serveStatic(req, res, url);
       else fail(res, 405, 'Method not allowed');
     } catch (e) {
@@ -2086,26 +2179,78 @@ async function usePostgres() {
   await store.flush();
   if (!saved && fs.existsSync(DATA_FILE)) await backups.create(db, 'before-database').catch((e) => console.error('Backup failed:', e.message));
 }
+// ---------- background jobs (jobs.js) ----------
+jobs.define('remind', ({ rid }) => remindRestaurant(rid), { exclusive: false, label: 'Reminder to phones' });
+jobs.define('backup', async ({ reason }) => {
+  if (store.enabled) await store.flush(); // this copy up to date and everything written
+  const b = reason === 'daily' ? await backups.daily(db) : await backups.create(db, reason || 'manual');
+  if (b) console.log(`  Backup made (${Math.round(b.size / 1024)} KB), kept in ${backups.where()}.`);
+  return b ? { id: b.id, size: b.size, reason: b.reason, createdAt: b.createdAt || null } : { skipped: 'already made today' };
+}, { exclusive: false, label: 'Backup' });
+
+/** The daily backup: a job, once a day (the leader checks every hour). */
 async function dailyBackup() {
+  try { await jobs.enqueue('backup', { reason: 'daily' }, { dedupe: 'backup-daily:' + new Date().toISOString().slice(0, 10), maxAttempts: 3 }); }
+  catch (e) { console.error('Daily backup failed:', e.message); }
+}
+/** Every minute, on one copy only: send boards on order day, remind staff, tidy the job queue. */
+async function minuteWork() {
+  if (!cluster.isLeader()) return;
   try {
-    if (store.enabled) await store.flush();
-    const b = await backups.daily(db);
-    if (b) console.log(`  Backup made (${Math.round(b.size / 1024)} KB), kept in ${backups.where()}.`);
-  } catch (e) { console.error('Daily backup failed:', e.message); }
+    await store.exclusive(async () => {
+      try { autoSendBoards(); } catch (e) { console.error(e); }
+      await checkReminders().catch((e) => console.error(e));
+    });
+    await jobs.tidy();
+  } catch (e) { console.error('Scheduled work failed:', e.message); }
+}
+
+/** Each copy says it's running (and shares its timings) every 30 seconds. */
+const copyStarted = new Date();
+async function shareCopy() {
+  if (!store.enabled) return;
+  const info = { leader: cluster.isLeader(), rev: store.rev(), memoryMB: Math.round(process.memoryUsage().rss / 1048576), version: VERSION, metrics: metrics.snapshot() };
+  await store.query(`INSERT INTO app_copies (id, started_at, seen_at, info) VALUES ($1, $2, now(), $3::jsonb)
+    ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = EXCLUDED.info`, [cluster.ID, copyStarted, JSON.stringify(info)]).catch(() => {});
+  await store.query(`DELETE FROM app_copies WHERE seen_at < now() - interval '1 day'`).catch(() => {});
+}
+/** The copies seen in the last 2 minutes. */
+async function copies() {
+  if (!store.enabled) return [{ id: cluster.ID, startedAt: copyStarted.toISOString(), seenAt: new Date().toISOString(), leader: true, rev: 0, memoryMB: Math.round(process.memoryUsage().rss / 1048576), version: VERSION }];
+  await shareCopy();
+  const rows = (await store.query(`SELECT id, started_at, seen_at, info FROM app_copies WHERE seen_at > now() - interval '2 minutes' ORDER BY started_at`)).rows;
+  return rows.map((r) => ({ id: r.id, startedAt: r.started_at.toISOString(), seenAt: r.seen_at.toISOString(), leader: !!r.info.leader, rev: r.info.rev,
+    memoryMB: r.info.memoryMB, version: r.info.version, metrics: r.info.metrics }));
+}
+/** Keys and secrets made on first use: made once, at start, with the write lock (never by two copies at once). */
+function ensureSecrets() {
+  vapid();
+  accounts.ensureSecret();
+  platform.ensureSecret();
 }
 
 if (require.main === module) (async () => {
   if (store.enabled) {
-    try { await usePostgres(); }
+    try { await usePostgres(); await store.exclusive(ensureSecrets); }
     catch (e) { console.error(`Could not use the database (${store.where()}): ${e.message}`); process.exit(1); }
-    // Write the last changes before Railway stops the app (it does on every update).
-    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { store.close().finally(() => process.exit(0)); });
-  }
-  // Check every minute whether it's order day and time to send the boards.
-  setInterval(() => { try { autoSendBoards(); } catch (e) { console.error(e); } checkReminders().catch((e) => console.error(e)); }, 60 * 1000).unref();
-  setInterval(dailyBackup, 3600e3).unref();
+    // Write the last changes before Railway stops the app (it does on every update), let go of
+    // the leader lock so another copy takes over at once, and finish the job in hand.
+    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, async () => {
+      jobs.stop();
+      for (let i = 0; i < 50 && !jobs.idle(); i++) await new Promise((r) => setTimeout(r, 200));
+      await cluster.stop().catch(() => {});
+      await store.close().finally(() => process.exit(0));
+    });
+  } else ensureSecrets();
+  // One copy (the leader) does the scheduled work; whichever copy takes over does it at once.
+  cluster.onLeader((on) => { if (on) { minuteWork(); dailyBackup(); } });
+  await cluster.start();
+  jobs.start();
+  setInterval(minuteWork, 60 * 1000).unref();
+  setInterval(() => { if (cluster.isLeader()) dailyBackup(); }, 3600e3).unref();
+  setInterval(shareCopy, 30e3).unref();
   createServer().listen(PORT, () => {
-    autoSendBoards();
+    shareCopy();
     console.log(`Supply list running on http://localhost:${PORT}`);
     console.log(`  Staff page: http://localhost:${PORT}/`);
     console.log(`  Admin console: http://localhost:${PORT}/admin  (owners register their business there; no PIN)`);
@@ -2117,8 +2262,8 @@ if (require.main === module) (async () => {
     if (STORAGE_NOT_PERMANENT) console.log('  WARNING: no Railway volume attached. Lists are lost whenever the app restarts. Attach a volume (mount path /data), or add a PostgreSQL database.');
     const n = platform.allowedCount();
     console.log(`  Platform page (/platform): ${n ? `${n} email${n === 1 ? '' : 's'} may have a platform sign-in` : 'off: set PLATFORM_ADMINS to your email'}`);
-    platform.newSetupCode();
-    dailyBackup();
+    if (store.enabled) console.log(`  This copy: ${cluster.ID}${cluster.isLeader() ? ' (runs the scheduled work)' : ''}. Other copies can run next to it.`);
+    store.exclusive(() => platform.newSetupCode()).catch((e) => console.error(e));
   });
 })();
 module.exports = { createServer, nextWeekStart, autoSendBoards, localNow, orderWeekFor, checkReminders, minutesToOrder };

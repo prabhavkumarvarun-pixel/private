@@ -133,14 +133,11 @@ function refresh(req, res, x) {
 }
 
 // ---------- slowing down guessing and sign-up floods ----------
-const failures = new Map();
-const WINDOW = 15 * 60 * 1000;
-function tooMany(key, max) {
-  const now = Date.now(), list = (failures.get(key) || []).filter((t) => now - t < WINDOW);
-  failures.set(key, list);
-  return list.length >= max;
-}
-const note = (key) => (failures.get(key) || failures.set(key, []).get(key)).push(Date.now());
+// Counted with the data, so every copy of the app counts the same tries (attempts.js).
+let tries = null;
+const counter = () => tries || (tries = require('./attempts').make(() => getDb(), () => saveDb(), 'owner:'));
+const tooMany = (key, max) => counter().tooMany(key, max);
+const note = (key) => counter().note(key);
 
 const publicOwner = (o) => ({ id: o.id, email: o.email, firstName: o.firstName, lastName: o.lastName, name: `${o.firstName} ${o.lastName}`, ...(o.demo && { demo: true }) });
 const publicBusiness = (b) => b && ({ id: b.id, code: b.code, name: b.name, type: b.type, createdAt: b.createdAt, ...(b.demo && { demo: true }) });
@@ -205,7 +202,7 @@ async function handle(req, res, m, p, body, ctx) {
     // Check a password even for unknown emails, so timing doesn't reveal which exist.
     const { ok } = await passwords.verify(o || null, body.password); // an older hash is upgraded here, saved below
     if (!ok) { note(key); note('loginip:' + ctx.ip); return fail(res, 401, 'Wrong email or password'), true; }
-    failures.delete(key);
+    counter().clear(key);
     o.lastLoginAt = new Date().toISOString();
     saveDb();
     ctx.onSignIn?.(o);

@@ -1268,8 +1268,8 @@
       const n = phones[r.id] || 0;
       const test = el('button', { textContent: 'Send a test', disabled: !n, title: n ? 'Send the reminder to these phones now' : 'No phones have turned on reminders yet' });
       test.addEventListener('click', async () => {
-        try { const x = await api('/api/admin/reminders/test', { method: 'POST', body: JSON.stringify({ restaurant: r.id }) }); toast(`Sent to ${x.sent} phone${x.sent === 1 ? '' : 's'}${x.failed ? ` (${x.failed} could not be reached)` : ''}`); }
-        catch (e) { toast(e.message); }
+        try { test.disabled = true; toast('Sending…'); const { job } = await api('/api/admin/reminders/test', { method: 'POST', body: JSON.stringify({ restaurant: r.id }) }); const x = (await followJob(job)).result; test.disabled = false; toast(`Sent to ${x.sent} phone${x.sent === 1 ? '' : 's'}${x.failed ? ` (${x.failed} could not be reached)` : ''}`); }
+        catch (e) { test.disabled = false; toast(e.message); }
       });
       return el('div', { className: 'od-row', style: `grid-template-columns:${single() ? '' : '70px '}1fr auto auto;align-items:center` }, ...labelCell(r.id), sel,
         el('span', { className: 'muted', style: 'white-space:nowrap', textContent: orderDays[r.id] ? `📱 ${n} phone${n === 1 ? '' : 's'}` : 'Set an order day first' }), test);

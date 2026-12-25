@@ -1,6 +1,41 @@
 /* Light or dark: "auto" follows the phone or computer, or the person picks one.
    The choice is kept on this device. Loaded in <head> so the page never flashes the wrong colours. */
 (function () {
+  // Several copies of the server: after a change, the next request may reach another copy.
+  // Each answer says which change it includes (X-Data-Rev); every API call says the newest one
+  // this page has seen (X-Min-Rev), so whichever copy answers shows that change too.
+  try {
+    let rev = 0;
+    try { rev = +sessionStorage.getItem('data-rev') || 0; } catch {}
+    const plain = window.fetch.bind(window);
+    window.fetch = async function (input, init) {
+      const url = typeof input === 'string' ? input : input && input.url || '';
+      if (!/^\/api\//.test(url.replace(location.origin, '')) || !rev) return note(await plain(input, init));
+      const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+      if (!headers.has('X-Min-Rev')) headers.set('X-Min-Rev', String(rev));
+      return note(await plain(input, { ...(init || {}), headers }));
+    };
+    function note(res) {
+      const r = +res.headers.get('X-Data-Rev') || 0;
+      if (r > rev) { rev = r; try { sessionStorage.setItem('data-rev', String(r)); } catch {} }
+      return res;
+    }
+  } catch {}
+  // Slow work (a test reminder, a backup) runs in the background as a job: follow it until it
+  // is done. Resolves with the job; rejects if it failed (with its error) or took too long.
+  window.followJob = async function (job, { every = 800, within = 120000 } = {}) {
+    const until = Date.now() + within;
+    let j = job;
+    while (j && (j.status === 'queued' || j.status === 'running')) {
+      if (Date.now() > until) throw new Error('Still working on it in the background. Check again in a minute.');
+      await new Promise((r) => setTimeout(r, every));
+      const res = await fetch('/api/jobs/' + encodeURIComponent(j.id), { headers: { 'X-Background': '1' } });
+      if (!res.ok) throw new Error('Could not check on it. Please try again.');
+      j = (await res.json()).job;
+    }
+    if (j.status === 'failed') throw new Error(j.error || 'It did not work. Please try again.');
+    return j;
+  };
   // Inside the phone app (Capacitor), mark the page before it draws, so app-only styles apply at once.
   // The app adds "SupplyListApp" to its browser name (capacitor.config.json appendUserAgent),
   // so this works even before, or without, Capacitor's own script on the page.

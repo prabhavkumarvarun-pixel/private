@@ -109,7 +109,11 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     const actOf = (type) => acts.find((a) => a.type === type);
     assert.deepStrictEqual([actOf('staff-registered')?.who, actOf('staff-registered')?.business_code], ['Ravi Kumar', cafe.code]);
     assert.ok(actOf('item-added') && actOf('business-registered') && actOf('item-added').at instanceof Date, JSON.stringify(acts));
-    assert.deepStrictEqual((await sql.query('SELECT reason FROM backups ORDER BY id')).rows.map((x) => x.reason), ['before-database', 'daily']);
+    // The daily backup is a background job: made a moment after the start.
+    const reasons = async () => (await sql.query('SELECT reason FROM backups ORDER BY id')).rows.map((x) => x.reason);
+    for (let i = 0; i < 100 && (await reasons()).length < 2; i++) await new Promise((res) => setTimeout(res, 100));
+    assert.deepStrictEqual(await reasons(), ['before-database', 'daily']);
+    assert.ok((await sql.query("SELECT 1 FROM jobs WHERE kind = 'backup' AND status = 'done'")).rows.length, 'done by the job queue');
     // Signing in still works, with the same passwords; the item came across.
     let b = await login(s.base, 'sam@example.com');
     assert.strictEqual(b.status, 200, JSON.stringify(b.body));
@@ -157,8 +161,11 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     const bossC = await platformSignIn(s);
     assert.strictEqual((await sql.query("SELECT count(*)::int AS n FROM app_data WHERE key = 'platformAdmins'")).rows[0].n, 1, 'the platform sign-in is kept in the database');
     r = await call(s.base, '/api/platform/backups', { method: 'POST', body: {}, cookie: bossC });
-    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
-    const bk = r.body.backup;
+    assert.strictEqual(r.status, 202, JSON.stringify(r.body)); // a job, done in the background
+    let bj = r.body.job;
+    for (let i = 0; i < 100 && bj.status !== 'done'; i++) { await new Promise((res) => setTimeout(res, 50)); bj = (await call(s.base, '/api/jobs/' + bj.id, { cookie: bossC })).body.job; }
+    assert.strictEqual(bj.status, 'done', JSON.stringify(bj));
+    const bk = bj.result;
     assert.match(bk.id, /^\d+$/);
     await register(s.base, 'After Backup Diner', 'after@example.com');
     r = await call(s.base, `/api/platform/backups/${bk.id}/restore`, { method: 'POST', body: { confirm: 'RESTORE' }, cookie: bossC });

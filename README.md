@@ -116,6 +116,27 @@ Ticking a delivery, removing an item, deleting a receipt photo, ticking "bought"
 
 `/healthz` answers `{"ok":true}` once the app has started, loaded its data and can reach its database (503 with the reason otherwise). `railway.json` tells Railway to wait for it: a new version only gets traffic once it's healthy, so a version that can't start never replaces the one that works, and the working one keeps running. If the app stops, Railway restarts it (up to 5 times).
 
+## Several copies of the server (horizontal scaling)
+
+With PostgreSQL, the app can run as several copies at once (Railway: **Settings → Deploy → Replicas**, or `numReplicas` in `railway.json`). Railway shares requests between them, and any copy can answer any request:
+
+- **Signed in on every copy.** Sign-ins are signed cookies checked against the accounts in the database, not kept in one copy's memory. Logging out ends that sign-in on every copy (and on a phone that brings the old cookie back).
+- **The same data everywhere.** Each copy keeps the data in memory for speed. A change is made one at a time across all copies (a PostgreSQL lock): the copy first fetches anything other copies changed, makes the change, and saves it before answering. Other copies hear about it from PostgreSQL within a moment. A page also tells the server the last change it saw, so it never sees older data after a change, whichever copy answers.
+- **Shared limits.** Wrong passwords are counted in the database, so a bot can't get more guesses by landing on another copy. The general "too many requests" limit counts per copy.
+- **Scheduled work happens once.** One copy (the leader) sends boards on order day, sends reminders, makes the daily backup and tidies the job queue. If it stops or crashes, another copy takes over within seconds.
+- **Platform setup code.** A code printed by any copy works on every copy.
+- **Speed tab.** Lists the copies running (and which is the leader), and shows their timings together.
+
+Without a database there is one copy, as before (the data is in a file, which only one copy can use).
+
+Railway can't run several copies of a service that has a volume attached. Once the data is in PostgreSQL the volume is only used for the old `data.json`, so it can be detached first (take a backup on the platform page before you do).
+
+## Background jobs
+
+Slow work runs in the background, so nobody waits for it: notifications to phones (order-day reminders and "Send a test"), the daily backup and "Back up now". The page answers at once and shows the result when the job is done (`GET /api/jobs/:id`).
+
+With PostgreSQL the queue is the `jobs` table, shared by every copy: whichever copy is free takes the next job (`FOR UPDATE SKIP LOCKED`, so a job is never done twice). A failed job is tried again after 10 s, 20 s, 40 s, and so on. If it still fails, it's marked failed and can be tried again from the platform page (**Backups → Background jobs**). A job left half-done by a copy that stopped is put back in the queue after 5 minutes. Finished jobs are kept for 14 days. Without a database the queue is kept in memory.
+
 ## Managing staff in the admin console
 
 Under **Who sent lists → Staff accounts**, the owner sees everyone in their business, suspended people included. They can:
@@ -310,6 +331,8 @@ npm test
 The PostgreSQL tests start a throwaway PostgreSQL server, and are skipped on a computer without PostgreSQL installed.
 
 `test-e2e.js` is the integration test: a real browser plays an owner on a computer and a staff member on a phone, end to end. The owner registers and types in items; the staff member creates an account with the business ID, adds items and sends the list; the owner sees exactly those items, ticks a delivery and finds it all in Activity. It also checks that a removed item disappears at once and comes back if the server fails, and that no page has a script error. It's skipped where Playwright isn't installed.
+
+`test-cluster.js` runs two copies of the server on one database, the way Railway runs replicas. It checks that someone signed in on one copy is signed in on the other, and that a change on one copy shows on the other at once. Fifty changes made on both copies at the same moment must all be kept, with nothing lost, and wrong passwords must be counted across copies. It also checks that exactly one copy runs the scheduled work, and that another takes over when it stops or crashes. Background jobs must each run exactly once, and a copy started later must have all the data.
 
 ## Version 1.0 and the archived item list
 

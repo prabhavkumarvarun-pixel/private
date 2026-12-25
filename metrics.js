@@ -40,9 +40,9 @@ function pct(sorted, p) {
   return Math.round(sorted[i] * 10) / 10;
 }
 
-function stats(windowMs, now = Date.now()) {
+function stats(windowMs, now = Date.now(), src = routes) {
   const out = [];
-  for (const [route, r] of routes) {
+  for (const [route, r] of src) {
     const xs = [];
     for (let i = 0; i < r.n; i++) if (r.t[i] >= now - windowMs) xs.push(r.ms[i]);
     if (!xs.length) continue;
@@ -54,17 +54,49 @@ function stats(windowMs, now = Date.now()) {
 }
 
 /** Everything the platform page shows. */
-function report(now = Date.now()) {
+function report(now = Date.now(), src = routes, slow = slowest, since = started) {
   const all = (w) => {
     const xs = [];
-    for (const r of routes.values()) for (let i = 0; i < r.n; i++) if (r.t[i] >= now - w) xs.push(r.ms[i]);
+    for (const r of src.values()) for (let i = 0; i < r.n; i++) if (r.t[i] >= now - w) xs.push(r.ms[i]);
     xs.sort((a, b) => a - b);
     return { count: xs.length, p50: pct(xs, 50), p95: pct(xs, 95), p99: pct(xs, 99) };
   };
-  return { since: started, hour: { overall: all(HOUR), routes: stats(HOUR, now) }, day: { overall: all(DAY), routes: stats(DAY, now) },
-    slowest: slowest.filter((s) => s.at >= now - DAY).map((s) => ({ ...s, at: new Date(s.at).toISOString() })) };
+  return { since, hour: { overall: all(HOUR), routes: stats(HOUR, now, src) }, day: { overall: all(DAY), routes: stats(DAY, now, src) },
+    slowest: slow.filter((s) => s.at >= now - DAY).map((s) => ({ ...s, at: new Date(s.at).toISOString() })) };
+}
+
+/**
+ * This copy's timings of the last day, small enough to share (several copies of the app each
+ * write theirs to the database, so the platform page can show them all together).
+ */
+function snapshot(now = Date.now()) {
+  const out = {};
+  for (const [route, r] of routes) {
+    const t = [], ms = [];
+    for (let i = 0; i < r.n; i++) if (r.t[i] >= now - DAY) { t.push(Math.round(r.t[i] / 1000)); ms.push(Math.round(r.ms[i] * 10) / 10); }
+    if (t.length) out[route] = { t, ms, errors: r.errors.filter((x) => x >= now - DAY).map((x) => Math.round(x / 1000)) };
+  }
+  return { since: started, routes: out, slowest: slowest.filter((x) => x.at >= now - DAY) };
+}
+/** One report from several copies' snapshots: their timings together, as if from one. */
+function combine(snaps, now = Date.now()) {
+  const src = new Map();
+  let slow = [], since = null;
+  for (const sn of snaps) {
+    if (!sn || !sn.routes) continue;
+    if (!since || sn.since < since) since = sn.since;
+    for (const [route, x] of Object.entries(sn.routes)) {
+      const r = src.get(route) || { t: [], ms: [], n: 0, errors: [] };
+      for (let i = 0; i < x.t.length; i++) { r.t.push(x.t[i] * 1000); r.ms.push(x.ms[i]); }
+      r.n = r.t.length; r.errors.push(...(x.errors || []).map((e) => e * 1000));
+      src.set(route, r);
+    }
+    slow.push(...(sn.slowest || []));
+  }
+  slow = slow.sort((a, b) => b.ms - a.ms).slice(0, 25);
+  return report(now, src, slow, since || started);
 }
 const started = new Date().toISOString();
 const reset = () => { routes.clear(); slowest.length = 0; };
 
-module.exports = { record, report, routeOf, pct, reset };
+module.exports = { record, report, routeOf, pct, reset, snapshot, combine };

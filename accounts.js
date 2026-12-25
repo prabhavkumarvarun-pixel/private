@@ -170,15 +170,12 @@ function checkToken(value, match) {
 }
 
 // ---------- slowing down password guessing ----------
-const failures = new Map(); // key -> [timestamps]
-const WINDOW = 15 * 60 * 1000, MAX_FAILS = 8;
-function tooManyTries(key) {
-  const now = Date.now();
-  const list = (failures.get(key) || []).filter((t) => now - t < WINDOW);
-  failures.set(key, list);
-  return list.length >= MAX_FAILS;
-}
-function noteFailure(key) { (failures.get(key) || failures.set(key, []).get(key)).push(Date.now()); }
+// Counted with the data, so every copy of the app counts the same tries (attempts.js).
+const MAX_FAILS = 8;
+let tries = null;
+const counter = () => tries || (tries = require('./attempts').make(() => getDb(), () => saveDb(), 'staff:'));
+const tooManyTries = (key) => counter().tooMany(key, MAX_FAILS);
+const noteFailure = (key) => counter().note(key);
 
 const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt || null, ...(u.test && { test: true }), ...(u.disabled && { suspended: true, suspendedBy: u.suspendedBy || 'owner', suspendedAt: u.suspendedAt || null }), ...(u.addedBy && { addedBy: u.addedBy }) });
 /** The business for a business ID typed by staff, or an error message. */
@@ -246,7 +243,7 @@ async function handle(req, res, p, body, ctx) {
     // Check a password even for unknown usernames, so timing doesn't reveal which exist.
     const { ok } = await passwords.verify(user || null, body.password); // an older hash is upgraded here, saved below
     if (!ok) { noteFailure(key); return fail(res, 401, 'Wrong username or password'), true; }
-    failures.delete(key);
+    counter().clear(key);
     user.lastLoginAt = new Date().toISOString();
     saveDb();
     ctx.onEvent?.(user, 'signed-in');
@@ -317,4 +314,4 @@ async function resetPassword(id, password) {
   return null;
 }
 
-module.exports = { REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, findUser, addAccount, setSuspended, remove, resetPassword, clearCookie };
+module.exports = { ensureSecret: () => { secret(); }, REQUIRED, IDLE_MINUTES, MAX_DAYS, init, hasTestAccount, testAccountBusiness, setTestAccount, getUser, refresh, timedOut, makeToken, checkToken, handle, list, inBusiness, findUser, addAccount, setSuspended, remove, resetPassword, clearCookie };

@@ -27,15 +27,25 @@ const cleanEmail = (e) => String(e ?? '').trim().toLowerCase();
 const allowed = (email) => ALLOWED.includes(cleanEmail(email));
 const enabled = () => ALLOWED.length > 0;
 
-/** A new one-time setup code, written to the log. Changes after every use and every restart. */
-function newSetupCode(why = '') {
+/**
+ * A new one-time setup code, written to the log. A new one comes with every start and after
+ * every use. Only a fingerprint of each code is kept, with the data, so a code printed by any
+ * copy of the app works on every copy. Using one ends them all (and a new one is printed).
+ */
+const norm = (c) => String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fingerprint = (c) => crypto.createHash('sha256').update('platform-setup:' + norm(c)).digest('hex');
+function newSetupCode(why = '', { replace = false } = {}) {
   if (!enabled()) { setupCode = null; return null; }
   const raw = Array.from(crypto.randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
   setupCode = raw.slice(0, 4) + '-' + raw.slice(4);
+  const db = getDb(), week = Date.now() - 7 * 86400e3;
+  const kept = replace ? [] : (Array.isArray(db.platformSetupCodes) ? db.platformSetupCodes : []).filter((x) => Date.parse(x.at) > week).slice(-9);
+  db.platformSetupCodes = [...kept, { fp: fingerprint(setupCode), at: new Date().toISOString() }];
+  saveDb();
   console.log(`  Platform setup code${why}: ${setupCode}  (to create your platform sign-in at /platform, or set a new password; works once)`);
   return setupCode;
 }
-const codeOk = (c) => !!setupCode && String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '') === setupCode.replace('-', '');
+const codeOk = (c) => norm(c).length === 8 && (getDb().platformSetupCodes || []).some((x) => x.fp === fingerprint(c));
 
 // ---------- passwords and cookie ----------
 const passwords = require('./passwords');
@@ -83,14 +93,11 @@ function session(req) {
 const refresh = (res, x) => { if (x?.admin && !res.headersSent) res.setHeader('Set-Cookie', cookieFor(x.admin, x.s.iat)); };
 
 // ---------- slowing down guessing ----------
-const tries = new Map();
-function tooMany(key, max = 8) {
-  const since = Date.now() - 15 * 60e3;
-  const t = (tries.get(key) || []).filter((x) => x > since);
-  tries.set(key, t);
-  return t.length >= max;
-}
-const note = (key) => (tries.get(key) || tries.set(key, []).get(key)).push(Date.now());
+// Counted with the data, so every copy of the app counts the same tries (attempts.js).
+let tries = null;
+const counter = () => tries || (tries = require('./attempts').make(() => getDb(), () => saveDb(), 'platform:'));
+const tooMany = (key, max = 8) => counter().tooMany(key, max);
+const note = (key) => counter().note(key);
 const pub = (a) => ({ email: a.email, name: a.name || a.email });
 
 /**
@@ -138,11 +145,11 @@ async function handle(req, res, m, p, body, { send, fail, ip }) {
     delete a.salt;
     Object.assign(a, { hash, tokenVersion: (a.tokenVersion || 0) + (isNew ? 0 : 1), lastLoginAt: new Date().toISOString(), ...(name && { name }) });
     saveDb();
-    newSetupCode(' (the last one was used)');
+    newSetupCode(' (the last one was used)', { replace: true });
     console.log(`Platform sign-in ${isNew ? 'created' : 'password changed'} for one of the PLATFORM_ADMINS emails.`);
     return send(res, 200, { admin: pub(a), created: isNew }, { 'Set-Cookie': cookieFor(a) }), true;
   }
   return false;
 }
 
-module.exports = { COOKIE, init, handle, session, refresh, enabled, newSetupCode, allowedCount: () => ALLOWED.length, currentSetupCode: () => setupCode, IDLE_MINUTES };
+module.exports = { ensureSecret: () => { secret(); }, COOKIE, init, handle, session, refresh, enabled, newSetupCode, allowedCount: () => ALLOWED.length, currentSetupCode: () => setupCode, IDLE_MINUTES };

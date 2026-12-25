@@ -70,8 +70,17 @@ const { createServer } = require('./server');
     await native({ platform: 'android', token: 'gone-' + 'b'.repeat(60) });
 
     // The owner sends a test reminder: Android phones get it from Google, the iPhone can't yet.
-    r = await call('/api/admin/reminders/test', { method: 'POST', cookie: oc, body: { restaurant: rid } });
-    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    // Sent in the background (a job): answered at once, and the page follows the job.
+    const remind = async () => {
+      const a = await call('/api/admin/reminders/test', { method: 'POST', cookie: oc, body: { restaurant: rid } });
+      assert.strictEqual(a.status, 202, JSON.stringify(a.body));
+      let j = a.body.job;
+      for (let i = 0; i < 200 && !['done', 'failed'].includes(j.status); i++) { await new Promise((res) => setTimeout(res, 25)); j = (await call('/api/jobs/' + j.id, { cookie: oc })).body.job; }
+      assert.strictEqual(j.status, 'done', JSON.stringify(j));
+      assert.strictEqual((await call('/api/jobs/' + j.id)).status, 404, 'a stranger can\'t see it');
+      return { status: 200, body: j.result };
+    };
+    r = await remind();
     assert.deepStrictEqual([r.body.phones, r.body.sent, r.body.failed], [3, 1, 2]);
     const sends = google.filter((g) => g.kind === 'send');
     assert.strictEqual(sends.length, 2);
@@ -79,15 +88,15 @@ const { createServer } = require('./server');
     assert.match(m.notification.title, /add what's running low|order goes out/i);
     assert.strictEqual(m.data.url, '/' + rid, 'tapping it opens the business board');
     assert.strictEqual(google.filter((g) => g.kind === 'token').length, 1, 'one Google sign-in, reused');
-    r = await call('/api/admin/reminders/test', { method: 'POST', cookie: oc, body: { restaurant: rid } });
+    r = await remind();
     assert.strictEqual(r.body.phones, 2, 'the phone that no longer has the app is forgotten; the iPhone is kept for when Apple is set up');
     assert.strictEqual(google.filter((g) => g.kind === 'token').length, 1, 'still the same Google sign-in');
     // Turning it off on the phone
     assert.strictEqual((await call('/api/push/unsubscribe', { method: 'POST', body: { token: tok } })).status, 200);
-    r = await call('/api/admin/reminders/test', { method: 'POST', cookie: oc, body: { restaurant: rid } });
+    r = await remind();
     assert.strictEqual(r.body.phones, 1);
     assert.strictEqual((await call('/api/push/unsubscribe', { method: 'POST', body: {} })).status, 200, 'an empty request removes nothing');
-    assert.strictEqual((await call('/api/admin/reminders/test', { method: 'POST', cookie: oc, body: { restaurant: rid } })).body.phones, 1);
+    assert.strictEqual((await remind()).body.phones, 1);
 
     // ---- receipt photos ----
     const week = (await call(`/api/config?r=${rid}`, { cookie: sc })).body.nextWeek;

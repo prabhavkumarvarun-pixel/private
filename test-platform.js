@@ -213,10 +213,21 @@ const { createServer } = require('./server');
     // ---- backups ----
     r = await call('/api/platform/backups', { cookie: pa });
     assert.deepStrictEqual([r.status, r.body.where, r.body.keep.daily], [200, 'file', 14]);
+    // "Back up now" is a background job: answered at once, the page follows the job.
     r = await call('/api/platform/backups', { method: 'POST', body: {}, cookie: pa });
-    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
-    const bk = r.body.backup;
+    assert.strictEqual(r.status, 202, JSON.stringify(r.body));
+    let job = r.body.job;
+    assert.ok(['queued', 'running', 'done'].includes(job.status));
+    for (let i = 0; i < 100 && job.status !== 'done'; i++) { await new Promise((res) => setTimeout(res, 50)); job = (await call('/api/jobs/' + job.id, { cookie: pa })).body.job; }
+    assert.strictEqual(job.status, 'done', JSON.stringify(job));
+    assert.strictEqual((await call('/api/jobs/' + job.id, { cookie: shop.cookie })).status, 404, 'an owner can\'t see the platform\'s jobs');
+    assert.strictEqual((await call('/api/jobs/' + job.id)).status, 404, 'nor can a stranger');
+    const bk = (await call('/api/platform/backups', { cookie: pa })).body.backups.find((b) => b.id === job.result.id);
+    assert.ok(bk, 'the backup the job made is listed');
     assert.strictEqual(bk.reason, 'manual');
+    r = await call('/api/platform/jobs', { cookie: pa });
+    assert.ok(r.body.jobs.some((j) => j.id === job.id && j.label === 'Backup') && r.body.counts.done >= 1, 'listed on the platform page');
+    assert.strictEqual((await call('/api/platform/jobs', { cookie: shop.cookie })).status, 401);
     assert.ok(fs.existsSync(path.join(DATA_DIR, 'backups', bk.id)), 'kept next to data.json');
     // Download: the whole data, gzipped.
     r = await call(`/api/platform/backups/${bk.id}/download`, { cookie: pa });
