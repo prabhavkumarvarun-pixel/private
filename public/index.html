@@ -507,9 +507,15 @@
     tiles.clear();
     const groups = new Map();
     const push = (cat, node) => { if (!groups.has(cat)) groups.set(cat, []); groups.get(cat).push(node); };
-    for (const it of catalog) {
+    // Fewer choices to look through (Hick's law): in each category, what this place orders most
+    // comes first, marked ⚡; the rest keep the owner's order below.
+    const often = new Map(usualItems.filter(u => (u.n || 0) >= 2).map((u, i) => [u.itemId, i]));
+    const ordered = catalog.map((it, i) => ({ it, i })).sort((a, b) => (often.has(a.it.id) ? often.get(a.it.id) : 1e6 + a.i) - (often.has(b.it.id) ? often.get(b.it.id) : 1e6 + b.i)).map(x => x.it);
+    for (const it of ordered) {
       if (q && !(it.name + ' ' + it.category).toLowerCase().includes(q)) continue;
-      push(it.category, tile(it.id, it.name, it.unit, { itemId: it.id, note: '' }));
+      const t = tile(it.id, it.name, it.unit, { itemId: it.id, note: '' });
+      if (often.has(it.id)) { t.classList.add('often'); t.title = 'You order this often'; }
+      push(it.category, t);
     }
     for (const [k, l] of Object.entries(cart)) {
       if (k.startsWith('custom:') && (!q || l.name.toLowerCase().includes(q))) push('Added by staff', tile(k, l.name, l.unit, { name: l.name, unit: l.unit, note: '' }));
@@ -786,7 +792,12 @@
       const res = await api('/api/my-lists?' + new URLSearchParams(q));
       myLists = older ? myLists.concat(res.lists) : res.lists;
       myListsMore = !!res.more; myListsTotal = res.total ?? myLists.length;
-      if (res.usual) usualItems = res.usual;
+      if (res.usual) {
+        const order = (u) => u.map(x => x.itemId).join();
+        const changed = order(res.usual) !== order(usualItems);
+        usualItems = res.usual;
+        if (changed && catalog.length && !editing) buildCatalog(); // often-ordered items move to the top of their category
+      }
     } catch (e) {
       if (e instanceof TypeError) return; // no connection: keep showing what we have
       myLists = []; myListsMore = false; myListsTotal = 0; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message }));

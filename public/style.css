@@ -1384,3 +1384,42 @@ html.app-loading.app-ready::after { transform: translateY(-50%) scale(.96); }
   @view-transition { navigation: none; }
   .view-in { animation: none; }
 }
+
+/* ------------------------------------------------------------------
+   Faster to use
+   ------------------------------------------------------------------ */
+/* Hick's law: what this place orders most is first in each category, marked ⚡. */
+.tile.often .t-name::after { content: " ⚡"; font-size: .8em; }
+
+/* Pulse to confirm: whatever was just changed gives a short pulse once the server has it
+   (window.pulse(el), and automatically for the button that made a change: theme.js). */
+.pulse-ok { animation: pulse-ok .55s cubic-bezier(.2, .9, .3, 1.25); }
+@keyframes pulse-ok {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(46, 170, 96, .5); }
+  35% { transform: scale(1.05); }
+  100% { transform: scale(1); box-shadow: 0 0 0 12px rgba(46, 170, 96, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ok { animation: pulse-ok-still .6s ease; }
+  @keyframes pulse-ok-still { from { box-shadow: 0 0 0 3px rgba(46, 170, 96, .55); } to { box-shadow: 0 0 0 3px rgba(46, 170, 96, 0); } }
+}
+
+/* Fitts's law: on touch screens, everything tappable is at least 44 px (the size of a fingertip). */
+@media (pointer: coarse) {
+  .side .side-nav button, .side .side-btn, .side .side-logout, .side .side-sublink,
+  .side .side-sub .side-btn { min-height: 44px; }
+  .adm-nav button[data-tab], .adm-nav .adm-exp, .adm-nav .adm-subtab, .adm-nav .adm-link { min-height: 44px; }
+  .adm-nav .adm-group { min-height: 40px; }
+  .adm-x { width: 44px; height: 44px; }
+  .theme-switch button { min-height: 40px; }
+  .stepper button, .tile .stepper button { width: 42px; height: 42px; }
+  .tile .stepper { width: 136px; }
+  .line .stepper input { width: 58px; }
+}
+@media (pointer: coarse) and (max-width: 360px) {
+  .tile .stepper { width: 128px; }
+  .stepper button, .tile .stepper button { width: 40px; height: 40px; }
+}
+
+/* Rubber band (phone app): the page stretches a little past its top and bottom, and springs back. */
+html.in-app .rb-spring { transition: transform .5s cubic-bezier(.2, 1.3, .35, 1); }
