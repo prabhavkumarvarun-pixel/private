@@ -65,6 +65,7 @@ function passwordProblem(p, ctx = {}) {
 const POLICY = RULES.map(([id, label]) => ({ id, label }));
 
 const passwords = require('./passwords');
+const signout = require('./signout');
 const hashPassword = passwords.hash;
 
 // ---------- business IDs ----------
@@ -122,7 +123,7 @@ function session(req) {
   if (!s) return null;
   if (!live(s)) return { expired: true };
   const o = owners().find((x) => x.id === s.oid);
-  if (!o || o.disabled || (o.tokenVersion || 0) !== s.v) return null;
+  if (!o || o.disabled || (o.tokenVersion || 0) !== s.v || signout.ended(o, s)) return null;
   return { owner: o, s };
 }
 /** Push the timeout back when the owner does something (not for background refreshes). */
@@ -161,7 +162,11 @@ async function handle(req, res, m, p, body, ctx) {
     return send(res, 200, { owner: publicOwner(x.owner), business: publicBusiness(businessOf(x.owner)) }), true;
   }
   if (m !== 'POST') return false;
-  if (p === '/api/owner/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  if (p === '/api/owner/logout') {
+    const x = session(req);
+    if (x?.owner && signout.end(x.owner, x.s)) saveDb(); // this sign-in is over, even if the phone keeps the cookie
+    return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  }
 
   if (p === '/api/owner/register') {
     const type = body.type === 'household' ? 'household' : body.type === 'commercial' ? 'commercial' : null;

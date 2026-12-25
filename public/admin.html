@@ -613,7 +613,9 @@
     $('siErr').textContent = msg;
   }
   async function logout() {
-    try { await fetch('/api/owner/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {}
+    // Log out means every sign-in on this device: owner and staff (the server also ends them for good).
+    await Promise.all(['/api/owner/logout', '/api/account/logout'].map((u) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {})));
+    try { localStorage.removeItem('supply-first-name'); sessionStorage.clear(); } catch {}
     signedOut(); toast('Signed out');
   }
 

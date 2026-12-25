@@ -2003,7 +2003,7 @@ function createServer() {
       if (status >= 500) log.error('Request failed', fields);
       else if (ms > SLOW_MS) log.warn('Slow request', fields);
       else if (status === 429) log.warn('Rate limited', fields);
-      else if (pathname.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') log.info('Request', fields);
+      else if (pathname.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') log[log.JSON_OUT ? 'info' : 'debug']('Request', fields); // on Railway; quiet on a laptop
     });
     const url = new URL(req.url, 'http://localhost');
     // Never hang: if nothing has been answered in time, say so (503, try again) instead of spinning.

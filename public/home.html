@@ -376,7 +376,9 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
   }
   async function signOut() {
     if (me.user && !me.user.account && !me.user.owner && me.sso) { location.href = '/auth/logout'; return; }
-    try { await api(me.user?.owner ? '/api/owner/logout' : '/api/account/logout', { method: 'POST', body: '{}' }); } catch {}
+    // Log out means every sign-in on this device: staff and owner (the server also ends them for good).
+    await Promise.all(['/api/account/logout', '/api/owner/logout'].map((u) => api(u, { method: 'POST', body: '{}' }).catch(() => {})));
+    try { localStorage.removeItem('supply-first-name'); localStorage.removeItem('supply-restaurant'); sessionStorage.clear(); } catch {}
     history.replaceState(null, '', next ? '/?next=' + encodeURIComponent(next) : '/');
     signedOut();
     if (params.has('timeout')) timedOutNote(); else toast('Signed out. See you next time!');

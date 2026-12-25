@@ -82,6 +82,17 @@ const { createServer } = require('./server');
     await staff.waitForFunction(() => /sent/i.test(document.body.innerText), null, { timeout: 8000 });
     step('staff added 2 items and sent the list');
 
+    // ---- Log out, close the app, open it again: still logged out ----
+    const kept = await staffCtx.cookies(); // what a phone could bring back after being swiped away
+    await staff.goto(base + '/?signout');
+    await staff.waitForSelector('#loginForm', { state: 'visible' });
+    await staffCtx.clearCookies(); await staffCtx.addCookies(kept); // the app restarts with its old cookies
+    await staff.goto(base + '/board');
+    await staff.waitForLoadState('networkidle');
+    assert.ok(!/Add things as they run low/.test(await staff.innerText('body')), 'not signed back in after logging out');
+    assert.ok(await staff.locator('#loginForm').isVisible(), 'the sign-in form is shown');
+    step('logged out, app restarted with its old cookies: still logged out');
+
     // ---- 3. the owner sees it, ticks a delivery, and finds it in Activity ----
     await owner.goto(base + '/admin');
     await owner.waitForFunction(() => /Onions/.test(document.getElementById('listBox')?.innerText || ''), null, { timeout: 8000 });

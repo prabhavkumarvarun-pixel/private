@@ -39,6 +39,7 @@ const codeOk = (c) => !!setupCode && String(c ?? '').toUpperCase().replace(/[^A-
 
 // ---------- passwords and cookie ----------
 const passwords = require('./passwords');
+const signout = require('./signout');
 function secret() {
   const db = getDb();
   if (!db.platformSecret) { db.platformSecret = crypto.randomBytes(32).toString('hex'); saveDb(); }
@@ -75,7 +76,7 @@ function session(req) {
   if (!s) return null;
   if (!(s.exp > nowSec() && s.max > nowSec())) return { expired: true };
   const a = admins().find((x) => x.id === s.pid);
-  if (!a || !allowed(a.email) || (a.tokenVersion || 0) !== s.v) return null;
+  if (!a || !allowed(a.email) || (a.tokenVersion || 0) !== s.v || signout.ended(a, s)) return null;
   return { admin: a, s };
 }
 /** Using the page keeps the session alive (up to MAX_HOURS). */
@@ -102,7 +103,11 @@ async function handle(req, res, m, p, body, { send, fail, ip }) {
     return send(res, 200, { admin: x?.admin ? pub(x.admin) : null, expired: !!x?.expired, enabled: enabled(), hasAccount: admins().some((a) => allowed(a.email)) }), true;
   }
   if (m !== 'POST') return false;
-  if (p === '/api/platform/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  if (p === '/api/platform/logout') {
+    const x = session(req);
+    if (x?.admin && signout.end(x.admin, x.s)) saveDb(); // this sign-in is over, even if the browser keeps the cookie
+    return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  }
 
   if (p === '/api/platform/login') {
     const email = cleanEmail(body.email);

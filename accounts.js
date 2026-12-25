@@ -92,6 +92,7 @@ const cleanName = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 60
 
 // ---------- passwords ----------
 const passwords = require('./passwords');
+const signout = require('./signout');
 const hashPassword = passwords.hash;
 function passwordProblem(p) {
   p = String(p ?? '');
@@ -138,7 +139,7 @@ function session(req) {
   const s = unsign(readCookie(req));
   if (!live(s) || typeof s.iat !== 'number') return null; // cookies from before timeouts existed sign in again
   const u = users().find((x) => x.id === s.uid);
-  if (!u || u.disabled || (u.tokenVersion || 0) !== s.v) return null;
+  if (!u || u.disabled || (u.tokenVersion || 0) !== s.v || signout.ended(u, s)) return null;
   return { s, u };
 }
 function getUser(req) {
@@ -193,7 +194,11 @@ function businessFor(code, ctx) {
  */
 async function handle(req, res, p, body, ctx) {
   const { send, fail } = ctx;
-  if (p === '/api/account/logout') return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  if (p === '/api/account/logout') {
+    const x = session(req);
+    if (x && signout.end(x.u, x.s)) saveDb(); // this sign-in is over, even if the phone keeps the cookie
+    return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
+  }
 
   if (p === '/api/account/register') {
     const username = cleanUsername(body.username);

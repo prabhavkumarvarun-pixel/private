@@ -43,6 +43,21 @@ const { createServer } = require('./server');
     const out = await call('/api/owner/logout', {}, ownerCookie);
     assert.deepStrictEqual(out.set.map((c) => c.split('=')[0]).sort(), ['__Host-sl_owner', 'sl_owner'], 'signing out clears both names');
     assert.ok(out.set.every((c) => /Max-Age=0/.test(c)));
+    // ---- Log out is for good, even if the phone brings the old cookie back ----
+    // (Android saves cookies now and then: close the app right after logging out and it can restore them.)
+    const login = async () => (await call('/api/account/login', { username: 'joe', password: 'mustard-seeds-4' })).set.find((c) => c.startsWith('__Host-sl_acct=')).split(';')[0];
+    const phone = await login(), laptop = await login();
+    const meStaff = async (c) => (await call('/api/me', null, c)).body.user?.username || null;
+    assert.strictEqual(await meStaff(phone), 'joe');
+    await call('/api/account/logout', {}, phone);
+    assert.strictEqual(await meStaff(phone), null, 'the logged-out cookie no longer signs in, even if it comes back');
+    assert.strictEqual(await meStaff(laptop), 'joe', 'other devices stay signed in');
+    const ownerAgain = (await call('/api/owner/login', { email: 'ana@example.com', password: 'Cardamom#Pod2027' })).set.find((c) => c.startsWith('__Host-sl_owner=')).split(';')[0];
+    assert.strictEqual(await me(ownerAgain), 'ana@example.com');
+    await call('/api/owner/logout', {}, ownerAgain);
+    assert.strictEqual(await me(ownerAgain), null, 'same for owners');
+    assert.strictEqual(await meStaff(await login()), 'joe', 'signing in again works');
+
     // Nothing secret in what the browser can read
     assert.ok(!JSON.stringify(own.body).match(/hash|salt|argon/i), 'no password hash in answers');
     console.log('All cookie tests passed');
