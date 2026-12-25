@@ -180,7 +180,13 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
   let me = {};
 
   async function api(path, opts = {}) {
-    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json' } });
+
+    // Never hang: give up after 15 s (60 s when sending a photo) with a message saying what to do.
+    const wait = opts.timeout || (typeof opts.body === 'string' && opts.body.length > 200000 ? 60000 : 15000);
+    const signal = opts.signal || AbortSignal.timeout(wait);
+    let r;
+    try { r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json' }, signal }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'The server is taking too long to answer. Check your connection and try again.' : 'No internet connection right now. Try again in a moment.'); }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: r.status });
     return data;

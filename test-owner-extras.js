@@ -46,6 +46,17 @@ const { createServer, nextWeekStart, minutesToOrder, checkReminders, localNow } 
     const page = (await A('/api/admin/activity?r=cb&limit=1')).body;
     assert.ok(page.more && page.entries.length === 1);
     assert.strictEqual((await A('/api/admin/activity?r=cb&before=' + encodeURIComponent(page.entries[0].at))).body.entries.length, 1, 'older page');
+    // Search and "who" are done on the server, so they cover the whole log, not one page.
+    assert.deepStrictEqual((await A('/api/admin/activity?r=cb&limit=1&q=' + encodeURIComponent(a.name.toLowerCase()))).body.entries.map((e) => e.item), [a.name], 'search finds an older entry');
+    assert.ok((await A('/api/admin/activity?r=cb&q=sent')).body.entries.every((e) => e.type === 'send'), 'search covers what the entry says');
+    assert.deepStrictEqual((await A('/api/admin/activity?r=cb&who=Ben')).body.entries, []);
+    assert.ok((await A('/api/admin/activity?r=cb')).body.people.includes('Asha'), 'the who list comes with the first page');
+    assert.strictEqual((await A('/api/admin/activity?r=cb&before=' + encodeURIComponent(page.entries[0].at))).body.people, undefined, 'not with older pages');
+    // Sent lists: a page at a time, with the total and the usual items worked out from all of them.
+    const sent = (await call('/api/my-lists?r=cb')).body;
+    assert.ok(sent.total >= 1 && sent.lists.length <= 10 && 'more' in sent);
+    assert.ok(sent.usual.some((u) => u.itemId === a.id && u.qty === 3), 'usual items come from the server');
+    assert.deepStrictEqual((await call('/api/my-lists?r=cb&before=' + encodeURIComponent(sent.lists.at(-1).submittedAt))).body.lists, [], 'nothing older');
 
     // ---- monthly report ----
     const rep = (await A('/api/admin/report?month=' + week.slice(0, 7))).body;

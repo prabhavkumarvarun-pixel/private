@@ -86,3 +86,21 @@
   }
   window.theme = { set: setTheme, choice, resolved, switch: themeSwitch };
 })();
+
+// Errors in the page are sent to the server's log (at most 5 per page, nothing personal), so a
+// problem on someone's phone can be found and fixed without them having to report it.
+(function () {
+  var sent = 0;
+  function report(message, source, line, stack) {
+    if (sent++ >= 5 || !message) return;
+    var body = JSON.stringify({ page: location.pathname, message: String(message).slice(0, 300), source: String(source || '').slice(0, 200), line: line || 0, stack: String(stack || '').slice(0, 1500) });
+    try { if (!(navigator.sendBeacon && navigator.sendBeacon('/api/client-error', new Blob([body], { type: 'application/json' })))) fetch('/api/client-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }); } catch (e) {}
+  }
+  addEventListener('error', function (e) { if (e.message) report(e.message, e.filename, e.lineno, e.error && e.error.stack); });
+  addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    // Lost connections and server refusals are shown to the person already; they're not bugs.
+    if (r && (r.name === 'TypeError' || r.name === 'TimeoutError' || r.name === 'AbortError' || /connection|try again|sign in|signing you in/i.test(r.message || ''))) return;
+    report(r && r.message || String(r), '', 0, r && r.stack);
+  });
+})();

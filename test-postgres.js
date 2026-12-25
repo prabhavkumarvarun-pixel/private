@@ -191,6 +191,39 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     // ---- a wrong database address stops the app, rather than running with nothing saved ----
     await assert.rejects(start({ DATABASE_URL: `postgres://postgres@127.0.0.1:${pgPort + 1}/postgres` }, dir()), /Could not use the database \(127\.0\.0\.1:\d+\/postgres\)/);
 
+    // ---- saving many rows is a few batched statements, not one query per row ----
+    await sql.query('CREATE DATABASE batchtest');
+    process.env.DATABASE_URL = DATABASE_URL.replace(/\/postgres$/, '/batchtest');
+    const store = require('./store');
+    const rows = {
+      activity: Array.from({ length: 1200 }, (_, i) => ({ id: 'a' + i, rid: 'r1', at: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(), who: 'Ravi', type: 'add' })),
+      users: Array.from({ length: 60 }, (_, i) => ({ id: 'u' + i, username: 'user' + i, name: 'User ' + i, businessId: 'b1' })),
+      boards: { r1: { items: { onion: 2 } } }, suppliers: [{ name: 'no id, so app_data' }],
+    };
+    await store.start(() => rows);
+    await store.flush();
+    const count = async (t) => (await store.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n;
+    assert.strictEqual(await count('activity'), 1200); assert.strictEqual(await count('staff'), 60);
+    assert.ok(store.lastWriteStatements() <= 5, `1,260 rows in ${store.lastWriteStatements()} statements (3 activity batches, 1 staff, 1 app_data)`);
+    rows.activity.splice(0, 900); rows.users[5].name = 'Renamed';
+    await store.flush();
+    assert.strictEqual(store.lastWriteStatements(), 2, 'removing 900 rows and renaming one person: one delete and one upsert');
+    assert.strictEqual(await count('activity'), 300);
+    assert.strictEqual((await store.query("SELECT name FROM staff WHERE id = 'u5'")).rows[0].name, 'Renamed');
+    await store.flush();
+    assert.strictEqual(store.lastWriteStatements(), 0, 'nothing changed: nothing sent');
+
+    // ---- SQL injection: hostile text is stored as text, and never runs ----
+    const evil = ["x'); DROP TABLE staff; --", "' OR '1'='1", 'Robert"); DELETE FROM activity; --', '$1 $2 ::jsonb \\', 'a\u0000b'.replace('\u0000', '')];
+    evil.forEach((e, i) => rows.users.push({ id: e + i, username: e, name: e, businessId: e }));
+    rows[evil[0]] = { note: evil[1] }; // even an odd key only becomes a value in app_data
+    await store.flush();
+    assert.strictEqual(await count('staff'), 60 + evil.length, 'the staff table is still there, with every row');
+    assert.strictEqual(await count('activity'), 300, 'nothing deleted');
+    for (const [i, e] of evil.entries()) assert.strictEqual((await store.query('SELECT name FROM staff WHERE id = $1', [e + i])).rows[0].name, e, 'stored exactly as typed');
+    assert.deepStrictEqual((await store.query('SELECT value FROM app_data WHERE key = $1', [evil[0]])).rows[0].value, { note: evil[1] });
+    await store.close();
+
     console.log('All PostgreSQL tests passed');
   } finally {
     if (s) await s.stop();

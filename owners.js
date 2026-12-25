@@ -9,7 +9,7 @@
  * Each business is also a "restaurant" record internally (one board, its lists, spend,
  * settings), so every feature keeps working, scoped to that business.
  *
- * Passwords: scrypt hash with a random salt, never stored or logged in plain text.
+ * Passwords: Argon2id hash (passwords.js), never stored or logged in plain text.
  * Sign-in: an HttpOnly cookie, signed (HMAC), that runs out after ADMIN_IDLE_MINUTES
  * without use and after SESSION_MAX_DAYS at the latest. Changing the password signs
  * the owner out everywhere (token version).
@@ -17,7 +17,9 @@
 const crypto = require('crypto');
 
 const COOKIE = 'sl_owner';
-const SCRYPT = { N: 16384, r: 8, p: 1 };
+// Over HTTPS the cookie is named "__Host-…": browsers then only accept it from this exact site,
+// sent over HTTPS, for the whole site (no other subdomain can set or replace it).
+const cookieName = () => (secure ? '__Host-' : '') + COOKIE;
 // Business IDs: 8 characters shown as XXXX-XXXX, without look-alikes (0/O, 1/I/L).
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,}$/i;
@@ -62,14 +64,8 @@ function passwordProblem(p, ctx = {}) {
 }
 const POLICY = RULES.map(([id, label]) => ({ id, label }));
 
-function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  return new Promise((resolve, reject) => crypto.scrypt(String(password), salt, 64, SCRYPT, (e, key) => e ? reject(e) : resolve({ salt, hash: key.toString('hex') })));
-}
-async function checkPassword(o, password) {
-  const { hash } = await hashPassword(password, o.salt);
-  const a = Buffer.from(hash, 'hex'), b = Buffer.from(o.hash, 'hex');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+const passwords = require('./passwords');
+const hashPassword = passwords.hash;
 
 // ---------- business IDs ----------
 function newCode() {
@@ -108,15 +104,16 @@ const nowSec = () => Date.now() / 1000;
 function readCookie(req) {
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === COOKIE) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
   }
   return null;
 }
 function cookieFor(o, iat = nowSec()) {
   const now = nowSec(), max = iat + maxDays * 86400, exp = Math.min(now + idleMinutes * 60, max);
-  return `${COOKIE}=${sign({ oid: o.id, v: o.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
+  return `${cookieName()}=${sign({ oid: o.id, v: o.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
 }
-const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
+// Signing out clears both names (the older one may still be there from before).
+const clearCookie = () => [...new Set([cookieName(), COOKIE])].map((n) => `${n}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`);
 const live = (s) => !!s && typeof s.exp === 'number' && s.exp > nowSec() && s.max > nowSec();
 
 /** { owner, s } for a signed-in owner, or { expired: true } when their session ran out, or null. */
@@ -184,8 +181,8 @@ async function handle(req, res, m, p, body, ctx) {
     const now = new Date().toISOString();
     const business = { id: '', code: newCode(), name: businessName, type, createdAt: now };
     business.id = ctx.createPlace(business);
-    const { salt, hash } = await hashPassword(body.password);
-    const owner = { id: crypto.randomBytes(8).toString('hex'), businessId: business.id, email, firstName, lastName, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now };
+    const { hash } = await hashPassword(body.password);
+    const owner = { id: crypto.randomBytes(8).toString('hex'), businessId: business.id, email, firstName, lastName, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now };
     business.ownerId = owner.id;
     businesses().push(business);
     owners().push(owner);
@@ -201,7 +198,7 @@ async function handle(req, res, m, p, body, ctx) {
     if (tooMany(key, 8) || tooMany('loginip:' + ctx.ip, 30)) return fail(res, 429, 'Too many wrong passwords. Wait 15 minutes and try again.'), true;
     const o = owners().find((x) => x.email === email && !x.disabled);
     // Check a password even for unknown emails, so timing doesn't reveal which exist.
-    const ok = o ? await checkPassword(o, body.password) : (await hashPassword(String(body.password ?? '')), false);
+    const { ok } = await passwords.verify(o || null, body.password); // an older hash is upgraded here, saved below
     if (!ok) { note(key); note('loginip:' + ctx.ip); return fail(res, 401, 'Wrong email or password'), true; }
     failures.delete(key);
     o.lastLoginAt = new Date().toISOString();
@@ -230,9 +227,8 @@ function setDemo(on, { createPlace, seed } = {}) {
     const now = new Date().toISOString();
     b = { id: '', code: newCode(), name: 'Demo Kitchen', type: 'commercial', demo: true, createdAt: now };
     b.id = createPlace(b);
-    const salt = crypto.randomBytes(16).toString('hex');
     o = { id: crypto.randomBytes(8).toString('hex'), businessId: b.id, email: 'admin', firstName: 'Demo', lastName: 'Admin', demo: true,
-      salt, hash: crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex'), tokenVersion: 0, createdAt: now, lastLoginAt: null };
+      hash: passwords.hashSync('admin').hash, tokenVersion: 0, createdAt: now, lastLoginAt: null };
     b.ownerId = o.id;
     businesses().push(b);
     owners().push(o);

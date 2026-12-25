@@ -1,4 +1,7 @@
 'use strict';
+const tracing = require('./tracing'); // first: it hooks into http and pg as they load
+const log = require('./log');
+log.install(); // every console line becomes a structured, scrubbed log line
 /**
  * Supply List: inventory management
  * Staff pick what their restaurant needs for next week; the owner gets one
@@ -19,6 +22,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const auth = require('./auth');
 const accounts = require('./accounts');
 const owners = require('./owners');
@@ -28,6 +32,9 @@ const backups = require('./backups');
 const platform = require('./platform');
 const nativePush = require('./native-push');
 const receipts = require('./receipts');
+const ratelimit = require('./ratelimit');
+const metrics = require('./metrics');
+const activityText = require('./public/activity-text.js');
 const { RESTAURANTS, STARTER, EXTRA_ITEMS, SAMPLE_ITEM_NAMES } = require('./catalogs');
 // The version 1.0 item list is archived (hidden, kept in data.json). KEEP_V1_ITEMS=1 keeps it
 // active instead; the automated tests use that, since they are written around that list.
@@ -300,15 +307,34 @@ const findRestaurant = (id) => db.restaurants.find((r) => r.id === String(id || 
 const restaurantName = (id) => findRestaurant(id)?.name || id;
 
 // ---------- http helpers ----------
+/** Which compression the phone or browser accepts: 'br' (smallest), 'gzip', or none. */
+function encodingFor(req) {
+  const a = String(req?.headers?.['accept-encoding'] || '');
+  return /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : '';
+}
+/** Answers bigger than this are compressed (smaller ones gain nothing). */
+const COMPRESS_MIN = 1024;
 function send(res, status, body, headers = {}) {
+  if (res.headersSent || res.writableEnded) return; // already answered (e.g. the time limit ran out first)
   const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
-  res.writeHead(status, {
+  let out = isJson ? JSON.stringify(body) : body;
+  const h = {
     'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     ...headers,
-  });
-  res.end(isJson ? JSON.stringify(body) : body);
+  };
+  // Compress the data (board, items, lists): about 4-8 times less to download on a phone.
+  // Fast settings, so it costs well under a millisecond for a typical answer.
+  const enc = encodingFor(res.req);
+  if (enc && Buffer.byteLength(out) >= COMPRESS_MIN && !h['Content-Encoding']) {
+    out = enc === 'br'
+      ? zlib.brotliCompressSync(out, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+      : zlib.gzipSync(out, { level: 5 });
+    h['Content-Encoding'] = enc; h['Vary'] = 'Accept-Encoding';
+  }
+  res.writeHead(status, h);
+  res.end(out);
 }
 const fail = (res, status, error) => send(res, status, { error });
 
@@ -560,6 +586,22 @@ function boardOut(rid, week) {
 }
 // ---------- activity log ----------
 const ACTIVITY_MAX = 10000;
+/**
+ * One page of a newest-first list: entries older than `before` (an ISO time), `limit` of them.
+ * Returns { page, more }. Lists are paged so a phone gets a screenful, not the whole history.
+ */
+function pageOf(list, url, { def = 50, max = 500, at = (e) => e.at } = {}) {
+  const before = url.searchParams.get('before') || '';
+  const limit = Math.min(max, Math.max(1, Number(url.searchParams.get('limit')) || def));
+  const rest = before ? list.filter((e) => at(e) < before) : list;
+  return { page: rest.slice(0, limit), more: rest.length > limit };
+}
+/** Does an activity entry match a search (who, item, note, staff, and what it says)? */
+function activityMatches(e, q, extra = []) {
+  if (!q) return true;
+  let said = ''; try { said = activityText(e)[1]; } catch {}
+  return [e.who, e.item, e.staff, e.note, said, ...extra].some((x) => String(x || '').toLowerCase().includes(q));
+}
 /**
  * Note who did what. Quick taps on the same item by the same person within a few
  * minutes are kept as one entry ("Milk 1 → 4", not four entries).
@@ -952,6 +994,12 @@ async function platformBusiness(m, b, sub, body) {
 
 async function platformApi(req, res, m, p, body) {
   if (m === 'GET' && p === '/api/platform/overview') return send(res, 200, platformOverview());
+  // Speed: p50/p95/p99 per route and the slowest recent requests, with the business's name.
+  if (m === 'GET' && p === '/api/platform/latency') {
+    const r = metrics.report();
+    const nameOf = (id) => { const b = id && db.businesses.find((x) => x.id === id); return b ? { name: b.name, code: b.code } : null; };
+    return send(res, 200, { ...r, slowest: r.slowest.map((x) => ({ ...x, business: nameOf(x.business) })), tracing: tracing.ENABLED });
+  }
   const bm = /^\/api\/platform\/business\/([A-Za-z0-9-]{8,9})(\/[\w/-]*)?$/.exec(p);
   if (bm) {
     const b = platformFind(bm[1]);
@@ -962,8 +1010,17 @@ async function platformApi(req, res, m, p, body) {
   // Everything happening on the platform, newest first (each business's activity, together).
   if (m === 'GET' && p === '/api/platform/activity') {
     const biz = new Map(db.businesses.map((b) => [b.id, { name: b.name, code: b.code }]));
-    const limit = Math.min(ACTIVITY_MAX, Math.max(1, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 300));
-    return send(res, 200, { activity: db.activity.slice(0, limit).map((a) => ({ ...a, business: biz.get(a.rid) || null })) });
+    // Paged (100 at a time, "before" = the time of the last one shown), filtered here so search
+    // covers the whole history, not only the page on screen.
+    const u = new URL(req.url, 'http://x');
+    const q = String(u.searchParams.get('q') || '').trim().toLowerCase(), code = u.searchParams.get('biz') || '', kind = u.searchParams.get('kind') || '';
+    const ACCESS = ['signed-in', 'staff-registered', 'staff-joined', 'business-registered', 'staff-account', 'staff-support'];
+    const list = db.activity.filter((a) => {
+      const b = biz.get(a.rid);
+      return (!code || b?.code === code) && (!kind || (kind === 'access') === ACCESS.includes(a.type)) && activityMatches(a, q, [b?.name, b?.code]);
+    });
+    const { page, more } = pageOf(list, u, { def: 100, max: ACTIVITY_MAX });
+    return send(res, 200, { activity: page.map((a) => ({ ...a, business: biz.get(a.rid) || null })), more });
   }
   const sm = /^\/api\/platform\/staff\/(suspend|password|move|delete)$/.exec(p);
   if (m === 'POST' && sm) { const [status, out] = await platformStaff(sm[1], body); return send(res, status, out); }
@@ -1010,6 +1067,17 @@ async function api(req, res, url) {
   const ownerSess = owners.session(req);
   const owner = ownerSess?.owner || null;
   const user = auth.getUser(req) || accounts.getUser(req) || (owner && { owner: true, id: owner.id, name: `${owner.firstName} ${owner.lastName}`, restaurants: [owner.businessId] });
+  // Errors in the pages themselves (a script that broke on someone's phone) are written to the
+  // server log, so they can be found and fixed. Limited like any other request; nothing is kept.
+  if (m === 'POST' && p === '/api/client-error') {
+    let b = {}; try { b = await readBody(req, 8000) || {}; } catch {}
+    log.warn('Error in the page', { page: String(b.page || '').slice(0, 120), message: String(b.message || '').slice(0, 300), source: String(b.source || '').slice(0, 200),
+      ...(Number(b.line) && { line: Number(b.line) }), stack: String(b.stack || '').slice(0, 1500), ua: String(req.headers['user-agent'] || '').slice(0, 160) });
+    return send(res, 204, '');
+  }
+  // Logs and timings say which business a request was for (an id, not a name or an email).
+  const business = owner?.businessId || user?.businessId || user?.restaurants?.[0] || null;
+  if (business) log.set({ business });
   // Using the app keeps the session alive; background polling (X-Background) does not.
   if (user?.account && !req.headers['x-background']) accounts.refresh(req, res);
   const needLogin = () => send(res, 401, accounts.timedOut(req)
@@ -1147,10 +1215,23 @@ async function api(req, res, url) {
     if (m === 'GET' && p === '/api/my-lists') {
       // Every list sent for this restaurant, newest first: everyone sees the same.
       if (!staffCodeOk(url.searchParams.get('code'))) return fail(res, 403, 'Wrong staff code');
-      const lists = db.submissions.filter((s) => s.restaurantId === rid)
-        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60)
+      // Paged: 10 at a time ("before" = submittedAt of the last one shown), up to 60 in all.
+      const all = db.submissions.filter((s) => s.restaurantId === rid)
+        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 60);
+      const { page, more } = pageOf(all, url, { def: 10, max: 60, at: (s) => s.submittedAt });
+      const lists = page
         .map((s) => ({ id: s.id, week: s.week, employee: s.employee, items: s.items, note: s.note, submittedAt: s.submittedAt, updatedAt: s.updatedAt, editedBy: s.editedBy || null, editUntil: editUntil(s), canEdit: canStillEdit(s), ...listProgress(rid, s) }));
-      return send(res, 200, { lists });
+      // "Your usual items" are worked out here from all of them, so the phone needs only a page.
+      let usual;
+      if (!url.searchParams.get('before')) {
+        const count = new Map(), last = new Map();
+        for (const s of [...all].reverse()) for (const it of s.items || []) {
+          if (!it.itemId) continue;
+          count.set(it.itemId, (count.get(it.itemId) || 0) + 1); last.set(it.itemId, it.qty);
+        }
+        usual = [...count].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([itemId, n]) => ({ itemId, n, qty: last.get(itemId) }));
+      }
+      return send(res, 200, { lists, more, total: all.length, usual });
     }
     if (m === 'POST' && (p === '/api/sent/delete' || p === '/api/sent/restore')) {
       // Staff can delete a sent list (until its week is over), and undo that.
@@ -1492,10 +1573,13 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/admin/activity') {
     if (!needView()) return;
     const rids = restaurantsIn(view);
-    const before = url.searchParams.get('before');
-    const limit = Math.min(500, Number(url.searchParams.get('limit')) || 200);
-    const list = db.activity.filter((e) => rids.includes(e.rid) && (!before || e.at < before));
-    return send(res, 200, { entries: list.slice(0, limit), more: list.length > limit });
+    // Paged (50 at a time), searched here so search covers the whole history.
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase(), who = url.searchParams.get('who') || '';
+    const mine = db.activity.filter((e) => rids.includes(e.rid));
+    const { page, more } = pageOf(mine.filter((e) => (!who || e.who === who) && activityMatches(e, q)), url, { def: 50 });
+    // Everyone who appears in the log, for the "who" filter (sent with the first page only).
+    const people = url.searchParams.get('before') ? undefined : [...new Set(mine.map((e) => e.who))].sort();
+    return send(res, 200, { entries: page, more, people });
   }
   // Monthly report
   if (m === 'GET' && p === '/api/admin/report') {
@@ -1581,7 +1665,9 @@ async function api(req, res, url) {
   // Receipt photos for a week (taken with the phone's camera in the app, or picked from files).
   if (p === '/api/admin/receipts' || p.startsWith('/api/admin/receipts/')) {
     const pick = (r) => { const id = findRestaurant(r)?.id || (scope.length === 1 ? scope[0] : null); return id && inScope(id) ? id : null; };
-    const out = (x) => ({ id: x.id, rid: x.rid, week: x.week, by: x.by, at: x.at, thumb: x.thumb, size: x.size });
+    // The list carries a link to each small preview, not the preview itself, so the page can
+    // load the pictures lazily (only those on screen) and the phone keeps them in its cache.
+    const out = (x) => ({ id: x.id, rid: x.rid, week: x.week, by: x.by, at: x.at, thumbUrl: `/api/admin/receipts/${x.id}/thumb`, size: x.size });
     if (m === 'GET' && p === '/api/admin/receipts') {
       const rid = pick(url.searchParams.get('r')), week = url.searchParams.get('week');
       if (!rid) return fail(res, 400, 'Pick one restaurant');
@@ -1606,13 +1692,21 @@ async function api(req, res, url) {
       save();
       return send(res, 200, { receipt: out(r) });
     }
-    const mm2 = /^\/api\/admin\/receipts\/([a-f0-9]+)(\/photo)?$/.exec(p);
+    const mm2 = /^\/api\/admin\/receipts\/([a-f0-9]+)(\/photo|\/thumb)?$/.exec(p);
     const r = mm2 && db.receipts.find((x) => x.id === mm2[1] && inScope(x.rid));
     if (!r) return fail(res, 404, 'That photo no longer exists');
-    if (m === 'GET' && mm2[2]) {
+    if (m === 'GET' && mm2[2] === '/thumb') {
+      const t = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(r.thumb || '');
+      if (!t) return fail(res, 404, 'No preview');
+      const buf = Buffer.from(t[2], 'base64');
+      // A photo never changes (a new one gets a new id), so the phone can keep it for a week.
+      res.writeHead(200, { 'Content-Type': t[1], 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(buf);
+    }
+    if (m === 'GET' && mm2[2] === '/photo') {
       const ph = await receipts.get(r.id);
       if (!ph) return fail(res, 404, 'That photo no longer exists');
-      res.writeHead(200, { 'Content-Type': ph.mime, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=86400' });
+      res.writeHead(200, { 'Content-Type': ph.mime, 'Content-Length': ph.data.length, 'Cache-Control': 'private, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
       return res.end(ph.data);
     }
     if (m === 'DELETE' && !mm2[2]) {
@@ -1821,26 +1915,126 @@ function serveStatic(req, res, url) {
   if (rel === '/admin.html' && auth.adminNeedsLogin() && !auth.getUser(req)) return go('/auth/login?returnTo=' + encodeURIComponent(url.pathname));
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, 'Forbidden');
-  fs.readFile(file, (err, buf) => {
+  staticFile(file, (err, f) => {
     if (err) return send(res, 404, 'Not found');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
-    res.end(buf);
+    // Inside the Android app, page HTML is fetched by Capacitor itself so it can add its bridge
+    // script; it must get the plain page every time (no compression, no "not changed").
+    // Styles, scripts and data still come compressed and cached.
+    const ua = String(req.headers['user-agent'] || '');
+    if (f.type.startsWith('text/html') && (/SupplyListApp/.test(ua) || /; wv\)/.test(ua))) {
+      res.writeHead(200, { 'Content-Type': f.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Content-Length': f.raw.length });
+      return res.end(req.method === 'HEAD' ? undefined : f.raw);
+    }
+    const head = { 'Content-Type': f.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', ETag: f.etag, Vary: 'Accept-Encoding, User-Agent' };
+    // The phone already has this exact file: say so in a few bytes instead of sending it again.
+    const known = String(req.headers['if-none-match'] || '').split(/\s*,\s*/);
+    if (known.includes(f.etag) || known.includes('W/' + f.etag)) { res.writeHead(304, head); return res.end(); }
+    const enc = encodingFor(req);
+    const body = (enc && f[enc]) || f.raw;
+    if (body !== f.raw) head['Content-Encoding'] = enc;
+    head['Content-Length'] = body.length;
+    res.writeHead(200, head);
+    res.end(req.method === 'HEAD' ? undefined : body);
   });
 }
 
+/**
+ * Page files (HTML, CSS, JS) kept in memory, already compressed, with a fingerprint (ETag).
+ * Read and compressed once per change of the file, not on every visit.
+ */
+const staticCache = new Map();
+function staticFile(file, cb) {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) return cb(err || new Error('not a file'));
+    const hit = staticCache.get(file);
+    if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return cb(null, hit);
+    fs.readFile(file, (err2, raw) => {
+      if (err2) return cb(err2);
+      const type = MIME[path.extname(file)] || 'application/octet-stream';
+      const f = { raw, type, mtime: st.mtimeMs, size: st.size, etag: '"' + crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 20) + '"' };
+      if (raw.length >= COMPRESS_MIN && /^(text\/|application\/(json|manifest)|image\/svg)/.test(type)) {
+        f.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
+        f.gzip = zlib.gzipSync(raw, { level: 9 });
+      }
+      staticCache.set(file, f);
+      cb(null, f);
+    });
+  });
+}
+
+/**
+ * Health check for Railway: a new version only gets traffic once this answers 200, so a version
+ * that can't start, load its data or reach its database never replaces the one that works.
+ * Says nothing private: just ok/not ok and why.
+ */
+let started = false;
+async function health(res) {
+  const problems = [];
+  if (!started) problems.push('starting');
+  if (!db || !Array.isArray(db.businesses)) problems.push('data not loaded');
+  if (store.enabled) {
+    try { await store.query('SELECT 1'); } catch { problems.push('database unreachable'); }
+  } else if (!storageWritable()) problems.push('cannot save data');
+  return send(res, problems.length ? 503 : 200, { ok: !problems.length, ...(problems.length && { problems }) }, { 'Cache-Control': 'no-store' });
+}
+/** A request slower than this is written to the log. */
+const SLOW_MS = Number(process.env.SLOW_REQUEST_MS) || 1000;
+/** No request waits more than this for an answer (photo uploads get longer). */
+const ANSWER_WITHIN_MS = Number(process.env.REQUEST_TIMEOUT_MS) || 30000;
 function createServer() {
-  return http.createServer(async (req, res) => {
+  started = true; // made only once the data is loaded (and the database is ready)
+  const server = http.createServer((req, res) => {
+    // Every request gets an id (Railway's own when it sends one), returned as X-Request-Id and
+    // written on every log line made while answering it, so one request can be followed.
+    const id = String(req.headers['x-railway-request-id'] || req.headers['x-request-id'] || '').slice(0, 64).replace(/[^\w.-]/g, '') || crypto.randomBytes(8).toString('hex');
+    res.setHeader('X-Request-Id', id);
+    let pathname = '/';
+    try { pathname = new URL(req.url, 'http://localhost').pathname; } catch {}
+    const route = pathname.startsWith('/api/') ? metrics.routeOf(pathname) : pathname;
+    log.withContext({ request_id: id, ...tracing.ids(req), method: req.method, route }, () => handle(req, res, pathname));
+  });
+  async function handle(req, res, pathname) {
+    const started = process.hrtime.bigint();
+    res.once('finish', () => {
+      const ms = Number(process.hrtime.bigint() - started) / 1e6, status = res.statusCode, ctx = log.context.getStore() || {};
+      if (pathname.startsWith('/api/')) metrics.record(req.method, pathname, ms, status, ctx.business);
+      // What gets a line: changes, errors, refusals and slow answers (not every board refresh).
+      const fields = { status, ms: Math.round(ms) };
+      if (status >= 500) log.error('Request failed', fields);
+      else if (ms > SLOW_MS) log.warn('Slow request', fields);
+      else if (status === 429) log.warn('Rate limited', fields);
+      else if (pathname.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') log.info('Request', fields);
+    });
     const url = new URL(req.url, 'http://localhost');
+    // Never hang: if nothing has been answered in time, say so (503, try again) instead of spinning.
+    const limit = /\/receipts|\/import|\/backups/.test(url.pathname) ? ANSWER_WITHIN_MS * 3 : ANSWER_WITHIN_MS;
+    const watchdog = setTimeout(() => {
+      if (res.headersSent) return;
+      console.error(`Request took over ${limit / 1000} s: ${req.method} ${url.pathname}`);
+      fail(res, 503, 'The server is taking too long. Please try again.');
+    }, limit);
+    res.once('close', () => clearTimeout(watchdog));
     try {
+      if (url.pathname === '/healthz') return await health(res);
+      // Too many requests from one address (a bot, a runaway script): ask it to slow down.
+      const wait = ratelimit.take(ratelimit.kindOf(req.method, url.pathname), clientIp(req));
+      if (wait) return send(res, 429, { error: `Too many requests. Please wait ${wait} second${wait === 1 ? '' : 's'} and try again.` }, { 'Retry-After': String(wait) });
       if (url.pathname.startsWith('/api/')) await api(req, res, url);
       else if (url.pathname.startsWith('/auth/') && req.method === 'GET') await auth.handle(req, res, url);
       else if (req.method === 'GET' || req.method === 'HEAD') serveStatic(req, res, url);
       else fail(res, 405, 'Method not allowed');
     } catch (e) {
-      if (!res.headersSent) fail(res, e.status || 500, e.status ? e.message : 'Server error');
-      if (!e.status) console.error(e);
+      // A crash in the app: the person sees a reference they can quote; the log has the details.
+      if (!res.headersSent) fail(res, e.status || 500, e.status ? e.message : `Something went wrong on our side (reference ${res.getHeader('X-Request-Id')}). Please try again.`);
+      if (!e.status) log.error(e);
     }
-  });
+  }
+  // Slow or stuck connections are cut off: headers within 20 s, the whole request within 2 min.
+  // keepAlive is longer than Railway's proxy keeps idle connections, so it never sees a closed one.
+  server.headersTimeout = 20000;
+  server.requestTimeout = 120000;
+  server.keepAliveTimeout = 65000;
+  return server;
 }
 
 load();

@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js && node test-sso.js && node test-accounts.js && node test-timeout.js && node test-admin.js && node test-owner-extras.js && node test-business.js && node test-inventory.js && node test-test-account.js && node test-staff-manage.js && node test-platform.js && node test-demo.js && node test-native.js && node test-postgres.js"
+    "test": "node test-passwords.js && node test-observability.js && node test-ratelimit.js && node test-secrets.js && node test-cookies.js && node test-timeouts.js && node test.js && node test-sso.js && node test-accounts.js && node test-timeout.js && node test-admin.js && node test-owner-extras.js && node test-business.js && node test-inventory.js && node test-test-account.js && node test-staff-manage.js && node test-platform.js && node test-demo.js && node test-native.js && node test-postgres.js && node test-e2e.js"
   },
   "engines": {
     "node": ">=18"
@@ -13,6 +13,17 @@
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
+    "@node-rs/argon2": "^2.0.2",
+    "@opentelemetry/api": "1.9",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.223.3",
+    "@opentelemetry/instrumentation": "^0.223.3",
+    "@opentelemetry/instrumentation-http": "^0.223.3",
+    "@opentelemetry/instrumentation-pg": "^0.76.0",
+    "@opentelemetry/instrumentation-undici": "^0.33.0",
+    "@opentelemetry/resources": "^2.12.2",
+    "@opentelemetry/sdk-trace-base": "^2.12.2",
+    "@opentelemetry/sdk-trace-node": "^2.12.2",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
     "pg": "^8.23.1"
   }
 }

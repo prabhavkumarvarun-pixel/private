@@ -2,7 +2,7 @@
 /**
  * Staff accounts: username + password, kept in data.json.
  *
- * Passwords are stored only as a scrypt hash (with a random salt per account).
+ * Passwords are stored only as an Argon2id hash (passwords.js); older scrypt hashes move over at sign-in.
  * The sign-in cookie is signed (HMAC) and names the account and its "token version";
  * removing an account or resetting its password bumps that version, which signs
  * the person out everywhere.
@@ -26,6 +26,9 @@ const crypto = require('crypto');
 
 const REQUIRED = String(process.env.REQUIRE_LOGIN || 'on').trim().toLowerCase() !== 'off';
 const COOKIE = 'sl_acct';
+// Over HTTPS the cookie is named "__Host-…": browsers then only accept it from this exact site,
+// sent over HTTPS, for the whole site (no other subdomain can set or replace it).
+const cookieName = () => (secure ? '__Host-' : '') + COOKIE;
 const minutes = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const IDLE_MINUTES = minutes(process.env.SESSION_IDLE_MINUTES, 480);
 const MAX_DAYS = minutes(process.env.SESSION_MAX_DAYS, 7);
@@ -51,9 +54,8 @@ function addTestAccount() {
   saveDb();
 }
 function newTestUser() {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync('admin', salt, 64, SCRYPT).toString('hex');
-  return { id: crypto.randomBytes(8).toString('hex'), username: 'admin', name: 'Admin (test)', salt, hash, tokenVersion: 0, test: true, createdAt: new Date().toISOString() };
+  const { hash } = passwords.hashSync('admin');
+  return { id: crypto.randomBytes(8).toString('hex'), username: 'admin', name: 'Admin (test)', hash, tokenVersion: 0, test: true, createdAt: new Date().toISOString() };
 }
 /** Returns 'on', 'off', 'unchanged' or 'taken' (a real account already uses the name "admin"). */
 function setTestAccount(businessId) {
@@ -89,15 +91,8 @@ const cleanUsername = (u) => String(u ?? '').trim().toLowerCase();
 const cleanName = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 // ---------- passwords ----------
-const SCRYPT = { N: 16384, r: 8, p: 1 };
-function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  return new Promise((resolve, reject) => crypto.scrypt(String(password), salt, 64, SCRYPT, (e, key) => e ? reject(e) : resolve({ salt, hash: key.toString('hex') })));
-}
-async function checkPassword(user, password) {
-  const { hash } = await hashPassword(password, user.salt);
-  const a = Buffer.from(hash, 'hex'), b = Buffer.from(user.hash, 'hex');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
+const passwords = require('./passwords');
+const hashPassword = passwords.hash;
 function passwordProblem(p) {
   p = String(p ?? '');
   if (p.length < 8) return 'Use at least 8 characters for the password';
@@ -125,7 +120,7 @@ function live(o) { return !!o && typeof o.exp === 'number' && o.exp > Date.now()
 function readCookie(req) {
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === COOKIE) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
   }
   return null;
 }
@@ -133,9 +128,10 @@ function readCookie(req) {
 function cookieFor(user, iat = nowSec()) {
   const now = nowSec(), max = iat + MAX_DAYS * 86400;
   const exp = Math.min(now + IDLE_MINUTES * 60, max);
-  return `${COOKIE}=${sign({ uid: user.id, v: user.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
+  return `${cookieName()}=${sign({ uid: user.id, v: user.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
 }
-const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
+// Signing out clears both names (the older one may still be there from before).
+const clearCookie = () => [...new Set([cookieName(), COOKIE])].map((n) => `${n}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`);
 
 /** The signed-in account, in the same shape as an Okta user. */
 function session(req) {
@@ -213,9 +209,9 @@ async function handle(req, res, p, body, ctx) {
     const biz = openWithoutBusiness && !body.businessId ? {} : businessFor(body.businessId, ctx);
     if (biz.error) { if (String(body.businessId ?? '').trim()) noteFailure('biz:' + ctx.ip); return fail(res, 400, biz.error), true; }
     if (users().some((u) => u.username === username)) return fail(res, 409, 'That username is taken. Try another one.'), true;
-    const { salt, hash } = await hashPassword(body.password);
+    const { hash } = await hashPassword(body.password);
     const now = new Date().toISOString();
-    const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now, ...(biz.business && { businessId: biz.business.id }) };
+    const user = { id: crypto.randomBytes(8).toString('hex'), username, name, hash, tokenVersion: 0, createdAt: now, lastLoginAt: now, ...(biz.business && { businessId: biz.business.id }) };
     users().push(user);
     noteFailure('reg:' + ctx.ip); // counts accounts made from one place, so it can't be flooded
     saveDb();
@@ -243,7 +239,7 @@ async function handle(req, res, p, body, ctx) {
     if (tooManyTries(key)) return fail(res, 429, 'Too many wrong passwords. Wait 15 minutes and try again.'), true;
     const user = users().find((u) => u.username === username && !u.disabled);
     // Check a password even for unknown usernames, so timing doesn't reveal which exist.
-    const ok = user ? await checkPassword(user, body.password) : (await hashPassword(body.password), false);
+    const { ok } = await passwords.verify(user || null, body.password); // an older hash is upgraded here, saved below
     if (!ok) { noteFailure(key); return fail(res, 401, 'Wrong username or password'), true; }
     failures.delete(key);
     user.lastLoginAt = new Date().toISOString();
@@ -270,8 +266,8 @@ async function addAccount({ name, username, password, businessId, addedBy }) {
   const bad = passwordProblem(password);
   if (bad) return { status: 400, error: bad };
   if (users().some((u) => u.username === username)) return { status: 409, error: 'That username is taken. Try another one.' };
-  const { salt, hash } = await hashPassword(password);
-  const user = { id: crypto.randomBytes(8).toString('hex'), username, name, salt, hash, tokenVersion: 0, createdAt: new Date().toISOString(), lastLoginAt: null, businessId, ...(addedBy && { addedBy }) };
+  const { hash } = await hashPassword(password);
+  const user = { id: crypto.randomBytes(8).toString('hex'), username, name, hash, tokenVersion: 0, createdAt: new Date().toISOString(), lastLoginAt: null, businessId, ...(addedBy && { addedBy }) };
   users().push(user);
   saveDb();
   return { user: publicUser(user) };
@@ -310,7 +306,7 @@ async function resetPassword(id, password) {
   if (!u) return 'No such account';
   const bad = passwordProblem(password);
   if (bad) return bad;
-  Object.assign(u, await hashPassword(password));
+  Object.assign(u, await hashPassword(password)); delete u.salt;
   u.tokenVersion = (u.tokenVersion || 0) + 1; // signs them out everywhere
   saveDb();
   return null;

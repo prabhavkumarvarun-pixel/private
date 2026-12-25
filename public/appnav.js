@@ -157,11 +157,39 @@
     else { root.style.removeProperty('--accent'); root.style.removeProperty('--brand-accent'); delete root.dataset.brand; }
     document.querySelectorAll('.brand-logo').forEach((n) => n.remove());
     const h1 = document.querySelector('header.top h1');
-    if (b.logo && h1) { const img = document.createElement('img'); img.className = 'brand-logo'; img.src = b.logo; img.alt = ''; h1.prepend(img); }
+    if (b.logo && h1) { const img = document.createElement('img'); img.className = 'brand-logo'; img.decoding = 'async'; img.src = b.logo; img.alt = ''; h1.prepend(img); }
     if (key) try { localStorage.setItem('brand:' + key, JSON.stringify(b)); } catch {}
   }
   /** The brand remembered on this device (to show before the page has loaded). */
   const savedBrand = (key) => { try { return JSON.parse(localStorage.getItem('brand:' + key) || 'null'); } catch { return null; } };
 
-  window.appNav = { bottomNav, topTabs, icon, ring, strip, catHue, catEmoji, hueAt, applyBrand, savedBrand };
+  /** A loading placeholder: n shimmering rows (or 'card'/'line' shapes), so nothing shows blank. */
+  function skeletonRows(n = 3, kind = 'bar') {
+    const w = document.createElement('div');
+    w.className = 'skel-wrap'; w.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.className = 'skel skel-' + kind; if (kind === 'line') d.style.width = (90 - i * 15) + '%'; w.append(d); }
+    return w;
+  }
+  window.skeletonRows = skeletonRows;
+  /**
+   * An empty screen people don't get lost on: a picture, what this place is for, and (usually)
+   * one button to the next step. action = { label, run }.
+   */
+  function emptyState(icon, title, hint, action) {
+    const w = document.createElement('div'); w.className = 'empty-state';
+    const i = document.createElement('div'); i.className = 'es-ico'; i.textContent = icon; i.setAttribute('aria-hidden', 'true');
+    const b = document.createElement('b'); b.textContent = title;
+    const p = document.createElement('p'); p.textContent = hint;
+    w.append(i, b, p);
+    if (action) { const a = document.createElement('button'); a.type = 'button'; a.className = 'primary es-btn'; a.textContent = action.label; a.addEventListener('click', action.run); w.append(a); }
+    return w;
+  }
+  window.emptyState = emptyState;
+  /** Fade and slide a newly shown tab or view in (restarts if switched quickly). */
+  function enter(node) {
+    if (!node || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    node.classList.remove('view-in'); void node.offsetWidth; node.classList.add('view-in');
+  }
+
+  window.appNav = { enter, bottomNav, topTabs, icon, ring, strip, catHue, catEmoji, hueAt, applyBrand, savedBrand };
 })();

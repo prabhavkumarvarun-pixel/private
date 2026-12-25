@@ -103,7 +103,7 @@ const adminLogin = (base) => call(base, '/api/account/login', { method: 'POST', 
     const file = path.join(realDir, 'data.json');
     const db = JSON.parse(fs.readFileSync(file, 'utf8'));
     const t = db.users.find((u) => u.username === 'admin');
-    Object.assign(t, { test: undefined, name: 'Real Admin', hash: require('crypto').scryptSync('real-password-1', t.salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex') });
+    Object.assign(t, { test: undefined, name: 'Real Admin', hash: require('./passwords').hashSync('real-password-1').hash });
     delete t.test;
     fs.writeFileSync(file, JSON.stringify(db));
     s = await start({ TEST_ACCOUNT_BUSINESS_ID: r.code }, realDir);

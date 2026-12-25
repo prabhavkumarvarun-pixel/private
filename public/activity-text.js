@@ -56,5 +56,6 @@ function activityText(e) {
     default: return ['•', e.type];
   }
 }
-window.activityText = activityText;
+if (typeof window !== 'undefined') window.activityText = activityText;
+if (typeof module !== 'undefined') module.exports = activityText; // the server searches the same words
 })();

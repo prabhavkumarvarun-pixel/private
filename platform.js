@@ -12,6 +12,9 @@ const crypto = require('crypto');
 const { passwordProblem, hashPassword } = require('./owners');
 
 const COOKIE = 'sl_platform';
+// Over HTTPS the cookie is named "__Host-…": browsers then only accept it from this exact site,
+// sent over HTTPS, for the whole site (no other subdomain can set or replace it).
+const cookieName = () => (secure ? '__Host-' : '') + COOKIE;
 const IDLE_MINUTES = 30;
 const MAX_HOURS = 12;
 const ALLOWED = String(process.env.PLATFORM_ADMINS || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -35,11 +38,7 @@ function newSetupCode(why = '') {
 const codeOk = (c) => !!setupCode && String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '') === setupCode.replace('-', '');
 
 // ---------- passwords and cookie ----------
-async function checkPassword(a, password) {
-  const { hash } = await hashPassword(password, a.salt);
-  const x = Buffer.from(hash, 'hex'), y = Buffer.from(a.hash, 'hex');
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
-}
+const passwords = require('./passwords');
 function secret() {
   const db = getDb();
   if (!db.platformSecret) { db.platformSecret = crypto.randomBytes(32).toString('hex'); saveDb(); }
@@ -58,16 +57,17 @@ function unsign(v) {
 function readCookie(req) {
   for (const part of (req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === COOKIE) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
   }
   return null;
 }
 const nowSec = () => Date.now() / 1000;
 function cookieFor(a, iat = nowSec()) {
   const now = nowSec(), max = iat + MAX_HOURS * 3600, exp = Math.min(now + IDLE_MINUTES * 60, max);
-  return `${COOKIE}=${sign({ pid: a.id, v: a.tokenVersion || 0, iat, max, exp })}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
+  return `${cookieName()}=${sign({ pid: a.id, v: a.tokenVersion || 0, iat, max, exp })}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
 }
-const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`;
+// Signing out clears both names (the older one may still be there from before).
+const clearCookie = () => [...new Set([cookieName(), COOKIE])].map((n) => `${n}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`);
 
 /** { admin, s } for a signed-in platform admin, { expired: true } when the session ran out, or null. */
 function session(req) {
@@ -108,7 +108,7 @@ async function handle(req, res, m, p, body, { send, fail, ip }) {
     const email = cleanEmail(body.email);
     if (tooMany('pl:' + ip) || tooMany('pl:' + email)) return fail(res, 429, 'Too many tries. Wait 15 minutes and try again.'), true;
     const a = admins().find((x) => x.email === email);
-    const ok = a && allowed(email) && await checkPassword(a, body.password);
+    const ok = (await passwords.verify(a || null, body.password)).ok && allowed(email); // same time whether or not the email exists
     if (!ok) { note('pl:' + ip); note('pl:' + email); return fail(res, 401, 'Wrong email or password'), true; }
     a.lastLoginAt = new Date().toISOString();
     saveDb();
@@ -126,11 +126,12 @@ async function handle(req, res, m, p, body, { send, fail, ip }) {
     const bad = passwordProblem(body.password, { email, firstName: name });
     if (bad) return fail(res, 400, bad), true;
     if (body.confirm !== undefined && body.confirm !== body.password) return fail(res, 400, 'The two passwords are different'), true;
-    const { salt, hash } = await hashPassword(body.password);
+    const { hash } = await hashPassword(body.password);
     let a = admins().find((x) => x.email === email);
     const isNew = !a;
     if (!a) { a = { id: crypto.randomBytes(8).toString('hex'), email, createdAt: new Date().toISOString() }; admins().push(a); }
-    Object.assign(a, { salt, hash, tokenVersion: (a.tokenVersion || 0) + (isNew ? 0 : 1), lastLoginAt: new Date().toISOString(), ...(name && { name }) });
+    delete a.salt;
+    Object.assign(a, { hash, tokenVersion: (a.tokenVersion || 0) + (isNew ? 0 : 1), lastLoginAt: new Date().toISOString(), ...(name && { name }) });
     saveDb();
     newSetupCode(' (the last one was used)');
     console.log(`Platform sign-in ${isNew ? 'created' : 'password changed'} for one of the PLATFORM_ADMINS emails.`);

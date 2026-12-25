@@ -70,7 +70,8 @@ function ssl() {
 
 async function connect() {
   const { Pool } = require('pg');
-  pool = new Pool({ connectionString: URL_, ssl: ssl(), max: 4, connectionTimeoutMillis: 15000 });
+  // Time limits: connecting 15 s; a single statement 20 s (the database stops it); the app stops waiting at 25 s.
+  pool = new Pool({ connectionString: URL_, ssl: ssl(), max: 4, connectionTimeoutMillis: 15000, statement_timeout: 20000, query_timeout: 25000, idle_in_transaction_session_timeout: 30000 });
   pool.on('error', (e) => console.error('Database connection error:', e.message));
   for (const sql of SCHEMA) await pool.query(sql);
 }
@@ -93,51 +94,101 @@ async function read() {
   return any ? db : null;
 }
 
-/** Write what changed since the last time, in one transaction. */
+/** Rows per statement when writing many at once (well under PostgreSQL's 65,535 parameters). */
+const BATCH = 500;
+/** How many statements the last write sent (tests check that this stays small). */
+let lastStatements = 0;
+
+/**
+ * Write what changed since the last time, in one transaction.
+ * Batched: all changed rows of a table go in one INSERT ... ON CONFLICT (500 rows a statement),
+ * and all removed rows of a table in one statement with = ANY. So saving 300 changed rows is a
+ * handful of statements, not 300 separate round trips to the database.
+ */
 async function write(db) {
-  const ops = [];
   const seen = new Set();
+  const changed = []; // { id, text } to put in the cache after the commit (text null: removed)
+  const upserts = new Map(); // table -> { t, rows }
+  const appData = []; // { id, text, key }
   const codes = new Map((Array.isArray(db.businesses) ? db.businesses : []).map((b) => [b && b.id, b && b.code]));
   const x = { codeOf: (id) => (id && codes.get(id)) || null };
   for (const [key, value] of Object.entries(db)) {
     if (value === undefined) continue;
     const t = TABLES[key];
     if (t && rowsFit(value)) {
+      const byId = new Map(); // one row per id (a repeated id would make the batch fail)
       value.forEach((r, pos) => {
         if (t.byTime) pos = 0;
         const id = `${t.table}:${r.id}`, text = json([pos, r, 'business_code' in t.cols ? x.codeOf(bizOf(t, r)) : undefined]);
         seen.add(id);
         if (cache.get(id) === text) return;
-        const cols = Object.keys(t.cols);
-        ops.push({ id, text, sql: `INSERT INTO ${t.table} (id, ${cols.join(', ')}, pos, record, updated_at) VALUES ($1, ${cols.map((c, i) => `$${i + 2}::${COLTYPE[c] || 'text'}`).join(', ')}, $${cols.length + 2}, $${cols.length + 3}::jsonb, now())
-          ON CONFLICT (id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, pos = EXCLUDED.pos, record = EXCLUDED.record, updated_at = now()`,
-        params: [r.id, ...cols.map((c) => t.cols[c](r, x)), pos, json(r)] });
+        byId.set(id, { id, text, params: [r.id, ...Object.keys(t.cols).map((c) => t.cols[c](r, x)), pos, json(r)] });
       });
+      if (byId.size) upserts.set(t.table, { t, rows: [...byId.values()] });
       continue;
     }
     // Everything else (and an unusual list of people) is one row of app_data.
     const id = 'k:' + key, text = json(value);
     seen.add(id);
     if (cache.get(id) === text) continue;
-    ops.push({ id, text, sql: 'INSERT INTO app_data (key, value, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()', params: [key, text] });
+    appData.push({ id, text, key });
   }
+  const gone = new Map(); // table (or app_data) -> rows no longer there
   for (const id of cache.keys()) {
     if (seen.has(id)) continue;
-    const [kind, ...rest] = id.split(':'), rid = rest.join(':');
-    ops.push({ id, text: null, sql: kind === 'k' ? 'DELETE FROM app_data WHERE key = $1' : `DELETE FROM ${kind} WHERE id = $1`, params: [rid] });
+    const [kind, ...rest] = id.split(':');
+    const table = kind === 'k' ? 'app_data' : kind;
+    if (!gone.has(table)) gone.set(table, []);
+    gone.get(table).push({ id, key: rest.join(':') });
   }
-  if (!ops.length) return 0;
+
+  // SQL injection: every value goes to the database as a parameter ($1, $2, …), never inside the
+  // SQL text. Only table and column names are written into the text, and they come from TABLES
+  // in this file; this check makes sure nothing else ever can be.
+  const SAFE = new Set(['app_data', ...Object.values(TABLES).map((x) => x.table)]);
+  for (const table of [...upserts.keys(), ...gone.keys()]) if (!SAFE.has(table)) throw new Error('Refusing to write to an unknown table');
+  const statements = [];
+  for (const [table, { t, rows }] of upserts) {
+    const cols = Object.keys(t.cols);
+    const per = cols.length + 3;
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const chunk = rows.slice(i, i + BATCH);
+      const values = chunk.map((_, j) => {
+        const b = j * per;
+        return `($${b + 1}, ${cols.map((c, k) => `$${b + k + 2}::${COLTYPE[c] || 'text'}`).join(', ')}, $${b + cols.length + 2}::int, $${b + cols.length + 3}::jsonb, now())`;
+      });
+      statements.push({ sql: `INSERT INTO ${table} (id, ${cols.join(', ')}, pos, record, updated_at) VALUES ${values.join(', ')}
+        ON CONFLICT (id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, pos = EXCLUDED.pos, record = EXCLUDED.record, updated_at = now()`,
+      params: chunk.flatMap((r) => r.params) });
+      changed.push(...chunk);
+    }
+  }
+  if (appData.length) {
+    statements.push({ sql: `INSERT INTO app_data (key, value, updated_at) VALUES ${appData.map((_, j) => `($${j * 2 + 1}, $${j * 2 + 2}::jsonb, now())`).join(', ')}
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, params: appData.flatMap((a) => [a.key, a.text]) });
+    changed.push(...appData);
+  }
+  for (const [table, list] of gone) {
+    for (let i = 0; i < list.length; i += BATCH * 10) {
+      const chunk = list.slice(i, i + BATCH * 10);
+      const where = table === 'app_data' ? 'key' : 'id';
+      statements.push({ sql: `DELETE FROM ${table} WHERE ${where} = ANY($1::text[])`, params: [chunk.map((g) => g.key)] });
+      changed.push(...chunk.map((g) => ({ id: g.id, text: null })));
+    }
+  }
+  lastStatements = statements.length;
+  if (!statements.length) return 0;
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    for (const o of ops) await c.query(o.sql, o.params);
+    for (const st of statements) await c.query(st.sql, st.params);
     await c.query('COMMIT');
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
     throw e;
   } finally { c.release(); }
-  for (const o of ops) (o.text === null ? cache.delete(o.id) : cache.set(o.id, o.text));
-  return ops.length;
+  for (const o of changed) (o.text === null ? cache.delete(o.id) : cache.set(o.id, o.text));
+  return changed.length;
 }
 
 /** Write soon (several changes in a row become one write). Before connecting, only remembers. */
@@ -182,4 +233,4 @@ function where() {
 const query = (sql, params) => pool.query(sql, params);
 async function close() { if (pool) { await flush().catch(() => {}); await pool.end().catch(() => {}); pool = null; } }
 
-module.exports = { enabled, start, queue, flush, status, where, query, close };
+module.exports = { enabled, start, queue, flush, status, where, query, close, lastWriteStatements: () => lastStatements };

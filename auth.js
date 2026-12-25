@@ -98,7 +98,7 @@ function cookie(name, value, maxAge) {
 let metaPromise = null;
 function metadata() {
   if (!metaPromise) {
-    metaPromise = fetch(ISSUER + '/.well-known/openid-configuration')
+    metaPromise = fetch(ISSUER + '/.well-known/openid-configuration', { signal: AbortSignal.timeout(10000) })
       .then((r) => { if (!r.ok) throw new Error('Okta discovery failed: HTTP ' + r.status); return r.json(); })
       .then((m) => { if (m.issuer !== ISSUER) throw new Error(`Okta issuer mismatch: got ${m.issuer}, expected ${ISSUER}`); return m; })
       .catch((e) => { metaPromise = null; throw e; });
@@ -164,6 +164,7 @@ async function handle(req, res, url) {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(CLIENT_ID)}:${encodeURIComponent(CLIENT_SECRET)}`).toString('base64') },
       body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URI, code_verifier: tx.verifier }),
+      signal: AbortSignal.timeout(10000), // never leave someone waiting on Okta
     });
     const tokens = await r.json().catch(() => ({}));
     if (!r.ok || !tokens.id_token) {

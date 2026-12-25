@@ -72,7 +72,7 @@ const { createServer } = require('./server');
     assert.ok(owner1.startsWith('sl_owner='));
     saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'data.json'), 'utf8'));
     const o = saved.owners.find((x) => x.email === 'maya@example.com');
-    assert.ok(o.hash && o.salt && !JSON.stringify(o).includes(good.password), 'only a hash is stored');
+    assert.ok(o.hash.startsWith('$argon2id$v=19$m=19456,t=2,p=1$') && !o.salt && !JSON.stringify(o).includes(good.password), 'only an Argon2id hash is stored');
     assert.strictEqual(saved.businesses.find((b) => b.code === code).name, 'Spice Garden', 'the business ID is saved');
     assert.strictEqual((await reg({})).status, 409, 'one account per email');
     r = await call('/api/admin/check', { cookie: owner1 });

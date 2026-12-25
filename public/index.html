@@ -85,6 +85,23 @@
     </div>
     <div id="status"><div class="skel-wrap" aria-hidden="true"><div class="skel skel-line" style="width:55%"></div><div class="skel skel-card"></div><div class="skel-row"><div class="skel skel-mini"></div><div class="skel skel-mini"></div><div class="skel skel-mini"></div></div></div></div>
 
+    <script>
+      // No jumping while the board loads: someone who signed in here before is shown as signed in
+      // straight away (no name box popping up then hiding), and the week card's placeholder takes
+      // the height that card had last time on this screen size.
+      (function () {
+        try {
+          if (localStorage.getItem('supply-first-name')) {
+            document.body.classList.add('signed-in');
+            ['logoutBtn', 'sideLogout'].forEach(function (id) { var b = document.getElementById(id); if (b) b.classList.remove('hidden'); });
+          }
+          // Phones get the bar at the bottom instead of tabs at the top: hide the tabs from the start.
+          if (matchMedia('(max-width: 699px)').matches) document.body.classList.add('has-m-nav');
+          var h = Number(localStorage.getItem('h-status-' + (innerWidth >= 1000 ? 'wide' : innerWidth >= 600 ? 'mid' : 'narrow')));
+          if (h > 0) document.getElementById('status').style.minHeight = h + 'px';
+        } catch (e) {}
+      })();
+    </script>
     <div id="order">
       <div class="sticky" id="sticky">
         <div class="row">
@@ -182,7 +199,8 @@
   // The board: one shared list per restaurant and week, saved on the server as people tap.
   let cart = {};      // itemId or "custom:name" -> {itemId?, name?, unit?, qty, note, by}
   let board = {};     // the rest of the board: note, sentAt, sentBy, updatedAt, orderDay
-  let myLists = [];   // lists sent for this restaurant (newest first)
+  let myLists = [];   // lists sent for this restaurant (newest first), loaded 10 at a time
+  let myListsMore = false, myListsTotal = 0, usualItems = []; // usual items come worked out from the server
   let editing = null; // a sent list being changed here: { id, employee, submittedAt, week }; the board is left alone meanwhile
   let openList = null; // which sent list is opened in "Sent lists"
   let mNav = null;    // the bar at the bottom on phones
@@ -202,9 +220,15 @@
     // Reading (GET) is what the 15-second refresh does, so it does not keep the session alive;
     // saving does, and so does the idle timer while someone is tapping around.
     const read = !opts.method || opts.method === 'GET';
+    // Never hang: give up after 15 s (60 s when sending a photo) with a message saying what to do.
+    const wait = opts.timeout || (typeof opts.body === 'string' && opts.body.length > 200000 ? 60000 : 15000);
+    const signal = opts.signal || AbortSignal.timeout(wait);
     let r;
-    try { r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(read && { 'X-Background': '1' }) } }); }
-    catch { setOffline(true); throw new TypeError('No internet connection right now'); }
+    try { r = await fetch(path, { ...opts, signal, headers: { 'Content-Type': 'application/json', ...(read && { 'X-Background': '1' }) } }); }
+    catch (e) {
+      // Treated like being offline: what's on screen stays, and changes wait to be sent.
+      setOffline(true); throw new TypeError(e.name === 'TimeoutError' ? 'The server is taking too long to answer. Check your connection and try again.' : 'No internet connection right now');
+    }
     if (r.headers.get('X-Offline-Copy')) setOffline(true); else setOffline(false);
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = loginUrl() + (data.expired ? '&timeout=1' : ''); throw new Error('Signing you in…'); }
@@ -716,6 +740,7 @@
     $('about').classList.toggle('hidden', v !== 'about');
     $('saved').classList.toggle('hidden', v !== 'saved');
     placeSheet();
+    if (push) appNav.enter($(v === 'saved' ? 'saved' : v)); // fade the new view in (not on Back)
     document.body.dataset.view = v;
     mNav?.setActive(v);
     $('status').classList.toggle('hidden', v !== 'order'); // the sent-lists page already shows it
@@ -753,15 +778,20 @@
     if (l) { const m = Math.ceil((Date.parse(l.editUntil) - Date.now()) / 60000); $('editLastLeft').textContent = `${m} min left`; }
   }
   setInterval(renderEditLast, 30000);
-  async function loadMyLists() {
+  async function loadMyLists(older = false) {
     const employee = $('employee').value.trim();
+    const q = { r: RID, employee, code: $('code').value.trim() };
+    if (older && myLists.length) q.before = myLists[myLists.length - 1].submittedAt;
     try {
-      myLists = (await api('/api/my-lists?' + new URLSearchParams({ r: RID, employee, code: $('code').value.trim() }))).lists;
+      const res = await api('/api/my-lists?' + new URLSearchParams(q));
+      myLists = older ? myLists.concat(res.lists) : res.lists;
+      myListsMore = !!res.more; myListsTotal = res.total ?? myLists.length;
+      if (res.usual) usualItems = res.usual;
     } catch (e) {
       if (e instanceof TypeError) return; // no connection: keep showing what we have
-      myLists = []; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message }));
+      myLists = []; myListsMore = false; myListsTotal = 0; if (/code/i.test(e.message)) $('status').replaceChildren(el('div', { className: 'banner', textContent: e.message }));
     }
-    document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myLists.length; n.classList.toggle('hidden', !myLists.length); });
+    document.querySelectorAll('.hist-n').forEach(n => { n.textContent = myListsTotal; n.classList.toggle('hidden', !myListsTotal); });
     $('repeatBtn').classList.toggle('hidden', !myLists.some(l => l.week < week));
     renderEditLast();
     renderStatus(); renderUsual();
@@ -770,12 +800,9 @@
   /** "Your usual items": what this restaurant orders most often, one tap to add. */
   function renderUsual() {
     const box = $('usual'); if (!box) return;
-    const count = new Map(), lastQty = new Map();
-    for (const l of [...myLists].reverse()) for (const it of l.items || []) {
-      if (!it.itemId || !catalog.some(c => c.id === it.itemId)) continue;
-      count.set(it.itemId, (count.get(it.itemId) || 0) + 1); lastQty.set(it.itemId, it.qty);
-    }
-    const top = [...count].filter(([id]) => !cart[id]).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    // Worked out on the server from all recent lists (not only the page loaded here).
+    const lastQty = new Map(usualItems.map(u => [u.itemId, u.qty]));
+    const top = usualItems.filter(u => catalog.some(c => c.id === u.itemId) && !cart[u.itemId]).map(u => [u.itemId, u.n]).slice(0, 10);
     if (editing || $('search').value.trim() || top.length < 2) { box.replaceChildren(); return; }
     box.replaceChildren(el('div', { className: 'usual' },
       el('div', { className: 'usual-head' }, el('b', { textContent: '⚡ Your usual items' }), el('span', { className: 'muted', textContent: 'tap to add' })),
@@ -785,6 +812,12 @@
         return el('button', { className: 'u-chip', dataset: { usual: id }, style: `animation-delay:${i * 40}ms`, onclick: () => { setQty(id, q, { itemId: id, note: '' }); toast(`Added ${it.name} × ${fmtQty(q)}`); } },
           el('span', { className: 'u-ico', textContent: emojiFor(it.category) }), el('span', {}, el('b', { textContent: it.name }), el('small', { textContent: `${fmtQty(q)} last time` })), el('span', { className: 'u-plus', textContent: '+' }));
       }))));
+  }
+  /** Remember the week card's height, so next time its placeholder is the same size (no jump). */
+  function keepStatusHeight() {
+    const box = $('status'); box.style.minHeight = '';
+    const h = box.offsetHeight, k = 'h-status-' + (innerWidth >= 1000 ? 'wide' : innerWidth >= 600 ? 'mid' : 'narrow');
+    try { if (h) localStorage.setItem(k, h); } catch {}
   }
   /** Order day, and whether the board was sent. */
   function renderStatus() {
@@ -814,6 +847,7 @@
         sentListOf(board.sentId) ? waButton(sentListOf(board.sentId), '💬 WhatsApp', 'padding:6px 12px;font-size:.88rem') : null,
         el('button', { className: 'chip', textContent: '👁 See it', onclick: () => { openList = board.sentId || null; showView('history'); } }))));
     $('status').replaceChildren(...kids);
+    keepStatusHeight();
   }
   /** Hello card: greeting, what's saved, who's helping, and a ring counting down to order day. */
   // ---------- order-day reminders ----------
@@ -1050,7 +1084,10 @@
       }
       return row;
     });
-    box.replaceChildren(head, el('div', { className: 'card sl-list' }, ...rows));
+    const older = myListsMore ? el('button', { type: 'button', className: 'shrink', style: 'margin:12px auto 0;display:block', textContent: 'Show older lists', onclick: async (e) => {
+      e.target.disabled = true; e.target.replaceWith(skeletonRows(2)); await loadMyLists(true);
+    } }) : null;
+    box.replaceChildren(head, el('div', { className: 'card sl-list' }, ...rows), older);
   }
 
   // ---------- which week the list is for ----------
@@ -1277,7 +1314,7 @@
     window.addEventListener('pagehide', saveOnLeave);
 
     let searchTimer;
-    $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { buildCatalog(); renderUsual(); }, 120); });
+    $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { buildCatalog(); renderUsual(); }, 200); }); // debounced: redraw once typing pauses
     $('employee').addEventListener('change', () => { savePrefs(); loadMyLists(); });
     $('code').addEventListener('change', () => { savePrefs(); refreshBoard(true); loadMyLists(); });
     $('note').addEventListener('input', () => { if (isPast()) { $('note').value = board.note || ''; return pastMsg(); } if (!myName()) { $('note').value = board.note || ''; return askName(); } queueSave(); });

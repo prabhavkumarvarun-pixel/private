@@ -81,6 +81,41 @@ In Railway's **Data** tab for the database:
 
 The `record` column of each row is what the app uses. Passwords are only ever stored as secure hashes. The app writes a change to the database a moment after it happens, and before Railway stops it for an update. If the database can't be reached when the app starts, the app stops with an error in the deploy log rather than run with nothing saved.
 
+## Speed
+
+- **Compressed answers.** Pages, styles and data are sent Brotli-compressed (gzip for older browsers): the main style sheet goes from 113 KB to 20 KB. Files the browser already has come back as "not changed" (ETag, 304) with no body. The app's own pages inside the phone app are sent plain, because Android's web view adds its bridge to them.
+- **Data from memory, not Redis.** Everything is read from the app's memory; the database is only written to. Redis would add a network hop to reads that are already instant, so it isn't used.
+- **Fewer database round trips.** Saving writes every changed row of a table in one statement (500 rows at a time) and removes rows in one statement, instead of one statement per row. 1,260 changed rows take at most 5 statements.
+- **Pages, not everything at once.** Activity loads 50 entries at a time (100 on the platform page) with **Show older**; search and filters run on the server, so they still cover the whole history. Staff "Sent lists" load 10 at a time. The admin item list draws 100 rows at a time.
+- **Typing doesn't flood the server.** Search boxes wait until typing pauses (200–300 ms).
+- **Pictures load when needed.** Receipt photos are separate small thumbnails, loaded lazily and kept by the browser for a week.
+- **No blank screens, no jumping.** Shimmering placeholders show while things load, sized like what replaces them; the week card's placeholder remembers its height on each screen size. Empty lists say what goes there and offer the next step.
+- **Smooth moves.** Pages cross-fade (where the browser supports it) and tabs fade in; both are off with "reduce motion".
+- **Never hangs.** The pages give up on a request after 15 s (60 s for photos) and say so. The server answers every request within 30 s (90 s for uploads, imports and backups) with "try again" if it can't, cuts off stuck connections, and gives each database statement at most 20 s. Calls to Google, Apple and Okta wait at most 10 s.
+
+## Security
+
+- **Passwords** are hashed with **Argon2id** (19 MiB memory, 2 passes: the OWASP setting), each with its own random salt. Accounts from before (scrypt) still sign in and are moved to Argon2id the first time their password is typed. A wrong username takes as long as a wrong password, so nobody can find out which accounts exist.
+- **Sign-in cookies** are `HttpOnly` (page scripts can't read them), `Secure` (HTTPS only), `SameSite` (other sites can't use them), signed so they can't be changed, and named `__Host-…`, so only this exact site can set them. They run out after a while without use, and changing a password signs out everywhere.
+
+- **Rate limiting.** Each address may make up to 600 reads, 120 changes and 600 page loads a minute (half a minute's worth at once), plenty for a whole kitchen on one Wi-Fi. Past that, the answer is 429 "please wait N seconds" (with `Retry-After`), so a bot can't swamp the app; everyone else carries on. The address used is the one Railway's proxy adds, which the sender can't fake. Sign-in and sign-up have their own, much stricter limits. Change the numbers with `RATE_LIMIT_READ`, `RATE_LIMIT_WRITE`, `RATE_LIMIT_PAGE`.
+- **SQL injection.** Every value goes to the database as a parameter, never inside the SQL text, and table names can only come from a fixed list in the code. A test stores text like `'); DROP TABLE staff; --` and checks it comes back exactly as typed, with nothing dropped.
+- **Keys stay on the server.** Settings such as `SESSION_SECRET`, `FCM_SERVICE_ACCOUNT` and `APNS_KEY`, the notification signing key and password hashes never appear in a page, script or API answer. A test checks 108 answers (signed out, as staff and as the owner). Errors never show stack traces or file paths. There are no keys in the code or its history, or in the phone app.
+
+## Logs, tracing and speed
+
+- **Structured logs.** On Railway every log line is one JSON object with `time`, `level`, `msg`, the `request_id` and `trace_id` of the request being answered, the `route`, `status`, how many `ms` it took and the `business` (its id). Railway's log viewer can filter on any of them, e.g. `@level:error` or `@route:/api/board`. Changes, errors, refusals and anything slower than 1 s get a line; ordinary reads don't. Passwords, cookies, tokens, keys and hashes are replaced with `[hidden]`, and email addresses with `[email]`. Each answer carries an `X-Request-Id`, and a server error tells the person a reference to quote. Script errors in people's browsers are sent to the log too ("Error in the page"), so problems on someone's phone show up without them reporting them. `LOG_LEVEL=debug|info|warn|error`; `LOG_FORMAT=text` for plain lines.
+- **OpenTelemetry tracing.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` (and usually `OTEL_EXPORTER_OTLP_HEADERS` with the service's key) in Railway, and each request is traced through the app: the request, every database statement and every call to Google, Apple and Okta, viewable in Grafana Cloud, Honeycomb, Jaeger or any OpenTelemetry tool. Log lines carry the `trace_id`, so a log line leads to its trace. Off (and costing nothing) without the setting. `OTEL_TRACES_SAMPLER_ARG=0.2` traces 1 in 5 requests.
+- **Speed (p95).** The platform page's **⚡ Speed** tab shows, per kind of request, the typical time (p50), what the slowest 5% get (p95) and the slowest 1% (p99), for the last hour or 24 hours, with error counts, plus the 25 slowest requests of the day and which business they came from. Counted since the app last started.
+
+## Changes show at once
+
+Ticking a delivery, removing an item, deleting a receipt photo, ticking "bought" and editing items all show straight away and save in the background. If saving fails, the change is undone on screen with a message. The staff board works the same way and keeps changes made offline until the connection is back.
+
+## Health check and rollback
+
+`/healthz` answers `{"ok":true}` once the app has started, loaded its data and can reach its database (503 with the reason otherwise). `railway.json` tells Railway to wait for it: a new version only gets traffic once it's healthy, so a version that can't start never replaces the one that works, and the working one keeps running. If the app stops, Railway restarts it (up to 5 times).
+
 ## Managing staff in the admin console
 
 Under **Who sent lists → Staff accounts**, the owner sees everyone in their business, suspended people included. They can:
@@ -273,6 +308,8 @@ npm test
 ```
 
 The PostgreSQL tests start a throwaway PostgreSQL server, and are skipped on a computer without PostgreSQL installed.
+
+`test-e2e.js` is the integration test: a real browser plays an owner on a computer and a staff member on a phone, end to end. The owner registers and types in items; the staff member creates an account with the business ID, adds items and sends the list; the owner sees exactly those items, ticks a delivery and finds it all in Activity. It also checks that a removed item disappears at once and comes back if the server fails, and that no page has a script error. It's skipped where Playwright isn't installed.
 
 ## Version 1.0 and the archived item list
 

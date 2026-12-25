@@ -431,6 +431,8 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+  /** Search boxes: wait until typing pauses (~0.2s) before redrawing, not on every letter. */
+  const debounce = (fn, ms = 200) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
   /** Coloured restaurant label (only when there are several restaurants) */
   const badge = (id, text) => single() ? (text != null ? el('span', { textContent: text }) : null) : el('span', { className: 'rbadge r-' + id, textContent: text ?? rName(id) });
@@ -484,7 +486,12 @@
   }
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.background && { 'X-Background': '1' }) };
-    const r = await fetch(path, { ...opts, headers });
+    // Never hang: give up after 15 s (60 s when sending a photo) with a message saying what to do.
+    const wait = opts.timeout || (typeof opts.body === 'string' && opts.body.length > 200000 ? 60000 : 15000);
+    const signal = opts.signal || AbortSignal.timeout(wait);
+    let r;
+    try { r = await fetch(path, { ...opts, headers, signal }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'The server is taking too long to answer. Check your connection and try again.' : 'No internet connection right now. Try again in a moment.'); }
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = '/auth/login?returnTo=/admin'; throw new Error('Signing you in…'); }
     if (r.status === 401 && data.owner) { signedOut(data.expired ? data.error : ''); throw new Error(data.error || 'Please sign in'); }
@@ -750,7 +757,7 @@
     dashRings.priced.set(rows.length ? priced / rows.length : 0);
     renderPaid();
     const box = $('listBox');
-    if (!rows.length) { box.replaceChildren(emptyState('🛒', `No lists yet${single() ? '' : ' for ' + viewName()} this week`, 'When your staff add things that are running low, they show up here, ready to buy. Invite them with your business ID (see "Order day & staff invite").')); return; }
+    if (!rows.length) { box.replaceChildren(emptyState('🛒', `No lists yet${single() ? '' : ' for ' + viewName()} this week`, 'When your staff add things that are running low, they show up here, ready to buy. Invite them with your business ID (see "Order day & staff invite").', invite)); return; }
     const hide = $('hideBought').checked;
     const cols = 6 + (split ? summary.restaurants.length : 0);
     const tbody = el('tbody');
@@ -848,6 +855,11 @@
     }
     const cur = summary.delivery[rid]?.[r.key]?.status;
     if (cur === status && status !== 'short') status = null; // tapping it again clears it
+    // Optimistic: the tick shows straight away; if saving fails it goes back as it was.
+    const before = summary.delivery[rid] ? { ...summary.delivery[rid] } : undefined;
+    summary.delivery[rid] = { ...(before || {}) };
+    if (status) summary.delivery[rid][r.key] = { ...(before?.[r.key] || {}), status, ...(got != null && { got }) }; else delete summary.delivery[rid][r.key];
+    renderDelivery();
     try {
       const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: rid, week: summary.week, key: r.key, status, got }) });
       summary.delivery[rid] = res.delivery;
@@ -855,7 +867,10 @@
       if (res.carried) toast(`${fmtQty(res.carried)} × ${r.name} added to ${single() ? 'the' : rName(rid) + "'s"} next order`);
       else if (status === 'ok') toast(`${pre(r)}arrived`);
       else if (!status) toast('Cleared');
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      if (before) summary.delivery[rid] = before; else delete summary.delivery[rid];
+      renderDelivery(); toast(`Not saved: ${e.message}`);
+    }
   }
   function renderDelivery() {
     if (!summary) return;
@@ -872,7 +887,7 @@
           for (const r of mine) if (!d[r.key]) { try { const res = await api('/api/admin/delivery', { method: 'POST', body: JSON.stringify({ restaurant: x.id, week: summary.week, key: r.key, status: 'ok' }) }); summary.delivery[x.id] = res.delivery; } catch (err) { toast(err.message); break; } }
           renderDelivery(); toast('Marked as arrived');
         } }) : null);
-      if (!mine.length) return [el('div', { className: 'card' }, emptyState('📦', 'Nothing to check yet', 'Once a list is sent for this week, tick off what arrived here. Anything missing goes onto the next order.')), receiptsCard(x.id, summary.week)];
+      if (!mine.length) return [el('div', { className: 'card' }, emptyState('📦', 'Nothing to check yet', 'Once a list is sent for this week, tick off what arrived here. Anything missing goes onto the next order.', { label: '🛒 See the shopping list', run: () => goTab('list') })), receiptsCard(x.id, summary.week)];
       let lastCat = null;
       const list = el('div', { className: 'dl-list' }, ...mine.flatMap(r => {
         const st = d[r.key];
@@ -906,7 +921,8 @@
       renderDelivery();
     } });
     const thumbs = (list || []).map(x => el('button', { type: 'button', className: 'rc-thumb', title: `Added by ${x.by}`, ariaLabel: `Receipt photo added by ${x.by}`, onclick: () => openReceipt(x, k) },
-      el('img', { src: x.thumb, alt: '' })));
+      // Lazy: only previews on screen load; each fades in when ready instead of popping in.
+      el('img', { src: x.thumbUrl, alt: '', loading: 'lazy', decoding: 'async', width: 92, height: 123, onload: (e) => e.target.classList.add('in') })));
     return el('div', { className: 'card rc-card' },
       el('div', { className: 'rc-head' }, el('div', {}, el('b', { textContent: '📸 Receipts' }), badge(rid) ? ' ' : null, badge(rid),
         el('p', { className: 'muted', textContent: list === null ? 'Loading…' : list?.length ? `${list.length} photo${list.length === 1 ? '' : 's'} for this week. Tap one to see it full size.` : "Keep a photo of each supplier's delivery receipt or invoice with this week." })), add),
@@ -917,11 +933,14 @@
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const del = el('button', { type: 'button', className: 'danger-btn', textContent: '🗑 Delete photo', onclick: async () => {
       if (!confirm('Delete this receipt photo?')) return;
-      try { await api('/api/admin/receipts/' + x.id, { method: 'DELETE' }); receiptCache[k] = (receiptCache[k] || []).filter(y => y.id !== x.id); close(); renderDelivery(); toast('Photo deleted'); }
-      catch (e) { toast(e.message); }
+      // Optimistic: gone at once; back again if deleting fails.
+      const was = receiptCache[k] || [];
+      receiptCache[k] = was.filter(y => y.id !== x.id); close(); renderDelivery();
+      try { await api('/api/admin/receipts/' + x.id, { method: 'DELETE' }); toast('Photo deleted'); }
+      catch (e) { receiptCache[k] = was; renderDelivery(); toast(`Not deleted: ${e.message}`); }
     } });
     const back = el('div', { className: 'rc-view', role: 'dialog', ariaModal: 'true', ariaLabel: 'Receipt photo', onclick: (e) => { if (e.target === back) close(); } },
-      el('img', { src: `/api/admin/receipts/${x.id}/photo`, alt: 'Receipt photo' }),
+      el('img', { src: `/api/admin/receipts/${x.id}/photo`, alt: 'Receipt photo', decoding: 'async', onload: (e) => e.target.classList.add('in') }),
       el('div', { className: 'rc-bar' }, el('span', { textContent: `${x.by} · ${new Date(x.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` }),
         el('span', { style: 'flex:1' }), del, el('button', { type: 'button', textContent: 'Close', onclick: close })));
     document.body.append(back); document.addEventListener('keydown', onKey);
@@ -930,7 +949,7 @@
   // ---- Suppliers ----
   function renderSuppliers() {
     const box = $('suppliersBox');
-    if (!suppliers.length) { box.replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: 'No suppliers yet. Add the people or shops you buy from, then pick one for each item under "Manage items". The shopping list can then be split by supplier, with one WhatsApp message each.' })); return; }
+    if (!suppliers.length) { box.replaceChildren(emptyState('🚚', 'No suppliers yet', 'Add the people or shops you buy from, then pick one for each item under "Manage items". The shopping list can then be split by supplier, with one WhatsApp message each.', { label: '+ Add your first supplier', run: () => { $('supName').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('supName').focus(); } })); return; }
     const tbody = el('tbody', {}, ...suppliers.map(sup => {
       const save = async (change, undo) => {
         try { const r = await api('/api/admin/suppliers/' + sup.id, { method: 'PUT', body: JSON.stringify(change) }); Object.assign(sup, r.supplier); toast('Saved'); renderList(); }
@@ -987,7 +1006,7 @@
   async function loadSpend() {
     const { restaurants: rs, weeks } = await api('/api/admin/spend?r=' + view);
     const box = $('spendBox');
-    if (!weeks.length) { box.replaceChildren(el('p', { className: 'muted', textContent: 'No lists yet.' })); return; }
+    if (!weeks.length) { box.replaceChildren(el('div', { className: 'card' }, emptyState('💰', 'No spending to show yet', 'Weekly spend adds up the prices of what was ordered. It fills in once your staff send their first list.', invite))); return; }
     const sum = (o) => { const v = Object.values(o).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const split = rs.length > 1;
     const head = ['Week of', ...(split ? rs.map(r => r.name + ' est.') : []), 'Estimated', 'Paid', 'Difference'];
@@ -1049,9 +1068,9 @@
 
   // ---- People ----
   /** A friendly empty screen: a picture, a title and a one-line hint. */
-  function emptyState(icon, title, hint) {
-    return el('div', { className: 'empty-state' }, el('div', { className: 'es-ico', textContent: icon }), el('b', { textContent: title }), el('p', { textContent: hint }));
-  }
+  const emptyState = window.emptyState; // appnav.js: picture, title, hint and a next-step button
+  // Empty-state buttons open another tab with goTab (defined with the phone navigation below).
+  const invite = { label: '✉️ Invite your staff', run: () => goTab('share') };
   /** A sent list's items under coloured category headings. */
   function peopleGroups(list) {
     const groups = new Map();
@@ -1062,7 +1081,7 @@
   }
   function renderPeople() {
     const box = $('peopleBox');
-    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card' }, emptyState('👥', `Nobody${single() ? '' : ' from ' + viewName()} has sent a list yet`, 'Each list your staff send this week appears here, with who sent it and when.'))); return; }
+    if (!summary.submissions.length) { box.replaceChildren(el('div', { className: 'card' }, emptyState('👥', `Nobody${single() ? '' : ' from ' + viewName()} has sent a list yet`, 'Each list your staff send this week appears here, with who sent it and when.', invite))); return; }
     box.replaceChildren(...summary.submissions.map(s => {
       const del = el('button', { className: 'danger shrink', textContent: 'Delete' });
       del.addEventListener('click', async () => {
@@ -1084,12 +1103,22 @@
       ...restaurants.map(r => el('option', { value: r.id, textContent: `${r.name} uses` })),
       ...restaurants.map(r => el('option', { value: 'only:' + r.id, textContent: `${r.name} only` })));
   }
+  // Drawn 100 rows at a time (1,500 items at once made this tab slow on phones).
+  const ITEMS_PAGE = 100;
+  let itemsLimit = ITEMS_PAGE, itemsKey = '';
   function renderItems() {
     $('catList').replaceChildren(...[...new Set(items.map(i => i.category))].map(c => el('option', { value: c })));
     const q = $('itemSearch').value.trim().toLowerCase(), f = $('itemFilter').value;
-    const shown = items.filter(it => (!q || (it.name + ' ' + it.category).toLowerCase().includes(q)) &&
+    if (q + '|' + f !== itemsKey) { itemsKey = q + '|' + f; itemsLimit = ITEMS_PAGE; } // new search: back to the first 100
+    const matching = items.filter(it => (!q || (it.name + ' ' + it.category).toLowerCase().includes(q)) &&
       (!f || (f.startsWith('only:') ? it.restaurants.length === 1 && it.restaurants[0] === f.slice(5) : it.restaurants.includes(f))))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    const shown = matching.slice(0, itemsLimit);
+    if (items.length && !matching.length) {
+      $('itemsBox').replaceChildren(emptyState('🔍', q ? `No items match "${$('itemSearch').value.trim()}"` : 'No items here', 'Check the spelling, try part of the name, or clear the search and filter.',
+        { label: 'Clear search', run: () => { $('itemSearch').value = ''; $('itemFilter').value = ''; renderItems(); } }));
+      return;
+    }
     const tbody = el('tbody');
     let lastCat = null;
     for (const it of shown) {
@@ -1114,13 +1143,16 @@
       const rm = el('button', { className: 'danger', textContent: 'Remove' });
       rm.addEventListener('click', async () => {
         if (!confirm(single() ? `Remove "${it.name}"?` : `Remove "${it.name}" for every restaurant?`)) return;
+        // Optimistic: the row goes at once; if removing fails it comes back.
+        const at = items.indexOf(it);
+        items = items.filter(x => x !== it); renderItems();
         try {
-          await api('/api/admin/items/' + it.id, { method: 'DELETE' }); items = items.filter(x => x !== it); renderItems();
+          await api('/api/admin/items/' + it.id, { method: 'DELETE' });
           // Removing only hides the item, so it can be brought back straight away.
           toast(`Removed ${it.name}`, { label: 'Undo', run: async () => {
             try { await api('/api/admin/items/' + it.id, { method: 'PUT', body: JSON.stringify({ active: true }) }); await loadItems(); toast(`${it.name} is back`); } catch (e) { toast(e.message); }
           } });
-        } catch (e) { toast(e.message); }
+        } catch (e) { items.splice(Math.max(0, at), 0, it); renderItems(); toast(`Not removed: ${e.message}`); }
       });
       const price = moneyInput(it.price, 'Price of one ' + it.name, (v) => save({ price: v }, () => { price.value = it.price == null ? '' : Number(it.price).toFixed(2); }));
       const sup = el('select', { ariaLabel: 'Supplier of ' + it.name }, el('option', { value: '', textContent: '–' }), ...suppliers.map(x => el('option', { value: x.id, textContent: x.name })));
@@ -1131,7 +1163,10 @@
     const counts = restaurants.map(r => `${pre(r)}${items.filter(i => i.restaurants.includes(r.id)).length}`).join(' · ');
     $('itemsBox').replaceChildren(el('p', { className: 'muted', textContent: single() ? `${items.length} item${items.length === 1 ? '' : 's'}. Changes save automatically.` : `${items.length} items (${counts}). Tick which restaurants use each item; changes save automatically.` }),
       el('table', { className: 'items-tbl' }, el('thead', {}, el('tr', {}, el('th', { textContent: 'Item' }), el('th', { textContent: 'Category' }), el('th', { textContent: 'Price each' }), el('th', { textContent: 'Supplier' }),
-        ...(single() ? [] : restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' }))), el('th'))), tbody));
+        ...(single() ? [] : restaurants.map(r => el('th', { textContent: r.name, style: 'text-align:center' }))), el('th'))), tbody),
+      matching.length > shown.length ? el('button', { type: 'button', className: 'shrink', style: 'margin:12px auto 0;display:block',
+        textContent: `Show ${Math.min(ITEMS_PAGE, matching.length - shown.length)} more (${matching.length - shown.length} not shown)`,
+        onclick: () => { itemsLimit += ITEMS_PAGE; renderItems(); } }) : null);
   }
 
   // ---- Order day: when each board is sent automatically ----
@@ -1260,7 +1295,7 @@
   function renderReport() {
     const R = report.restaurants, prev = report.previous?.restaurants || {};
     const box = $('reportBox');
-    if (!report.weeks.length) { box.replaceChildren(el('div', { className: 'card' }, el('p', { className: 'muted', style: 'margin:0', textContent: `Nothing was ordered in ${monthName(report.month)}.` }))); return; }
+    if (!report.weeks.length) { box.replaceChildren(el('div', { className: 'card' }, emptyState('📊', `Nothing was ordered in ${monthName(report.month)}`, 'The report shows spend, top items and deliveries for a month. Pick another month above, or come back once lists have been sent.'))); return; }
     const total = (k) => R.reduce((t, r) => t + (r[k] || 0), 0);
     const tiles = el('div', { className: 'rep-tiles' }, ...R.map(r => el('div', { className: 'card rep-tile' },
       single() ? null : el('div', { className: 'rep-tile-head' }, badge(r.id), el('b', { textContent: r.name })),
@@ -1305,23 +1340,34 @@
   }
 
   // ---- Activity log ----
-  let activity = [], activityMore = false;
+  // Loaded 50 at a time. Search and "who" are done by the server, so they cover the whole log.
+  let activity = [], activityMore = false, activitySeq = 0;
   async function loadActivity(more = false) {
-    const before = more && activity.length ? activity[activity.length - 1].at : '';
-    const res = await api(`/api/admin/activity?r=${view}&limit=200${before ? '&before=' + encodeURIComponent(before) : ''}`);
+    const seq = ++activitySeq; // a newer search wins over an older, slower one
+    const q = new URLSearchParams({ r: view, limit: 50 });
+    const search = $('actSearch').value.trim(), who = $('actWho').value;
+    if (search) q.set('q', search); if (who) q.set('who', who);
+    if (more && activity.length) q.set('before', activity[activity.length - 1].at);
+    if (!more) $('activityBox').replaceChildren(skeletonRows(5, 'line'));
+    const res = await api('/api/admin/activity?' + q);
+    if (seq !== activitySeq) return;
     activity = more ? activity.concat(res.entries) : res.entries;
     activityMore = res.more;
-    const who = $('actWho'), cur = who.value;
-    who.replaceChildren(el('option', { value: '', textContent: 'Everyone' }), ...[...new Set(activity.map(e => e.who))].sort().map(w => el('option', { value: w, textContent: w })));
-    who.value = [...who.options].some(o => o.value === cur) ? cur : '';
+    if (res.people) {
+      const sel = $('actWho'), cur = sel.value;
+      sel.replaceChildren(el('option', { value: '', textContent: 'Everyone' }), ...res.people.map(w => el('option', { value: w, textContent: w })));
+      sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+    }
     renderActivity();
   }
   const activityText = window.activityText; // public/activity-text.js (shared with the platform page)
   function renderActivity() {
-    const q = $('actSearch').value.trim().toLowerCase(), who = $('actWho').value;
-    const shown = activity.filter(e => (!who || e.who === who) && (!q || `${e.who} ${e.item || ''} ${e.note || ''}`.toLowerCase().includes(q)));
+    const filtered = !!($('actSearch').value.trim() || $('actWho').value);
+    const shown = activity;
     const box = $('activityBox');
-    if (!shown.length) { box.replaceChildren(el('p', { className: 'muted', style: 'margin:0', textContent: activity.length ? 'Nothing matches.' : 'Nothing yet. Changes to the boards, sent lists and deliveries show up here.' })); return; }
+    if (!shown.length) { box.replaceChildren(filtered
+      ? emptyState('🔍', 'Nothing matches', 'Try another word or person, or clear the search to see everything.', { label: 'Clear search', run: () => { $('actSearch').value = ''; $('actWho').value = ''; loadActivity().catch(e => toast(e.message)); } })
+      : emptyState('🕘', 'Nothing has happened yet', 'Every change to the board, sent lists and deliveries shows up here, with who did it and when.')); return; }
     const out = []; let day = null;
     const today = new Date().toDateString(), yest = new Date(Date.now() - 864e5).toDateString();
     for (const e of shown) {
@@ -1332,7 +1378,7 @@
         el('span', { className: 'act-ico', textContent: ico }),
         el('span', { className: 'act-txt' }, isAll() ? badge(e.rid) : null, isAll() ? ' ' : null, el('b', { textContent: e.who }), ' ' + txt)));
     }
-    if (activityMore) out.push(el('button', { textContent: 'Show older', style: 'margin-top:10px', onclick: () => loadActivity(true).catch(err => toast(err.message)) }));
+    if (activityMore) out.push(el('button', { textContent: 'Show older', style: 'margin-top:10px', onclick: (e) => { e.target.replaceWith(skeletonRows(3, 'line')); loadActivity(true).catch(err => toast(err.message)); } }));
     box.replaceChildren(...out);
   }
 
@@ -1389,7 +1435,7 @@
   $('clearBtn').addEventListener('click', clearList);
   $('refreshBtn').addEventListener('click', () => loadWeeks().then(() => toast('Updated')).catch(e => toast(e.message)));
   $('hideBought').addEventListener('change', renderList);
-  $('itemSearch').addEventListener('input', renderItems);
+  $('itemSearch').addEventListener('input', debounce(renderItems));
   $('itemFilter').addEventListener('change', renderItems);
   // Left panel: always open on wide screens, a slide-out menu on phones.
   const side = (open) => {
@@ -1644,6 +1690,7 @@
     window.scrollTo(0, 0);
     document.querySelectorAll('#mainTabs button[data-tab]').forEach(x => x.classList.toggle('active', x === b));
     for (const t of ['list', 'delivery', 'people', 'spend', 'report', 'activity', 'inventory', 'items', 'suppliers', 'share', 'about']) $('tab-' + t).classList.toggle('hidden', t !== tab);
+    appNav.enter($('tab-' + tab)); // fade the new tab in
     $('invEmpty').classList.toggle('hidden', items.length > 0 || tab === 'inventory');
     $('weekSel').closest('.card').classList.toggle('hidden', tab === 'inventory');
     $('weekStrip').classList.toggle('hidden', !['list', 'delivery', 'people'].includes(tab));
@@ -1667,8 +1714,8 @@
   $('monthSel').addEventListener('change', () => loadReport($('monthSel').value).catch(e => toast(e.message)));
   $('reportCsv').addEventListener('click', reportCsv);
   $('reportPrint').addEventListener('click', () => window.print());
-  $('actSearch').addEventListener('input', renderActivity);
-  $('actWho').addEventListener('change', renderActivity);
+  $('actSearch').addEventListener('input', debounce(() => loadActivity().catch(e => toast(e.message)), 300)); // one request once typing pauses
+  $('actWho').addEventListener('change', () => loadActivity().catch(e => toast(e.message)));
   // ---- staff accounts ----
   /** A dialog: `body` is extra fields; `go()` does the work and may throw (the error shows, the dialog stays). */
   function mgAsk({ title, text = '', body = [], ok = 'OK', danger = false, go }) {

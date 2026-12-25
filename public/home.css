@@ -477,3 +477,15 @@ html.in-app .home .auth-wrap, html.in-app .home .picker2 { overflow: visible; ma
 html.in-app .home .hero { touch-action: none; overscroll-behavior: none; }
 html.in-app body.home.app-tall { overflow-y: auto; height: auto; }
 html.in-app body.home.app-tall .hero { height: auto; min-height: 100svh; touch-action: auto; }
+
+/* Very narrow screens or large text: the top bar keeps to one line (the logo word goes first). */
+@media (max-width: 420px) {
+  .hnav { gap: 8px; padding-inline: 12px; }
+  .hnav-links { gap: 8px; min-width: 0; }
+  .hnav-links a.nav-admin { padding: 6px 10px; }
+  .nav-cta { padding: 6px 11px; }
+}
+/* When space runs out (small phone, large text), the name shortens with "…" instead of pushing Sign in off screen. */
+.hnav .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.hnav .brand-txt { overflow: hidden; text-overflow: ellipsis; }
+.hnav-links { flex: 0 0 auto; }

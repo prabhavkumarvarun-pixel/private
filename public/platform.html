@@ -221,6 +221,7 @@
       <button data-tab="staff" role="tab" aria-selected="false">👥 Staff</button>
       <button data-tab="activity" role="tab" aria-selected="false">📜 Activity</button>
       <button data-tab="backups" role="tab" aria-selected="false">💾 Backups</button>
+      <button data-tab="speed" role="tab" aria-selected="false">⚡ Speed</button>
     </div>
 
     <section id="tab-biz">
@@ -260,6 +261,22 @@
       <div class="card" id="actList"></div>
     </section>
 
+    <section id="tab-speed" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 4px">⚡ Speed</h2>
+        <p class="muted" style="margin:0 0 12px">How long the app takes to answer. <b>p50</b>: a typical request. <b>p95</b>: 1 in 20 is slower than this, what the slowest users feel. <b>p99</b>: 1 in 100. Counted since the app last started.</p>
+        <div class="pick" role="group" aria-label="Period" style="margin-bottom:12px"><button type="button" class="on" data-span="hour">Last hour</button><button type="button" data-span="day">Last 24 hours</button></div>
+        <div id="spdTop"></div>
+      </div>
+      <div class="card tbl"><table>
+        <thead><tr><th>Request</th><th class="n">Count</th><th class="n">p50</th><th class="n">p95</th><th class="n">p99</th><th class="n">Errors</th></tr></thead>
+        <tbody id="spdBody"></tbody>
+      </table></div>
+      <div class="card">
+        <h3 style="margin:0 0 8px">🐢 Slowest requests (last 24 hours, 100 ms or more)</h3>
+        <div id="spdSlow"></div>
+      </div>
+    </section>
     <section id="tab-backups" class="hidden">
       <div class="card">
         <h2 style="margin:0 0 4px">💾 Backups</h2>
@@ -317,10 +334,17 @@
 document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
 (() => {
   const $ = (id) => document.getElementById(id);
+  /** Search boxes: wait until typing pauses (~0.2s) before redrawing, not on every letter. */
+  const debounce = (fn, ms = 200) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null)); return e; };
   const toast = (msg) => { const t = el('div', { className: 'toast', textContent: msg, role: 'status' }); document.body.append(t); setTimeout(() => t.remove(), 2600); };
   async function api(path, opts = {}) {
-    const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    // Never hang: give up after 15 s (60 s when sending a photo) with a message saying what to do.
+    const wait = opts.timeout || (typeof opts.body === 'string' && opts.body.length > 200000 ? 60000 : 15000);
+    const signal = opts.signal || AbortSignal.timeout(wait);
+    let r;
+    try { r = await fetch(path, { ...opts, signal, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } }); }
+    catch (e) { throw new Error(e.name === 'TimeoutError' ? 'The server is taking too long to answer. Check your connection and try again.' : 'No internet connection right now. Try again in a moment.'); }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong'), { status: r.status, data });
     return data;
@@ -483,8 +507,8 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     ['Name', 'Username', 'Business', 'Business ID', 'Registered', 'Last signed in', 'Suspended', 'Test account'],
     ...data.staff.map((u) => [u.name, u.username, u.business?.name || 'Version 1.0', u.business?.code || '', u.createdAt, u.lastLoginAt, u.disabled && !u.test ? 'yes' : '', u.test ? 'yes' : '']),
   ]));
-  $('bizSearch').addEventListener('input', renderBiz);
-  $('staffSearch').addEventListener('input', renderStaff);
+  $('bizSearch').addEventListener('input', debounce(renderBiz));
+  $('staffSearch').addEventListener('input', debounce(renderStaff));
   $('staffBiz').addEventListener('change', renderStaff);
 
   // ---- backups ----
@@ -623,7 +647,7 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
       }
       body.replaceChildren(table([['Item'], ['Price', 'n'], ['Supplier'], ['', 'n']], rows, q ? 'No item matches.' : 'No items yet. The owner adds them in the admin console, or add one here.'));
     };
-    search.addEventListener('input', () => { invQ = search.value; draw(); });
+    search.addEventListener('input', debounce(() => { invQ = search.value; draw(); }));
     $('bizPanel').replaceChildren(el('div', { className: 'card' },
       head(`Inventory (${items.length} item${items.length === 1 ? '' : 's'})`,
         el('button', { type: 'button', textContent: '⬇ CSV', onclick: () => csv(`inventory-${b.code}`, [['Item', 'Category', 'Price', 'Supplier'], ...items.map((i) => [i.name, i.category, i.price ?? '', i.supplier || ''])]) }),
@@ -689,30 +713,45 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
   }
 
   // ---- everything happening, every business ----
-  let allActivity = [];
-  async function loadActivity() {
-    try { allActivity = (await api('/api/platform/activity?limit=5000')).activity; } catch (e) { return toast(e.message); }
+  // Loaded 100 at a time; search, business and kind are done by the server (whole log).
+  let allActivity = [], activityMore = false, activitySeq = 0;
+  const activityQuery = (extra = {}) => {
+    const q = new URLSearchParams({ limit: 100, ...extra });
+    const search = $('actSearch').value.trim(), biz = $('actBiz').value, kind = $('actKind').value;
+    if (search) q.set('q', search); if (biz) q.set('biz', biz); if (kind) q.set('kind', kind);
+    return q;
+  };
+  async function loadActivity(more = false) {
+    const seq = ++activitySeq;
+    if (!more) $('actList').replaceChildren(skeletonRows(6, 'line'));
+    try {
+      const res = await api('/api/platform/activity?' + activityQuery(more && allActivity.length ? { before: allActivity[allActivity.length - 1].at } : {}));
+      if (seq !== activitySeq) return;
+      allActivity = more ? allActivity.concat(res.activity) : res.activity; activityMore = !!res.more;
+    } catch (e) { return toast(e.message); }
     const sel = $('actBiz'), keep = sel.value;
     sel.replaceChildren(el('option', { value: '', textContent: 'All businesses' }), ...[...data.businesses].sort((a, b) => a.name.localeCompare(b.name)).map((b) => el('option', { value: b.code, textContent: `${b.name} · ${b.code}` })));
     sel.value = keep;
     renderActivity();
   }
-  const ACCESS = ['signed-in', 'staff-registered', 'staff-joined', 'business-registered', 'staff-account', 'staff-support'];
-  const kindOk = (a, kind) => !kind || (kind === 'access') === ACCESS.includes(a.type);
-  function activityShown() {
-    const q = $('actSearch').value.trim().toLowerCase(), biz = $('actBiz').value, kind = $('actKind').value;
-    return allActivity.filter((a) => (!biz || a.business?.code === biz) && kindOk(a, kind) && (!q || [a.who, a.item, a.staff, a.note, a.business?.name, a.business?.code, window.activityText(a)[1]].some((x) => String(x || '').toLowerCase().includes(q))));
-  }
   function renderActivity() {
     const q = $('actSearch').value.trim(), biz = $('actBiz').value || $('actKind').value;
-    const shown = activityShown().slice(0, 400);
-    $('actList').replaceChildren(...(shown.length ? shown.map((a) => actRow(a, true)) : [el('p', { className: 'muted', style: 'margin:0', textContent: q || biz ? 'Nothing matches.' : 'Nothing has happened yet.' })]));
+    const shown = allActivity;
+    const older = activityMore ? el('button', { type: 'button', textContent: 'Show older', style: 'margin-top:10px', onclick: (e) => { e.target.replaceWith(skeletonRows(3, 'line')); loadActivity(true); } }) : null;
+    $('actList').replaceChildren(...(shown.length ? shown.map((a) => actRow(a, true)) : [q || biz
+      ? emptyState('🔍', 'Nothing matches', 'Try another word, business or kind, or clear the filters.', { label: 'Clear filters', run: () => { $('actSearch').value = ''; $('actBiz').value = ''; $('actKind').value = ''; loadActivity(); } })
+      : emptyState('🕘', 'Nothing has happened yet', 'Sign-ins, new businesses and every change on the boards show up here.')]), ...(older ? [older] : []));
   }
-  $('actSearch').addEventListener('input', renderActivity);
-  $('actBiz').addEventListener('change', renderActivity);
-  $('actKind').addEventListener('change', renderActivity);
-  $('actCsv').addEventListener('click', () => csv('supply-list-activity', [['When', 'Business', 'Business ID', 'Who', 'What'],
-    ...activityShown().map((a) => [new Date(a.at).toLocaleString(), a.business?.name || '', a.business?.code || '', a.who, window.activityText(a)[1]])]));
+  const reloadActivity = () => loadActivity();
+  $('actSearch').addEventListener('input', debounce(reloadActivity, 300)); // one request once typing pauses
+  $('actBiz').addEventListener('change', reloadActivity);
+  $('actKind').addEventListener('change', reloadActivity);
+  // The CSV has everything that matches, fetched in one go only when asked for.
+  $('actCsv').addEventListener('click', async () => {
+    let all; try { all = (await api('/api/platform/activity?' + activityQuery({ limit: 10000 }))).activity; } catch (e) { return toast(e.message); }
+    csv('supply-list-activity', [['When', 'Business', 'Business ID', 'Who', 'What'],
+      ...all.map((a) => [new Date(a.at).toLocaleString(), a.business?.name || '', a.business?.code || '', a.who, window.activityText(a)[1]])]);
+  });
 
   // #b/ABCD-EFGH opens a business (the browser's back button goes back to the list).
   function route() {
@@ -733,6 +772,36 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
   };
   $('ringActive').replaceWith(rings.active); $('ringStaff').replaceWith(rings.staff); $('ringWeek').replaceWith(rings.week); $('ringLists').replaceWith(rings.lists);
 
+  // ---- speed: p50/p95/p99 per request, and the slowest ones ----
+  let speed = null, speedSpan = 'hour';
+  const ms = (v) => (v == null ? '–' : v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`);
+  const msTone = (v) => (v == null ? '' : v >= 1000 ? 'color:#c0392b;font-weight:700' : v >= 300 ? 'color:#b9770e;font-weight:600' : '');
+  async function loadSpeed() {
+    $('spdBody').replaceChildren(el('tr', {}, el('td', { colSpan: 6 }, skeletonRows(4, 'line'))));
+    try { speed = await api('/api/platform/latency'); } catch (e) { return toast(e.message); }
+    renderSpeed();
+  }
+  function renderSpeed() {
+    const w = speed[speedSpan], o = w.overall;
+    $('spdTop').replaceChildren(el('div', { className: 'row', style: 'gap:10px;flex-wrap:wrap' },
+      ...[['Typical (p50)', o.p50], ['Slowest 5% (p95)', o.p95], ['Slowest 1% (p99)', o.p99]].map(([l, v]) => el('div', { className: 'stat' }, el('b', { textContent: ms(v), style: msTone(v) }), el('span', { textContent: l }))),
+      el('div', { className: 'stat' }, el('b', { textContent: String(o.count) }), el('span', { textContent: 'requests' }))));
+    $('spdBody').replaceChildren(...(w.routes.length ? w.routes.map((r) => el('tr', {},
+      el('td', { textContent: r.route, style: 'font-family:ui-monospace,monospace;font-size:.85rem' }), el('td', { className: 'n', textContent: r.count }),
+      el('td', { className: 'n', textContent: ms(r.p50) }), el('td', { className: 'n', textContent: ms(r.p95), style: msTone(r.p95) }), el('td', { className: 'n', textContent: ms(r.p99), style: msTone(r.p99) }),
+      el('td', { className: 'n', textContent: r.errors || '', style: r.errors ? 'color:#c0392b;font-weight:700' : '' })))
+      : [el('tr', {}, el('td', { colSpan: 6 }, emptyState('⏱️', 'No requests yet', 'Timings appear here as people use the app.')))]));
+    const slow = speed.slowest.filter((x) => x.ms >= 100).slice(0, 10); // only ones someone would notice
+    $('spdSlow').replaceChildren(...(slow.length ? slow.map((x) => el('div', { className: 'row', style: 'justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)' },
+      el('span', {}, el('b', { textContent: ms(x.ms), style: msTone(x.ms) }), ' ', el('span', { textContent: x.route, style: 'font-family:ui-monospace,monospace;font-size:.85rem' }),
+        x.business ? el('span', { className: 'muted', textContent: ` · ${x.business.name} (${x.business.code})` }) : null),
+      el('span', { className: 'muted', textContent: fmtTime(x.at) })))
+      : [el('p', { className: 'muted', style: 'margin:0', textContent: 'Nothing slow: every request in the last 24 hours took under 100 ms. 🎉' })]));
+  }
+  document.querySelectorAll('#tab-speed [data-span]').forEach((b) => b.addEventListener('click', () => {
+    speedSpan = b.dataset.span; document.querySelectorAll('#tab-speed [data-span]').forEach((x) => x.classList.toggle('on', x === b)); if (speed) renderSpeed();
+  }));
+
   // ---- tabs ----
   // Phones: the four tabs in a bar at the bottom (from a business's page they go back to the list).
   const goTab = (t) => { if (location.hash) location.hash = ''; document.querySelector(`.tabs [data-tab="${t}"]`).click(); };
@@ -741,13 +810,16 @@ document.getElementById('themeSlot')?.append(theme.switch({ compact: true }));
     { id: 'staff', icon: 'list', label: 'Staff', onClick: () => goTab('staff') },
     { id: 'activity', icon: 'clock', label: 'Activity', onClick: () => goTab('activity') },
     { id: 'backups', icon: 'box', label: 'Backups', onClick: () => goTab('backups') },
+    { id: 'speed', icon: 'chart', label: 'Speed', onClick: () => goTab('speed') },
   ], 'Platform');
   pNav.setActive('biz');
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => pNav.setActive(b.dataset.tab)));
   document.querySelectorAll('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs [data-tab]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
-    for (const t of ['biz', 'staff', 'activity', 'backups']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    for (const t of ['biz', 'staff', 'activity', 'backups', 'speed']) $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+    appNav.enter($('tab-' + b.dataset.tab)); // fade the new tab in
     if (b.dataset.tab === 'backups') loadBackups();
+    if (b.dataset.tab === 'speed') loadSpeed();
     if (b.dataset.tab === 'activity') loadActivity();
   }));
 

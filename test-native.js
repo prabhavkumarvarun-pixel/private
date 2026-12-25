@@ -101,18 +101,23 @@ const { createServer } = require('./server');
     r = await add({});
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     const rec = r.body.receipt;
-    assert.ok(rec.id && rec.by === 'Asha Nair' && rec.thumb.startsWith('data:image/jpeg') && !('image' in rec));
+    assert.ok(rec.id && rec.by === 'Asha Nair' && rec.thumbUrl === `/api/admin/receipts/${rec.id}/thumb` && !('thumb' in rec) && !('image' in rec));
     r = await call(`/api/admin/receipts?r=${rid}&week=${week}`, { cookie: oc });
     assert.deepStrictEqual(r.body.receipts.map((x) => x.id), [rec.id]);
     const photo = await realFetch(`${base}/api/admin/receipts/${rec.id}/photo`, { headers: { cookie: oc } });
     assert.strictEqual(photo.headers.get('content-type'), 'image/jpeg');
     assert.deepStrictEqual(Buffer.from(await photo.arrayBuffer()), Buffer.alloc(5000, 7), 'the photo comes back as it was sent');
+    const th = await realFetch(`${base}${rec.thumbUrl}`, { headers: { cookie: oc } });
+    assert.strictEqual(th.status, 200); assert.strictEqual(th.headers.get('content-type'), 'image/jpeg');
+    assert.match(th.headers.get('cache-control'), /private.*max-age/, 'the preview is cached on the phone, privately');
+    assert.ok((await th.arrayBuffer()).byteLength > 0, 'the preview comes back as an image');
     assert.ok(fs.existsSync(path.join(DATA_DIR, 'receipts', rec.id + '.img')), 'kept as a file, outside data.json');
     assert.ok(!fs.readFileSync(path.join(DATA_DIR, 'data.json'), 'utf8').includes(Buffer.alloc(5000, 7).toString('base64')), 'the photo is not in data.json');
     // Another business can't see it
     r = await call('/api/owner/register', { method: 'POST', body: { type: 'commercial', businessName: 'Other Place', firstName: 'Ben', lastName: 'Lee', email: 'ben@example.com', password: 'Fennel#Seed2027' } });
     const other = r.cookie;
     assert.strictEqual((await call(`/api/admin/receipts/${rec.id}/photo`, { cookie: other })).status, 404);
+    assert.strictEqual((await call(`/api/admin/receipts/${rec.id}/thumb`, { cookie: other })).status, 404, 'nor its preview');
     assert.ok([400, 403].includes((await call(`/api/admin/receipts?r=${rid}&week=${week}`, { cookie: other })).status), "another business cannot list them");
     assert.strictEqual((await call(`/api/admin/receipts/${rec.id}`, { method: 'DELETE', cookie: other })).status, 404);
     // The activity log, then removing it

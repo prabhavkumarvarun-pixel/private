@@ -56,7 +56,7 @@ header.top p a { color: #fff; }
 /* The real date picker sits invisibly on top of the label, so tapping it opens the phone's calendar. */
 .week-pick input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
 
-main { max-width: 880px; margin: 0 auto; padding: 14px 12px 120px; }
+main { --gutter: 12px; max-width: 880px; margin: 0 auto; padding: 14px var(--gutter) 120px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
 label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
 input, select, textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); transition: border-color .15s, box-shadow .15s; }
@@ -94,7 +94,8 @@ button:disabled { opacity: .5; cursor: default; }
 .pick b { font-size: 1.3rem; display: block; }
 
 /* ---------- sticky search + category chips ---------- */
-.sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); margin: 0 -12px; padding: 8px 12px 6px; transition: box-shadow .2s; }
+/* Edge to edge: reaches exactly as far as main's side padding (--gutter), never past the screen. */
+.sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); margin: 0 calc(-1 * var(--gutter, 12px)); padding: 8px var(--gutter, 12px) 6px; transition: box-shadow .2s; }
 .sticky.scrolled { box-shadow: 0 6px 12px -10px rgba(20, 20, 22, .35); }
 .search-wrap { position: relative; }
 .search-wrap input { padding-left: 38px; border-radius: 999px; }
@@ -216,7 +217,7 @@ body.picking .side, body.picking .sheet, body.picking .bar, body.picking #mainWh
 
 @media (min-width: 1000px) {
   .layout { display: grid; grid-template-columns: 270px minmax(0, 1fr) 360px; gap: 20px; max-width: 1400px; margin: 0 auto; padding: 16px; align-items: start; }
-  .layout > main { max-width: none; margin: 0; padding: 0 0 30px; }
+  .layout > main { --gutter: 0px; max-width: none; margin: 0; padding: 0 0 30px; }
   .side, .sheet { position: sticky; top: 12px; max-height: calc(100vh - 24px); transform: none; visibility: visible; }
   .side { width: auto; max-width: none; padding: 0; background: transparent; box-shadow: none; z-index: 1; }
   .side-head, .menu-btn, .chips, .bar, .scrim, .sheet .grab, #closeSheet, .view-tabs { display: none !important; }
@@ -284,7 +285,7 @@ tr.leaving { animation: leave .3s ease forwards; }
 @media print {
   header.top, .tabs, .actions, .no-print, .bar, .toast, .stats { display: none !important; }
   body { background: #fff; }
-  main { padding: 0; max-width: none; }
+  main { --gutter: 0px; padding: 0; max-width: none; }
   .card { border: none; padding: 0; box-shadow: none; }
   .print-title { display: block !important; }
 }
@@ -370,7 +371,7 @@ body.editing #clearBtn, body.editing #repeatBtn { display: none !important; }
   header.top p { margin-top: 3px; display: inline-block; vertical-align: middle; }
   #changeLink { margin-left: 8px; font-size: .8rem !important; }
   .week-pick { padding: 3px 10px; font-size: .82rem; }
-  main { padding: 10px 10px 110px; }
+  main { --gutter: 10px; padding: 10px var(--gutter) 110px; }
   .who-card { padding: 8px 12px; margin-bottom: 8px; }
   .who-card .row { gap: 8px; }
   .who-card .row > div { display: flex; align-items: center; gap: 8px; }
@@ -1363,3 +1364,23 @@ html.app-loading.app-ready::after { transition-duration: .18s; }       /* the wo
 html.app-loading.app-ready::before { transition-delay: .12s; }         /* then the screen fades to the board */
 html.app-loading.app-ready::after { transform: translateY(-50%) scale(.96); }
 @keyframes app-hello { from { opacity: 0; transform: translateY(-46%); } to { opacity: 1; transform: translateY(-50%); } }
+
+/* Receipt photos load lazily and fade in when ready (a soft placeholder shows until then). */
+.rc-thumb img, .rc-view img { opacity: 0; transition: opacity .25s ease; }
+.rc-thumb img.in, .rc-view img.in { opacity: 1; }
+.rc-view img:not(.in) { background: radial-gradient(circle, rgba(255,255,255,.12) 0 18px, transparent 19px); }
+
+/* Empty states lead somewhere: one button to the next step. */
+.empty-state .es-btn { margin-top: 14px; border-radius: 999px; padding: 10px 18px; }
+
+/* Smooth movement between pages and tabs.
+   Page to page (board, admin, sign-in): the browser cross-fades the two pages instead of
+   flashing white. Tab to tab: the new one fades and rises in. Off for reduced motion. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+.view-in { animation: view-in .24s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  .view-in { animation: none; }
+}
