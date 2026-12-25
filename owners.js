@@ -102,13 +102,20 @@ function unsign(value) {
   try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o && typeof o === 'object' ? o : null; } catch { return null; }
 }
 const nowSec = () => Date.now() / 1000;
-function readCookie(req) {
+/**
+ * Every sign-in cookie the browser sent, the current name first. A phone can hold an older one
+ * too (from before a change of name, or from a sign-in that has since logged out): each is
+ * tried in turn, so a stale one never hides the one that works.
+ */
+function readCookies(req) {
+  const names = [...new Set([cookieName(), COOKIE])], found = names.map(() => []);
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
+    const i = part.indexOf('='), k = i > 0 ? names.indexOf(part.slice(0, i).trim()) : -1;
+    if (k >= 0) { try { found[k].push(decodeURIComponent(part.slice(i + 1).trim())); } catch {} }
   }
-  return null;
+  return found.flat();
 }
+const readCookie = (req) => readCookies(req)[0] || null;
 function cookieFor(o, iat = nowSec()) {
   const now = nowSec(), max = iat + maxDays * 86400, exp = Math.min(now + idleMinutes * 60, max);
   return `${cookieName()}=${sign({ oid: o.id, v: o.tokenVersion || 0, iat, max, t: now, exp })}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.round(exp - now))}${secure ? '; Secure' : ''}`;
@@ -119,12 +126,16 @@ const live = (s) => !!s && typeof s.exp === 'number' && s.exp > nowSec() && s.ma
 
 /** { owner, s } for a signed-in owner, or { expired: true } when their session ran out, or null. */
 function session(req) {
-  const s = unsign(readCookie(req));
-  if (!s) return null;
-  if (!live(s)) return { expired: true };
-  const o = owners().find((x) => x.id === s.oid);
-  if (!o || o.disabled || (o.tokenVersion || 0) !== s.v || signout.ended(o, s)) return null;
-  return { owner: o, s };
+  let expired = false;
+  for (const value of readCookies(req)) {
+    const s = unsign(value);
+    if (!s) continue;
+    if (!live(s)) { expired = true; continue; }
+    const o = owners().find((x) => x.id === s.oid);
+    if (!o || o.disabled || (o.tokenVersion || 0) !== s.v || signout.ended(o, s)) continue;
+    return { owner: o, s };
+  }
+  return expired ? { expired: true } : null;
 }
 /** Push the timeout back when the owner does something (not for background refreshes). */
 function refresh(req, res, x) {
@@ -160,8 +171,10 @@ async function handle(req, res, m, p, body, ctx) {
   }
   if (m !== 'POST') return false;
   if (p === '/api/owner/logout') {
-    const x = session(req);
-    if (x?.owner && signout.end(x.owner, x.s)) saveDb(); // this sign-in is over, even if the phone keeps the cookie
+    // Every sign-in this device sent is over, even if the phone keeps (or brings back) its cookie.
+    let ended = false;
+    for (const s of readCookies(req).map(unsign)) { const o = s && owners().find((x) => x.id === s.oid); if (o && signout.end(o, s)) ended = true; }
+    if (ended) saveDb();
     return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
   }
 

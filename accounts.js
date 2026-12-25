@@ -118,13 +118,20 @@ function unsign(value) {
 const nowSec = () => Date.now() / 1000; // with fractions, so short test timeouts are exact
 /** A signed value that has not run out: either its idle time or its hard limit. */
 function live(o) { return !!o && typeof o.exp === 'number' && o.exp > Date.now() / 1000 && (typeof o.max !== 'number' || o.max > Date.now() / 1000); }
-function readCookie(req) {
+/**
+ * Every sign-in cookie the browser sent, the current name first. A phone can hold an older one
+ * too (from before a change of name, or from a sign-in that has since logged out): each is
+ * tried in turn, so a stale one never hides the one that works.
+ */
+function readCookies(req) {
+  const names = [...new Set([cookieName(), COOKIE])], found = names.map(() => []);
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
+    const i = part.indexOf('='), k = i > 0 ? names.indexOf(part.slice(0, i).trim()) : -1;
+    if (k >= 0) { try { found[k].push(decodeURIComponent(part.slice(i + 1).trim())); } catch {} }
   }
-  return null;
+  return found.flat();
 }
+const readCookie = (req) => readCookies(req)[0] || null;
 /** A new session cookie, or a refreshed one keeping the original sign-in time. */
 function cookieFor(user, iat = nowSec()) {
   const now = nowSec(), max = iat + MAX_DAYS * 86400;
@@ -136,11 +143,14 @@ const clearCookie = () => [...new Set([cookieName(), COOKIE])].map((n) => `${n}=
 
 /** The signed-in account, in the same shape as an Okta user. */
 function session(req) {
-  const s = unsign(readCookie(req));
-  if (!live(s) || typeof s.iat !== 'number') return null; // cookies from before timeouts existed sign in again
-  const u = users().find((x) => x.id === s.uid);
-  if (!u || u.disabled || (u.tokenVersion || 0) !== s.v || signout.ended(u, s)) return null;
-  return { s, u };
+  for (const value of readCookies(req)) {
+    const s = unsign(value);
+    if (!live(s) || typeof s.iat !== 'number') continue; // cookies from before timeouts existed sign in again
+    const u = users().find((x) => x.id === s.uid);
+    if (!u || u.disabled || (u.tokenVersion || 0) !== s.v || signout.ended(u, s)) continue;
+    return { s, u };
+  }
+  return null;
 }
 function getUser(req) {
   const x = session(req);
@@ -156,8 +166,8 @@ function refresh(req, res) {
 }
 /** True when the visitor had a real session that has since timed out. */
 function timedOut(req) {
-  const s = unsign(readCookie(req));
-  return !!s && typeof s.exp === 'number' && !live(s);
+  if (session(req)) return false;
+  return readCookies(req).map(unsign).some((s) => !!s && typeof s.exp === 'number' && !live(s));
 }
 
 /** Short-lived signed tokens (the admin portal's unlock). */
@@ -192,8 +202,10 @@ function businessFor(code, ctx) {
 async function handle(req, res, p, body, ctx) {
   const { send, fail } = ctx;
   if (p === '/api/account/logout') {
-    const x = session(req);
-    if (x && signout.end(x.u, x.s)) saveDb(); // this sign-in is over, even if the phone keeps the cookie
+    // Every sign-in this device sent is over, even if the phone keeps (or brings back) its cookie.
+    let ended = false;
+    for (const s of readCookies(req).map(unsign)) { const u = s && users().find((x) => x.id === s.uid); if (u && signout.end(u, s)) ended = true; }
+    if (ended) saveDb();
     return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
   }
 

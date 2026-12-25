@@ -57,6 +57,17 @@ const { createServer } = require('./server');
     await call('/api/owner/logout', {}, ownerAgain);
     assert.strictEqual(await me(ownerAgain), null, 'same for owners');
     assert.strictEqual(await meStaff(await login()), 'joe', 'signing in again works');
+    // A phone holding an old sign-in that was logged out (under the older cookie name) next to a
+    // fresh one: the old one must not hide the fresh one. (This kept a phone on the sign-in page.)
+    const fresh = await login();
+    const oldOne = 'sl_acct=' + phone.split('=').slice(1).join('=');
+    assert.strictEqual(await meStaff(`${oldOne}; ${fresh}`), 'joe', 'old logged-out cookie first, fresh one second: signed in');
+    assert.strictEqual(await meStaff(`${fresh}; ${phone}`), 'joe', 'the same name twice, stale one second: signed in');
+    assert.strictEqual(await meStaff(`${phone}; ${fresh}`), 'joe', 'the same name twice, stale one first: signed in');
+    assert.strictEqual((await call('/api/home', null, `${oldOne}; ${fresh}`)).status, 200, 'the home screen loads too');
+    // And logging out from that phone ends both.
+    await call('/api/account/logout', {}, `${oldOne}; ${fresh}`);
+    assert.strictEqual(await meStaff(fresh), null);
 
     // Nothing secret in what the browser can read
     assert.ok(!JSON.stringify(own.body).match(/hash|salt|argon/i), 'no password hash in answers');

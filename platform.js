@@ -65,13 +65,20 @@ function unsign(v) {
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
   try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o && typeof o === 'object' ? o : null; } catch { return null; }
 }
-function readCookie(req) {
+/**
+ * Every sign-in cookie the browser sent, the current name first. A phone can hold an older one
+ * too (from before a change of name, or from a sign-in that has since logged out): each is
+ * tried in turn, so a stale one never hides the one that works.
+ */
+function readCookies(req) {
+  const names = [...new Set([cookieName(), COOKIE])], found = names.map(() => []);
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && [cookieName(), COOKIE].includes(part.slice(0, i).trim())) return decodeURIComponent(part.slice(i + 1).trim());
+    const i = part.indexOf('='), k = i > 0 ? names.indexOf(part.slice(0, i).trim()) : -1;
+    if (k >= 0) { try { found[k].push(decodeURIComponent(part.slice(i + 1).trim())); } catch {} }
   }
-  return null;
+  return found.flat();
 }
+const readCookie = (req) => readCookies(req)[0] || null;
 const nowSec = () => Date.now() / 1000;
 function cookieFor(a, iat = nowSec()) {
   const now = nowSec(), max = iat + MAX_HOURS * 3600, exp = Math.min(now + IDLE_MINUTES * 60, max);
@@ -82,12 +89,16 @@ const clearCookie = () => [...new Set([cookieName(), COOKIE])].map((n) => `${n}=
 
 /** { admin, s } for a signed-in platform admin, { expired: true } when the session ran out, or null. */
 function session(req) {
-  const s = unsign(readCookie(req));
-  if (!s) return null;
-  if (!(s.exp > nowSec() && s.max > nowSec())) return { expired: true };
-  const a = admins().find((x) => x.id === s.pid);
-  if (!a || !allowed(a.email) || (a.tokenVersion || 0) !== s.v || signout.ended(a, s)) return null;
-  return { admin: a, s };
+  let expired = false;
+  for (const value of readCookies(req)) {
+    const s = unsign(value);
+    if (!s) continue;
+    if (!(s.exp > nowSec() && s.max > nowSec())) { expired = true; continue; }
+    const a = admins().find((x) => x.id === s.pid);
+    if (!a || !allowed(a.email) || (a.tokenVersion || 0) !== s.v || signout.ended(a, s)) continue;
+    return { admin: a, s };
+  }
+  return expired ? { expired: true } : null;
 }
 /** Using the page keeps the session alive (up to MAX_HOURS). */
 const refresh = (res, x) => { if (x?.admin && !res.headersSent) res.setHeader('Set-Cookie', cookieFor(x.admin, x.s.iat)); };
@@ -111,8 +122,10 @@ async function handle(req, res, m, p, body, { send, fail, ip }) {
   }
   if (m !== 'POST') return false;
   if (p === '/api/platform/logout') {
-    const x = session(req);
-    if (x?.admin && signout.end(x.admin, x.s)) saveDb(); // this sign-in is over, even if the browser keeps the cookie
+    // Every sign-in this browser sent is over, even if it keeps its cookie.
+    let ended = false;
+    for (const s of readCookies(req).map(unsign)) { const a = s && admins().find((x) => x.id === s.pid); if (a && signout.end(a, s)) ended = true; }
+    if (ended) saveDb();
     return send(res, 200, { ok: true }, { 'Set-Cookie': clearCookie() }), true;
   }
 
