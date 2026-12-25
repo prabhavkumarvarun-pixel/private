@@ -44,7 +44,12 @@
   // first frame, on the start page and the board. It covers sign-in → board as one smooth step
   // and fades away when the board is ready (appSplash.done()), instead of showing pages load.
   const root = document.documentElement;
+  // Logging out (/?signout): the screen says so, and the name kept on this phone is forgotten
+  // (so it never greets the person who just left).
+  const leaving = /[?&]signout(=|&|$)/.test(location.search);
+  if (leaving) { try { localStorage.removeItem('supply-first-name'); sessionStorage.removeItem('splash-at'); } catch {} }
   const hello = () => {
+    if (leaving) return /[?&]timeout=/.test(location.search) ? 'Signed out' : 'Signing out…';
     let first = ''; try { first = (localStorage.getItem('supply-first-name') || '').trim(); } catch {}
     const h = new Date().getHours();
     return first ? `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${first} 👋` : 'Supply List';
