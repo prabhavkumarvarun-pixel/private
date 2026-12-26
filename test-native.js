@@ -100,7 +100,7 @@ const { createServer } = require('./server');
 
     // ---- receipt photos ----
     const week = (await call(`/api/config?r=${rid}`, { cookie: sc })).body.nextWeek;
-    const jpeg = (n) => 'data:image/jpeg;base64,' + Buffer.alloc(n, 7).toString('base64');
+    const jpeg = (n) => { const b = Buffer.alloc(n, 7); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return 'data:image/jpeg;base64,' + b.toString('base64'); };
     const add = (body, cookie = oc) => call('/api/admin/receipts', { method: 'POST', cookie, body: { restaurant: rid, week, image: jpeg(5000), thumb: jpeg(500), ...body } });
     assert.strictEqual((await add({}, sc)).status, 401, 'owners only');
     assert.match((await add({ image: 'data:text/html;base64,PGI+' })).body.error, /not a photo/);
@@ -115,7 +115,7 @@ const { createServer } = require('./server');
     assert.deepStrictEqual(r.body.receipts.map((x) => x.id), [rec.id]);
     const photo = await realFetch(`${base}/api/admin/receipts/${rec.id}/photo`, { headers: { cookie: oc } });
     assert.strictEqual(photo.headers.get('content-type'), 'image/jpeg');
-    assert.deepStrictEqual(Buffer.from(await photo.arrayBuffer()), Buffer.alloc(5000, 7), 'the photo comes back as it was sent');
+    assert.deepStrictEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(jpeg(5000).split(',')[1], 'base64'), 'the photo comes back as it was sent');
     const th = await realFetch(`${base}${rec.thumbUrl}`, { headers: { cookie: oc } });
     assert.strictEqual(th.status, 200); assert.strictEqual(th.headers.get('content-type'), 'image/jpeg');
     assert.match(th.headers.get('cache-control'), /private.*max-age/, 'the preview is cached on the phone, privately');

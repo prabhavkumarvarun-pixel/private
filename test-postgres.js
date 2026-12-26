@@ -121,8 +121,8 @@ const login = (base, email) => call(base, '/api/owner/login', { method: 'POST', 
     assert.ok(JSON.stringify(r.body).includes('Basmati rice'), 'items moved too');
     // Receipt photos go in their own table, not in app_data.
     const wk = (await call(s.base, `/api/config?r=${cafe.id}`, { cookie: b.cookie })).body.nextWeek;
-    const pic = Buffer.alloc(3000, 9);
-    r = await call(s.base, '/api/admin/receipts', { method: 'POST', cookie: b.cookie, body: { restaurant: cafe.id, week: wk, image: 'data:image/jpeg;base64,' + pic.toString('base64'), thumb: 'data:image/jpeg;base64,AAAA' } });
+    const pic = Buffer.alloc(3000, 9); pic[0] = 0xff; pic[1] = 0xd8; pic[2] = 0xff; // starts like a real JPEG
+    r = await call(s.base, '/api/admin/receipts', { method: 'POST', cookie: b.cookie, body: { restaurant: cafe.id, week: wk, image: 'data:image/jpeg;base64,' + pic.toString('base64'), thumb: 'data:image/jpeg;base64,/9j/AAAA' } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     const pr = (await sql.query('SELECT business_id, mime, data FROM receipt_photos WHERE id = $1', [r.body.receipt.id])).rows[0];
     assert.deepStrictEqual([pr.business_id, pr.mime, Buffer.compare(pr.data, pic)], [cafe.id, 'image/jpeg', 0]);

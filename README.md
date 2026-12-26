@@ -334,6 +334,8 @@ The PostgreSQL tests start a throwaway PostgreSQL server, and are skipped on a c
 
 `test-cluster.js` runs two copies of the server on one database, the way Railway runs replicas. It checks that someone signed in on one copy is signed in on the other, and that a change on one copy shows on the other at once. Fifty changes made on both copies at the same moment must all be kept, with nothing lost, and wrong passwords must be counted across copies. It also checks that exactly one copy runs the scheduled work, and that another takes over when it stops or crashes. Background jobs must each run exactly once, and a copy started later must have all the data.
 
+`test-security.js` tries the common attacks on a quickly built app against a throwaway copy with two businesses: script in a name or note, another business's ID in the URL, admin APIs without signing in, secrets in the browser, signing up with an admin role, -1 or NaN quantities, guessing passwords and codes, a script uploaded as a photo, and formulas in an exported spreadsheet. Every one must be refused.
+
 ## Version 1.0 and the archived item list
 
 Version 1.0 is saved on the `release/v1.0` branch (and as the `v1.0` tag in local copies).

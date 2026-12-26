@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test-passwords.js && node test-observability.js && node test-ratelimit.js && node test-secrets.js && node test-cookies.js && node test-timeouts.js && node test.js && node test-sso.js && node test-accounts.js && node test-timeout.js && node test-admin.js && node test-owner-extras.js && node test-business.js && node test-inventory.js && node test-test-account.js && node test-staff-manage.js && node test-platform.js && node test-demo.js && node test-native.js && node test-postgres.js && node test-cluster.js && node test-e2e.js"
+    "test": "node test-passwords.js && node test-observability.js && node test-ratelimit.js && node test-secrets.js && node test-cookies.js && node test-timeouts.js && node test.js && node test-sso.js && node test-accounts.js && node test-timeout.js && node test-admin.js && node test-owner-extras.js && node test-business.js && node test-inventory.js && node test-test-account.js && node test-staff-manage.js && node test-platform.js && node test-demo.js && node test-native.js && node test-postgres.js && node test-cluster.js && node test-security.js && node test-e2e.js"
   },
   "engines": {
     "node": ">=18"

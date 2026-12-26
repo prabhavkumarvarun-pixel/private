@@ -1034,7 +1034,7 @@
         el('tfoot', {}, el('tr', {}, el('td', { style: 'font-weight:700', textContent: 'Total' }), ...(split ? rs.map(r => el('td', { className: 'num', textContent: fmtMoney(weeks.reduce((t, w) => t + (w.estimated[r.id] || 0), 0)) })) : []),
           el('td', { className: 'num', style: 'font-weight:700', textContent: fmtMoney(totEst) }), el('td', { className: 'num', textContent: fmtMoney(totAct || null) }), el('td'))))),
       el('button', { textContent: '⬇ Download Excel/CSV', style: 'margin-top:10px', onclick: () => {
-        const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+        const q = csvCell;
         const out = [head.map(q).join(','), ...weeks.map(w => { const est = sum(w.estimated), act = sum(w.actual); return [w.week, ...(split ? rs.map(r => w.estimated[r.id] ?? '') : []), est ?? '', act ?? '', est != null && act != null ? (act - est).toFixed(2) : ''].map(q).join(','); })];
         const a = el('a', { href: URL.createObjectURL(new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv' })), download: single() ? 'weekly-spend.csv' : `weekly-spend-${view}.csv` });
         document.body.append(a); a.click(); a.remove();
@@ -1056,8 +1056,15 @@
     if (notes.length) lines.push('', '*Notes*', ...notes.map(s => `- ${s.employee}${split ? ' (' + rName(s.restaurant) + ')' : ''}: ${s.note}`));
     return lines.join('\n');
   }
+  /** One spreadsheet cell. Text that starts like a formula (= + - @) gets a ' in front, so a name such
+   *  as "=HYPERLINK(...)" typed by someone shows as text in Excel instead of running. */
+  function csvCell(v) {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
   function csv() {
-    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const q = csvCell;
     const rs = summary.restaurants;
     const out = [['Category', 'Item', 'Total quantity', ...(rs.length > 1 ? rs.map(x => x.name) : []), 'Price each', 'Cost', 'Asked by', 'Notes', 'Bought'].map(q).join(',')];
     for (const r of summary.rows) out.push([r.category, r.name, fmtQty(r.total),
@@ -1330,7 +1337,7 @@
   }
   function reportCsv() {
     if (!report) return;
-    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const q = csvCell;
     const R = report.restaurants;
     const out = [[`Monthly report ${report.month}`].map(q).join(','), '', ['', ...R.map(r => r.name)].map(q).join(',')];
     for (const [k, label] of [['estimated', 'Estimated spend'], ['paid', 'Paid (receipts)'], ['lists', 'Lists sent'], ['qty', 'Items ordered'], ['missing', 'Missing in deliveries'], ['short', 'Short in deliveries']]) out.push([label, ...R.map(r => r[k] ?? '')].map(q).join(','));
